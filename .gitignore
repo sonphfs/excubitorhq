@@ -1,0 +1,22 @@
+# Vietnamese versions of documents stay local (see CLAUDE.md)
+*.vi.*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor and IDE files
+*.swp
+*~
+.idea/
+.vscode/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Claude Code local settings
+.claude/settings.local.json
