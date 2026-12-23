@@ -100,7 +100,7 @@ The full scope is estimated at 46–58 person-weeks, give or take about 30%. Eac
 
 - There is no code yet; every comparison above sets a plan against real products.
 - The performance figures (512 MB of RAM, p99 under 10 seconds, 500 alerts per second) are design targets and have not been benchmarked.
-- Undecided: the project name, the license (Apache-2.0 or AGPL-3.0), multi-tenancy, and how the project will be sustained.
+- Undecided: the project name, multi-tenancy, and how the project will be sustained.
 
 ## Contributing
 
@@ -124,4 +124,4 @@ How to send a change: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-Not decided. The two options under consideration are Apache-2.0 and AGPL-3.0.
+Excubitor is licensed under the [Apache License 2.0](LICENSE). Its documentation is licensed under [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/). See [NOTICE](NOTICE).

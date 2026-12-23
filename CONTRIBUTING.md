@@ -89,4 +89,4 @@ Every pull request is reviewed by a code owner listed in [.github/CODEOWNERS](.g
 
 ## Licensing
 
-Contributions are accepted under the same terms as the project. The license is not final yet; see the License section of the [README](README.md#license).
+Contributions are accepted under the same terms as the project: Apache-2.0 for the product and CC BY 4.0 for the documentation. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
