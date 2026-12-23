@@ -1,0 +1,71 @@
+#!/bin/sh
+# commit-msg hook: checks a commit message against the rules in CONTRIBUTING.md.
+#
+#   1. The first line is a Conventional Commits header:
+#        <type>(<optional scope>): <description>
+#   2. The first line is at most 72 characters and does not end with a period.
+#   3. A blank line separates the first line from the body.
+#   4. The message is in English (no Vietnamese or other accented characters).
+#
+# Enable it once per clone:  git config core.hooksPath .githooks
+
+set -u
+
+msg_file=$1
+max_header=72
+types='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert'
+
+# Drop the diff added by `git commit -v`, comment lines and leading blank lines.
+msg=$(sed -e '/^# -\{24\} >8 -\{24\}$/,$d' -e '/^#/d' "$msg_file" | sed -e '/./,$!d')
+header=$(printf '%s\n' "$msg" | sed -n '1p')
+second=$(printf '%s\n' "$msg" | sed -n '2p')
+
+# Messages that git writes itself, or that disappear on the next rebase.
+case $header in
+  'Merge '* | 'fixup! '* | 'squash! '* | 'amend! '*) exit 0 ;;
+esac
+
+errors=''
+add_error() {
+  errors="${errors}  - $1
+"
+}
+
+if ! printf '%s\n' "$header" | grep -Eq "^(${types})(\([a-z0-9][a-z0-9._/-]*\))?!?: [^ ]"; then
+  add_error "The first line must look like '<type>(<scope>): <description>'. Allowed types: $(printf '%s' "$types" | tr '|' ' ')."
+fi
+
+if [ "${#header}" -gt "$max_header" ]; then
+  add_error "The first line is ${#header} characters long; the limit is ${max_header}."
+fi
+
+case $header in
+  *.) add_error 'The first line must not end with a period.' ;;
+esac
+
+if [ -n "$second" ]; then
+  add_error 'The second line must be blank, to separate the first line from the body.'
+fi
+
+# Trailer lines that carry a person's name are exempt from the language check.
+if command -v perl >/dev/null 2>&1; then
+  if ! printf '%s\n' "$msg" | perl -CS -ne '
+      next if /^(Co-authored-by|Signed-off-by|Reviewed-by|Acked-by|Reported-by|Tested-by):/i;
+      $bad = 1 if /[\x{00C0}-\x{024F}\x{0300}-\x{036F}\x{1E00}-\x{1EFF}]/;
+      END { exit($bad ? 1 : 0) }'; then
+    add_error 'The message must be in English; it contains Vietnamese or other accented characters.'
+  fi
+fi
+
+if [ -n "$errors" ]; then
+  {
+    echo 'Commit message rejected:'
+    printf '%s' "$errors"
+    echo
+    echo "First line: ${header}"
+    echo 'See CONTRIBUTING.md for the commit message rules.'
+  } >&2
+  exit 1
+fi
+
+exit 0
