@@ -1,0 +1,5 @@
+# Code owners are requested for review on every pull request that touches
+# a matching path. The last matching pattern wins.
+
+# Default owner for everything in the repository.
+* @sonphfs
