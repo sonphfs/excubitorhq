@@ -1,0 +1,183 @@
+# Test strategy
+
+This page is the short test strategy of Excubitor (working name): which kinds of test exist, how they are run, what the test infrastructure provides, what happens to a flaky test and what a change must bring with it. It is the document of backlog task EXC-125. The full strategy, with the detail of the 13 quality gates, is task EXC-380 in milestone M1b and extends this page.
+
+> **Status: Proposed, 2026-12-24. Design phase.** The Go code is a build skeleton: `go.mod`, a Makefile and a CI workflow exist, and the only tests are those of the skeleton. None of the test infrastructure described below exists yet, and no PostgreSQL runs in CI. Numbers such as "under 60 seconds" are acceptance criteria from the backlog, not measurements.
+
+Related documents: the QA decisions and the 13 gates come from [implementation-analysis.md](implementation-analysis.md) section 6.4. Task codes such as EXC-117 refer to the [backlog](backlog.md). Metric and log conventions are in [observability.md](observability.md).
+
+## Contents
+
+- [Principles](#principles)
+- [Test pyramid](#test-pyramid)
+- [How to run the tests](#how-to-run-the-tests)
+- [Test infrastructure](#test-infrastructure)
+- [Property tests for schedules](#property-tests-for-schedules)
+- [Flaky test policy](#flaky-test-policy)
+- [New features come with tests](#new-features-come-with-tests)
+- [The 13 quality gates](#the-13-quality-gates)
+- [Open points](#open-points)
+
+## Principles
+
+These are decided in implementation-analysis.md, sections 6.2 to 6.4.
+
+1. **PostgreSQL is never mocked.** Every test that touches the database uses a real PostgreSQL. Queues, locks and unique constraints are the product's logic, so a mock would test nothing.
+2. **Time is injected.** Code reads time through the `clock` package. Tests use a fake clock and never wait for real time to pass.
+3. **Core logic is pure.** The packages `schedule`, `escalation` and `routing` do not import the database, so thousands of scenarios run per second.
+4. **Fakes for providers live in the repository.** A pull request from a fork runs the whole suite without any secret. Drift between a fake and the real provider is caught by a weekly smoke test against the real provider (EXC-397, M1b).
+5. **Coverage is set per package, not globally.**
+6. **A reliability claim needs a test.** A figure is published only with the command that reproduces it.
+
+## Test pyramid
+
+The layers are listed from the bottom, where most tests live, to the top. The split into five layers is this page's reading of the QA decisions; the decisions themselves are in the sources named in the last column.
+
+| Layer | What it tests | Depends on | Where it runs | Source |
+| --- | --- | --- | --- | --- |
+| 1. Unit and property tests | Pure logic: schedule calculation, the escalation state machine, routing, dedup rules, CEL mapping, message rendering | Nothing outside the process; the fake clock | Every pull request | implementation-analysis.md 6.2, 6.4; EXC-116, EXC-127 |
+| 2. Integration tests | One package against a real PostgreSQL: queries, claims with `FOR UPDATE SKIP LOCKED`, unique constraints, migrations | PostgreSQL, one database per test | Every pull request, on PostgreSQL 16 and 19 | EXC-117, EXC-063 |
+| 3. Multi-replica and fake-provider tests | The hot path inside one test process: two replicas on one database, the fake notifier, the fake Telegram server | PostgreSQL, the fake clock, the fakes | Every pull request | EXC-118, EXC-126 |
+| 4. End-to-end tests | The built binary as a user runs it: a real Alertmanager sends an alert and a message reaches the fake Telegram | The binary, PostgreSQL, containers | CI, from M1a | ROADMAP.md, M1a exit criteria |
+| 5. Scheduled and release tests | Fuzzing, smoke tests against real providers, upgrade, load, chaos, soak | Dedicated jobs; some need secrets or a reference machine | Nightly, weekly or per release candidate; from M1b and M1c | EXC-392, EXC-397; quality gates 2 and 6 to 11 |
+
+Rules that follow from the pyramid:
+
+- A behavior is tested at the lowest layer that can prove it. Escalation timing is proven in layer 1 with the fake clock, not by a slow end-to-end test.
+- Layers 1 to 3 are the required `test` check of every pull request. The whole pull request run stays under 10 minutes on PostgreSQL 16 and 19 (EXC-063, M0 exit criteria).
+- Layer 5 never blocks a pull request. A red scheduled run opens an issue (EXC-392, EXC-397).
+- Tests that need secrets run only on `main`, never on a pull request from a fork.
+
+## How to run the tests
+
+The commands exist in the build skeleton (EXC-060) and the CI workflow [ci.yml](../.github/workflows/ci.yml) (EXC-063) calls the same Makefile targets. Both are a first version: today they run only the skeleton's own tests.
+
+| Command | What it does | Set up by |
+| --- | --- | --- |
+| `make test` | Runs the test suite the way CI runs it. Today: `go test -race -shuffle=on` over every package, then a coverage summary | EXC-060 |
+| `make lint test build` | The three required checks of a pull request, in order. On a clean machine this produces a binary that prints its version. Today `make lint` runs `gofmt` and `go vet`; golangci-lint and its rules arrive with EXC-064 | EXC-060, EXC-063, EXC-064 |
+| `go test -race -shuffle=on ./...` | What the `test` check runs: the race detector on, test order randomized, with a coverage report per package | EXC-063 |
+
+Rules:
+
+- `-race` and `-shuffle=on` are always on in CI. A test that passes only in a fixed order, or only without the race detector, is a failing test.
+- A shuffled run prints its seed. To reproduce a failure, rerun with that seed: `go test -race -shuffle=<seed> ./<package>`.
+- A property test prints the seed or the failing input. The failing case is added to the regression cases in the repository before the fix is merged.
+- Tests do not call `time.Now`, `time.Sleep` or `time.After`. Lint blocks these outside the `clock` package (EXC-116); [ADR-0012](adr/0012-time-source-and-simulated-time.md) proposes extending the list.
+- Tests do not reach the network outside the test process and its fakes.
+- CI runs the suite on PostgreSQL 16 and 19 in M0. The full matrix of PostgreSQL 16, 17, 18, 19 and PgBouncer is quality gate 7.
+
+## Test infrastructure
+
+All of the following is built in M0, epic E0.10 and E0.9, before the paging core is written.
+
+### PostgreSQL harness: one database per test (EXC-117)
+
+- Migrations run once into a template database.
+- Each test gets its own database, created from the template, and drops it at the end.
+- Tests run in parallel and do not depend on order.
+- Acceptance criterion from the backlog: 100 empty integration tests run in parallel in under 60 seconds. This is a criterion to meet, not a measurement.
+
+### Fake clock (EXC-116)
+
+- The `clock` package has a real and a fake implementation.
+- Lint blocks `time.Now`, `time.Sleep` and `time.After` outside the `clock` package. CI checks that business SQL contains neither `now()` nor `CURRENT_TIMESTAMP`.
+- A test advances the fake clock instead of waiting. Acceptance criterion: a sample test advances the clock by 30 minutes and runs in under 1 second.
+- The time source of each timestamp column is given in [ADR-0012](adr/0012-time-source-and-simulated-time.md) (Proposed, EXC-097).
+
+### Fake Telegram Bot API (EXC-126)
+
+- A fake server that records every request with a timestamp.
+- It can inject `429`, `5xx`, timeouts and delays.
+- It has a query API, so a test can ask what was sent.
+- It runs as a separate container.
+- Acceptance criterion: a sample test sends 1 message and reads it back.
+
+### Fake notifier and two-replica helper (EXC-118)
+
+- The fake notifier records every send. Tests of escalation and of the outbox assert on that record.
+- A helper starts two replicas inside one test, on the same database. It is the base for the duplicate and loss tests: at alpha, 1,000 events with one fingerprint through two replicas create 1 alert group and 1 page; at beta, quality gate 4.
+- A sample two-replica test runs in CI.
+- The vertical slice from webhook to Telegram (EXC-113) has an automated test that uses the fake Telegram.
+
+## Property tests for schedules
+
+"Returns the right person for 90 days" cannot be checked by a handful of examples, so the schedule calculator is tested against an independent oracle (implementation-analysis.md, section 6.4).
+
+| Part | Task | What it is |
+| --- | --- | --- |
+| Property test library | EXC-127 | The rapid library is evaluated and the conclusion recorded. It is not adopted before that evaluation; the maintenance status of the test tools is an unverified point of the plan |
+| Random schedule generator | EXC-127 | Generates schedules with layers, rotations, time zones and overrides |
+| Minute-by-minute oracle | EXC-128 | A naive reference calculator that walks every minute. It is slow and simple on purpose, and shares no code with the real calculator |
+| Regression cases | EXC-128 | The oracle runs on 5 hand-written sample schedules; the results are checked by eye and saved |
+| DST semantics | EXC-129 | Local time with an IANA time zone; a nonexistent time moves to the next valid instant; a repeated time takes the first occurrence |
+
+The property is: for a generated schedule and any instant, the calculator and the oracle name the same person. Property tests are also planned for routing and dedup (implementation-analysis.md, section 6.4). The 40 hand-written DST cases of M1a (EXC-179) are a separate, fixed table and do not replace the property tests.
+
+## Flaky test policy
+
+The sources fix one point: quality gate 1 allows no quarantined test in a core package. The rest of this section is proposed; EXC-380 confirms or changes it in M1b.
+
+A flaky test is a test that passes and fails on the same commit. It is treated as a bug in the test or in the product, not as noise.
+
+1. **No automatic retry.** CI does not rerun a failed test to get a green result. A manual rerun is allowed once, and the person who reruns opens an issue with the seed and the log.
+2. **Find the cause first.** A flaky test in a paging system often points at a real race. The first step is to reproduce it with the printed seed.
+3. **Core packages: fix or revert.** In the core packages (`schedule`, `escalation`, `ingest` and `notify`, the list of EXC-396) a flaky test is never quarantined. Either the cause is fixed or the change that introduced it is reverted.
+4. **Other packages: quarantine with a deadline.** Outside the core packages a flaky test may be skipped, with a link to its issue in the skip message. Proposed limit: 14 calendar days, one release train. After that the test is fixed or deleted with a written reason.
+5. **Quarantined tests are visible.** The list of skipped tests is printed by CI. A quarantined test in a core package fails quality gate 1.
+6. **No sleeps.** A test that waits for real time is rejected in review; the fake clock or an explicit signal is used instead.
+
+## New features come with tests
+
+A change is not complete without the test that proves it. The rule applies to maintainers and outside contributors alike.
+
+| Change | What it must bring |
+| --- | --- |
+| New behavior or a changed behavior | A test at the lowest layer that can prove it, which fails without the change |
+| Bug fix | A regression test that reproduces the bug |
+| Alert source preset | One CEL file and one golden test built from an anonymized payload |
+| New notifier | Passes the shared contract test suite for notifiers |
+| Compatibility endpoint outside the OpenAPI spec | A golden test (D25) |
+| Migration | Runs cleanly on an empty PostgreSQL 16 and 19 (EXC-111); from the alpha release candidate, the minimal upgrade test (EXC-271) |
+| New metric | Listed in [observability.md](observability.md); the registry test passes (EXC-102) |
+| A published figure | The command that reproduces it |
+
+Further rules:
+
+- Coverage is reported per package (EXC-063). The threshold for the core packages, at least 90% and not below the main branch, is quality gate 3 and is enforced from M1b (EXC-396). No global threshold is set.
+- Test names, test data and fixtures are in English and contain no real personal data. Migration fixtures pass an anonymization check before they are committed (EXC-052, EXC-053).
+- A pull request that only changes documents needs no test, but must keep the link check green once it exists (EXC-076).
+- The reviewer checks that the test would fail without the change. The pull request description says how to verify it, in the "How to verify" section.
+
+## The 13 quality gates
+
+QA defined 13 gates (implementation-analysis.md, section 6.4). Beta (v0.3.0) must pass gates 1 to 6; v0.4.0 must pass all 13. Gates 8 to 10 are design targets until measured.
+
+This page gives the gates by name only. The source table lists all 13 with their full conditions but gives them no short names, so the names below are this page's shortening. The detailed definition, the measuring method and the report format are tasks EXC-380 and EXC-395 in M1b.
+
+| # | Gate | Needed for |
+| --- | --- | --- |
+| 1 | Tests green on PostgreSQL 16 and 19 with the race detector; no quarantined core test | Beta, v0.4.0 |
+| 2 | Fuzz regression | Beta, v0.4.0 |
+| 3 | Core package coverage | Beta, v0.4.0 |
+| 4 | Two replicas: no duplicate, no loss | Beta, v0.4.0 |
+| 5 | Migration fixtures | Beta, v0.4.0 |
+| 6 | Upgrade from the previous release | Beta, v0.4.0 |
+| 7 | PostgreSQL and PgBouncer matrix | v0.4.0 |
+| 8 | Load | v0.4.0 |
+| 9 | Chaos | v0.4.0 |
+| 10 | Soak | v0.4.0 |
+| 11 | Chat parity and real-provider smoke test | v0.4.0 |
+| 12 | No known high-severity vulnerability | v0.4.0 |
+| 13 | Published benchmark and gate report | v0.4.0 |
+
+Parts of later gates are already exit criteria of beta in [ROADMAP.md](../ROADMAP.md): the chaos rounds with `kill -9`, the ChatOps parity suite, the weekly smoke test and "no known vulnerability of high severity or above". The gate numbering above follows the QA table, which requires only gates 1 to 6 as gates at beta.
+
+## Open points
+
+- **Where the test PostgreSQL comes from.** The sources do not say whether `make test` starts PostgreSQL itself (for example in a container) or expects a connection string. The container tooling QA named is an unverified point of the plan. EXC-117 decides.
+- **How the fake Telegram container is started in a local run.** EXC-126 says it runs as a separate container; whether `make test` starts it is not stated.
+- **Property test library.** rapid is the candidate; EXC-127 records the conclusion.
+- **Flaky test policy.** Everything except "no quarantined test in a core package" is a proposal, including the 14-day limit.
+- **Core package list.** EXC-396 names `schedule`, `escalation`, `ingest` and `notify` for the coverage gate. The architecture decision names `schedule`, `escalation` and `routing` as the pure packages. Whether `routing` joins the core list for gates 1 and 3 is not stated. [ADR-0015](adr/0015-package-structure-and-dependency-rules.md) proposes no `ingest` package outside `app/ingest`, which it limits to wiring; it lists the same point as open.
+- **Short names of the gates.** The names in the table are not from the sources; EXC-380 may rename them.
