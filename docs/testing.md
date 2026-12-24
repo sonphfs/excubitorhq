@@ -137,7 +137,7 @@ docker run --rm -p 8081:8081 excubitor-fake-telegram
 
 `scheduletest.Check` runs a property on random cases and prints the smallest failing one with its seed. The seeds are the same on every run, so that a pull request does not fail by chance; `EXCUBITOR_SCHEDULE_SEED` moves them.
 
-The property is: for a generated schedule and any instant, the calculator and the oracle name the same person. Property tests are also planned for routing and dedup (implementation-analysis.md, section 6.4). The 40 hand-written DST cases of M1a (EXC-179) are a separate, fixed table and do not replace the property tests.
+The property is: for a generated schedule and any instant, the calculator and the oracle name the same person. Every run compares them on 300 cases, and checks on 1,000 cases that the answer does not depend on the window asked for, up to 11 years ahead. Property tests are also planned for routing and dedup (implementation-analysis.md, section 6.4). The 40 hand-written DST cases of M1a (EXC-179) are a separate, fixed table and do not replace the property tests.
 
 ## Flaky test policy
 

@@ -30,6 +30,9 @@ const (
 	Weekly Frequency = "weekly"
 )
 
+// maxInterval keeps every date that a rotation needs within reach.
+const maxInterval = 1000
+
 // Layer is one rotation. Its handovers are at HandoverTime on these dates,
 // counted from StartsOn, which is the first of them:
 //
@@ -147,8 +150,8 @@ func (l Layer) problems() (found []string) {
 	if l.Frequency != Daily && l.Frequency != Weekly {
 		found = append(found, fmt.Sprintf("has the frequency %q, want daily or weekly", l.Frequency))
 	}
-	if l.Interval < 1 {
-		found = append(found, "has an interval below 1")
+	if l.Interval < 1 || l.Interval > maxInterval {
+		found = append(found, fmt.Sprintf("has the interval %d, want 1 to %d", l.Interval, maxInterval))
 	}
 	for _, day := range l.ByDay {
 		if day < time.Sunday || day > time.Saturday {
@@ -168,14 +171,4 @@ func (l Layer) problems() (found []string) {
 		found = append(found, "needs participants, and none without a name")
 	}
 	return found
-}
-
-// Shift is a period in which one person is on call for a schedule. A period
-// that an override interrupts is two shifts.
-type Shift struct {
-	Participant string
-	Start       time.Time // in UTC
-	End         time.Time // in UTC, not part of the shift
-	Layer       int       // index in Schedule.Layers, or -1 for an override
-	Override    int       // index in Schedule.Overrides, or -1 for a rotation
 }

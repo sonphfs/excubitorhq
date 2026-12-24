@@ -88,7 +88,7 @@ Rules with more than one handover per day are out of scope. Time-of-day windows 
 | 19 | Europe/Berlin | BYDAY Monday, Wednesday, Friday 18:00 | 2027-03-29 18:00 | Normal, handover after Friday 2027-03-26 17:00 UTC; 71 hours later | 2027-03-29 16:00 |
 | 20 | Asia/Kathmandu | DAILY 00:00 | 2028-02-29 00:00 | Normal, leap day, 45-minute offset | 2028-02-28 18:15 |
 
-The expected values were computed by hand from the rules above. While drafting, they were compared once with the IANA time zone database using a throwaway script that is not in the repository. No project code produced them. The test oracle of EXC-128 reads this table and agrees with every row. They are verified again in the DST specification (EXC-129) and in the 40-case table checked by two independent parties (EXC-179). If a government changes its rules before those dates, the expected values change with them.
+The expected values were computed by hand from the rules above. While drafting, they were compared once with the IANA time zone database using a throwaway script that is not in the repository. No project code produced them. The tests read this table; the oracle of EXC-128 and the calculator of EXC-177 agree with every row. They are verified again in the DST specification (EXC-129) and in the 40-case table checked by two independent parties (EXC-179). If a government changes its rules before those dates, the expected values change with them.
 
 ### Open points
 

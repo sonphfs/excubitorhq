@@ -2,7 +2,7 @@
 
 This page specifies how a single-layer on-call schedule and its overrides are computed, and what happens when a clock change makes a local time nonexistent or repeated. It prepares backlog tasks EXC-175 (schedule and override specification, milestone M1a) and EXC-129 (DST semantics specification, milestone M0).
 
-> **Status: design phase, Proposed, 2026-12-24.** The types and their validation are in `internal/schedule`; only the test oracle computes shifts so far. The three DST rules come from the sources (design correction D11 in the [implementation analysis](../implementation-analysis.md), and tasks EXC-129 and EXC-177 in the [backlog](../backlog.md)). Field names, defaults and limits that the sources do not give are marked "Proposed". EXC-129 requires approval of this specification; that approval has not happened.
+> **Status: design phase, Proposed, 2026-12-24.** `schedule.Shifts` in `internal/schedule` implements this page (EXC-177). Nothing in the server uses it yet: there are no schedule tables and no API. The three DST rules come from the sources (design correction D11 in the [implementation analysis](../implementation-analysis.md), and tasks EXC-129 and EXC-177 in the [backlog](../backlog.md)). Field names, defaults and limits that the sources do not give are marked "Proposed". EXC-129 requires approval of this specification; that approval has not happened.
 
 The schedule algorithm and the shift log are the subject of [ADR-0013](../adr/0013-on-call-schedule-algorithm-and-shift-log.md) (Proposed, EXC-096), which carries its own table of 20 DST cases. This page does not repeat that table. If the two documents ever disagree on a rule, ADR-0013 applies and this page is corrected.
 
@@ -40,7 +40,7 @@ A schedule has the fields below. The names are proposals; the DDL belongs to sch
 | `rotation.start_date` | Local date of the first handover. For `weekly` it must fall on `handover_weekday` | Proposed |
 | `rotation.participants` | Ordered list of users, at least 1. A user may appear more than once | Proposed |
 
-The calculator of EXC-177 implements DAILY, WEEKLY, INTERVAL and BYDAY. Proposed mapping: `daily` is DAILY with interval 1, and `weekly` is WEEKLY with interval 1 and BYDAY set to `handover_weekday`. Other intervals are not exposed in M1a. Proposed for WEEKLY with an interval above 1: weeks start on Monday, as in RFC 5545, and are counted from the week of `start_date`. With DAILY, BYDAY skips the other days, but they still count for the interval. `start_date` must itself be a handover.
+The calculator of EXC-177 implements DAILY, WEEKLY, INTERVAL and BYDAY. Proposed mapping: `daily` is DAILY with interval 1, and `weekly` is WEEKLY with interval 1 and BYDAY set to `handover_weekday`. Other intervals are not exposed in M1a. Proposed for WEEKLY with an interval above 1: weeks start on Monday, as in RFC 5545, and are counted from the week of `start_date`. With DAILY, BYDAY skips the other days, but they still count for the interval. `start_date` must itself be a handover. The calculator accepts intervals from 1 to 1000.
 
 ## How shifts are computed
 
@@ -119,7 +119,7 @@ EXC-175 requires a test case for every branch, pointing to EXC-179. The table of
 
 ## Worked examples
 
-The examples are hand-computed from the published clock-change rules, and were compared once while writing against the time zone database of the authoring machine (release 2026f). No project code has produced them. The minute-by-minute oracle of EXC-128 agrees with all of them; its test reads D01 to D33 from this table, so a changed row changes the test. They are checked again by the 40-case table of EXC-179, which requires two independent checks. Clock-change rules for future years can be changed by governments; if the time zone database changes a rule used here, the affected rows are recomputed.
+The examples are hand-computed from the published clock-change rules, and were compared once while writing against the time zone database of the authoring machine (release 2026f). No project code has produced them. The minute-by-minute oracle of EXC-128 and the calculator of EXC-177 agree with all of them; the tests read D01 to D33 from this table, so a changed row changes the tests. They are checked again by the 40-case table of EXC-179, which requires two independent checks. Clock-change rules for future years can be changed by governments; if the time zone database changes a rule used here, the affected rows are recomputed.
 
 Clock changes used:
 
