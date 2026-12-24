@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Release build (backlog task EXC-080). Try it without
+# publishing anything:  make release-snapshot
+version: 2
+
+project_name: excubitor
+
+before:
+  hooks:
+    - go mod verify
+
+builds:
+  - id: excubitor
+    main: ./cmd/excubitor
+    binary: excubitor
+    env:
+      - CGO_ENABLED=0
+    # Linux for servers, macOS and Windows for the command-line tools.
+    targets:
+      - linux_amd64
+      - linux_arm64
+      - darwin_arm64
+      - windows_amd64
+    flags:
+      - -trimpath
+    # The date is that of the commit, so that a rebuild gives the same bytes.
+    ldflags:
+      - -s -w
+      - -X github.com/sonphfs/excubitorhq/internal/version.Version={{ .Tag }}
+      - -X github.com/sonphfs/excubitorhq/internal/version.Commit={{ .ShortCommit }}
+      - -X github.com/sonphfs/excubitorhq/internal/version.Date={{ .CommitDate }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: excubitor
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - src: LICENSE
+        info: &file_info
+          mtime: "{{ .CommitDate }}"
+      - src: NOTICE
+        info: *file_info
+      - src: docs/opsgenie/capture.md
+        info: *file_info
+      - src: docs/opsgenie/convert.md
+        info: *file_info
+    builds_info:
+      mtime: "{{ .CommitDate }}"
+
+checksum:
+  name_template: "{{ .ProjectName }}_{{ .Version }}_checksums.txt"
+  algorithm: sha256
+
+sboms:
+  - id: archive
+    artifacts: archive
+    documents:
+      - "{{ .ArtifactName }}.spdx.json"
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-snapshot"
+
+release:
+  # Releases labeled preview, alpha or beta are pre-releases, whatever their
+  # tag looks like, so "auto" would get this wrong. Change both flags for
+  # v0.4.0, the first stable release (docs/versioning.md).
+  prerelease: "true"
+  make_latest: "false"
+  draft: true

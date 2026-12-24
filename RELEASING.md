@@ -2,7 +2,7 @@
 
 This is the step-by-step runbook for cutting a release of Excubitor (working name). It is the document of backlog task EXC-083.
 
-> **The release workflow does not exist yet.** The project is in the design phase: the Go code is a build skeleton, and there is no release configuration, no release workflow and no release. This runbook describes the target process that tasks EXC-074 (release-please), EXC-080 (GoReleaser), EXC-081 (signing and provenance), EXC-082 (verification guide) and EXC-083 (this runbook and a rehearsal) will build. Every command or file marked **(not yet available)** depends on something that does not exist today. The runbook is corrected against the real workflow during the rehearsal of EXC-083 and is not final before that.
+> **The release workflow does not exist yet.** The project is in the design phase: the Go code is a build skeleton, and there is no release workflow and no release. This runbook describes the target process that tasks EXC-074 (release-please), EXC-080 (GoReleaser), EXC-081 (signing and provenance), EXC-082 (verification guide) and EXC-083 (this runbook and a rehearsal) will build. Every command or file marked **(not yet available)** depends on something that does not exist today. The runbook is corrected against the real workflow during the rehearsal of EXC-083 and is not final before that.
 
 Related documents: version numbers, maturity labels and the train rules are in [docs/versioning.md](docs/versioning.md). The supply-chain plan is in [docs/openssf.md](docs/openssf.md#build-provenance). Task codes such as EXC-081 refer to the [backlog](docs/backlog.md). In commands, `<org>/<repo>` stands for the repository path and `<version>` for a tag such as `v0.1.0`.
 
@@ -55,7 +55,7 @@ For the repository, set up once:
 | `go.mod`, Makefile and pinned tool versions | EXC-060 | A first skeleton exists (`go.mod`, `Makefile`); tool pinning is not complete |
 | The `lint`, `test` and `build` checks | EXC-063 | A first version exists: [ci.yml](.github/workflows/ci.yml) |
 | release-please configuration and workflow | EXC-074 | **Not yet available** |
-| GoReleaser configuration (`.goreleaser.yaml`) | EXC-080 | **Not yet available** |
+| GoReleaser configuration (`.goreleaser.yaml`) | EXC-080 | In place: [.goreleaser.yaml](.goreleaser.yaml). CI builds a snapshot on every pull request |
 | Release workflow on `v*` tags, with every action pinned to a commit SHA and read-only `permissions` at the top | EXC-081 | **Not yet available** |
 | Verification guide | EXC-082 | This runbook, section "How to verify the artifacts", until the guide has its own page |
 
@@ -214,8 +214,8 @@ From beta, a second person must be able to cut one release train alone from this
 - **Who creates the GitHub Release, and how the tag starts the workflow.** EXC-074 says merging the release pull request creates the tag; EXC-081 says the release workflow runs on `v*` tags. A tag pushed by a workflow with the default repository token does not start another workflow on GitHub. The design must choose between running the build in the same workflow as release-please and using a dedicated token. EXC-074 and EXC-081 decide.
 - **How the version is forced to PATCH or MINOR.** release-please derives the version from commit types by default; here MINOR follows milestones. EXC-074 documents the configuration and the way to set a version for a milestone.
 - **Maintenance status of release-please.** EXC-074 checks and records it, and names the replacement if the tool is no longer maintained. If it is replaced, steps 2 and 3 change.
-- **The four platforms.** EXC-080 says four platforms and does not list them.
-- **File names.** The names of the archives, the checksum file, the SBOM and the bundles are not fixed until EXC-080.
+- **The four platforms.** EXC-080 does not list them. Proposed and configured: Linux on amd64 and arm64, macOS on arm64, Windows on amd64.
+- **File names.** Configured: `excubitor_<number>_<os>_<arch>.tar.gz` (`.zip` for Windows), the same name with `.spdx.json` for its SBOM, and `excubitor_<number>_checksums.txt`. `<number>` is the version without the `v`. The names of the signature and provenance bundles are not fixed until EXC-081.
 - **`*.intoto.jsonl` and Scorecard.** Whether Scorecard's Signed-Releases check accepts the provenance exported by `actions/attest-build-provenance` under that name is unverified ([docs/threat-model.md](docs/threat-model.md)).
 - **Name of the test tag** for the rehearsal, and whether the `v*` tag ruleset allows deleting it.
 - **Definition of "nothing changed".** Proposed in [docs/versioning.md](docs/versioning.md#release-train).
