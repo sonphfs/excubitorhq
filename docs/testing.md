@@ -116,9 +116,9 @@ docker run --rm -p 8081:8081 excubitor-fake-telegram
 
 ### Fake notifier and two-replica helper (EXC-118)
 
-- The fake notifier records every send. Tests of escalation and of the outbox assert on that record.
-- A helper starts two replicas inside one test, on the same database. It is the base for the duplicate and loss tests: at alpha, 1,000 events with one fingerprint through two replicas create 1 alert group and 1 page; at beta, quality gate 4.
-- A sample two-replica test runs in CI.
+- `internal/notify/notifytest` is the fake notifier. It records every send, and can fail or hang on request. Tests of escalation and of the outbox assert on that record.
+- `apptest.New(t, 2)` in `internal/app/apptest` starts two replicas inside one test. Each has its own connections and its own fake notifier; they share one database and one fake clock. `Tick` lets time pass and waits until every loop is at rest. A replica runs the roles `engine` and `notifier`; `Alert` stores an event as `ingest` does. The helper is the base for the duplicate and loss tests: at alpha, 1,000 events with one fingerprint through two replicas create 1 alert group and 1 page; at beta, quality gate 4.
+- Three sample tests run in CI: 200 alerts are sent once each, a second replica takes over after the lease of a hanging one, and a stopped replica leaves the work to the other.
 - The vertical slice from webhook to Telegram (EXC-113) has an automated test that uses the fake Telegram.
 
 ## Property tests for schedules

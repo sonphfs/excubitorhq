@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package apptest runs several replicas of the server inside one test. They
+// share a real database and a fake clock, so a test decides when time passes
+// (backlog task EXC-118).
+package apptest
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/sonphfs/excubitorhq/internal/app/engine"
+	"github.com/sonphfs/excubitorhq/internal/app/notifier"
+	"github.com/sonphfs/excubitorhq/internal/clock"
+	"github.com/sonphfs/excubitorhq/internal/notify"
+	"github.com/sonphfs/excubitorhq/internal/notify/notifytest"
+	"github.com/sonphfs/excubitorhq/internal/platform/db"
+	"github.com/sonphfs/excubitorhq/internal/platform/db/dbtest"
+	"github.com/sonphfs/excubitorhq/internal/store"
+)
+
+// Start is the time that the clock of a new cluster shows.
+var Start = time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC)
+
+// loopsPerReplica is the number of loops that wait on the clock between two
+// ticks: the engine and the notifier.
+const loopsPerReplica = 2
+
+// ChatID receives every alert of a cluster.
+const ChatID = "42"
+
+// Cluster is a set of replicas on one database.
+type Cluster struct {
+	Clock    *clock.Fake
+	Store    *store.Store
+	Replicas []*Replica
+
+	statuses func(ctx context.Context) (string, error)
+}
+
+// Replica runs the roles engine and notifier on its own connections.
+type Replica struct {
+	// Channel receives what this replica sends.
+	Channel *notifytest.Channel
+
+	stop    func()
+	stopped bool
+}
+
+// Stop ends the replica the way SIGTERM does and waits for it.
+func (r *Replica) Stop() {
+	r.stop()
+	r.stopped = true
+}
+
+// New starts count replicas. They stop at the end of the test.
+func New(t testing.TB, count int) *Cluster {
+	t.Helper()
+	databaseURL := dbtest.New(t)
+	pool := dbtest.Open(t, databaseURL)
+	c := &Cluster{Clock: clock.NewFake(Start), Store: store.New(pool)}
+	c.statuses = func(ctx context.Context) (counts string, err error) {
+		err = pool.QueryRow(ctx, `SELECT coalesce(string_agg(status || ' ' || n, ', ' ORDER BY status), '')
+			FROM (SELECT status, count(*) AS n FROM notification GROUP BY status) AS s`).Scan(&counts)
+		return counts, err
+	}
+	if err := db.EnsurePartitions(t.Context(), pool, Start); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Store.EnsureDefault(t.Context(), Start); err != nil {
+		t.Fatal(err)
+	}
+	for i := range count {
+		c.Replicas = append(c.Replicas, c.start(t, fmt.Sprint("replica-", i+1), databaseURL))
+	}
+	c.Settle(t)
+	return c
+}
+
+func (c *Cluster) start(t testing.TB, name, databaseURL string) *Replica {
+	t.Helper()
+	pool := dbtest.Open(t, databaseURL)
+	s := store.New(pool)
+	r := &Replica{Channel: notifytest.New(c.Clock)}
+	logger := slog.New(slog.NewTextHandler(t.Output(), nil)).With("replica", name)
+	roles := []func(context.Context) error{
+		(&engine.Engine{
+			Inbox: s, Clock: c.Clock, Logger: logger, OrganizationID: store.Default.OrganizationID, ChatID: ChatID,
+			EnsurePartitions: func(ctx context.Context, now time.Time) error { return db.EnsurePartitions(ctx, pool, now) },
+		}).Run,
+		(&notifier.Notifier{
+			Outbox: s, Clock: c.Clock, Logger: logger, OrganizationID: store.Default.OrganizationID,
+			Channels: map[string]notify.Channel{"telegram": r.Channel},
+		}).Run,
+	}
+
+	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
+	var running sync.WaitGroup
+	for _, run := range roles {
+		running.Go(func() { _ = run(ctx) }) // always the error of ctx
+	}
+	r.stop = func() { cancel(); running.Wait() }
+	t.Cleanup(r.stop)
+	return r
+}
+
+// Alert stores an alert, as the role ingest does before it answers 202.
+func (c *Cluster) Alert(t testing.TB, title string) {
+	t.Helper()
+	payload := fmt.Appendf(nil, `{"title":%q}`, title)
+	if _, err := c.Store.InsertEvent(t.Context(), store.Default, c.Clock.Now(), "application/json", payload); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Tick lets d pass and waits until every loop has done its work. Loops that
+// fall due run at the same time, as on separate machines.
+func (c *Cluster) Tick(t testing.TB, d time.Duration) {
+	t.Helper()
+	c.Clock.Advance(d)
+	c.Settle(t)
+}
+
+// Settle waits until every loop waits on the clock or hangs in a send that
+// the test holds.
+func (c *Cluster) Settle(t testing.TB) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	for {
+		running, resting := 0, 0
+		for _, r := range c.Replicas {
+			if !r.stopped {
+				running += loopsPerReplica
+			}
+			if r.Channel.Held() > 0 {
+				resting++
+			}
+		}
+		if resting+c.Clock.Waiting() >= running {
+			return
+		}
+		if clock.NewSystem().Sleep(ctx, time.Millisecond) != nil {
+			t.Fatal("the replicas do not come to rest")
+		}
+	}
+}
+
+// Statuses counts the notifications by status, for example "failed 1, sent 3".
+func (c *Cluster) Statuses(t testing.TB) string {
+	t.Helper()
+	counts, err := c.statuses(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return counts
+}
+
+// Sent counts the sends of all replicas by the text of the message.
+func (c *Cluster) Sent() map[string]int {
+	count := map[string]int{}
+	for _, r := range c.Replicas {
+		for _, sent := range r.Channel.Sent() {
+			count[sent.Text]++
+		}
+	}
+	return count
+}
