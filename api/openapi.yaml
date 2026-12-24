@@ -6,7 +6,8 @@ info:
   summary: Design-phase skeleton of the Excubitor REST API.
   description: |
     This document is a design-phase skeleton (backlog task EXC-115). The
-    server implements `/ingest/generic` only, and nothing here is stable.
+    server answers `/ingest/generic` only: the handlers of `teams` exist,
+    but wait for authentication. Nothing here is stable.
 
     It fixes the shared conventions of the API and shows them on one sample
     resource, `teams`, with full create, read, update and delete. It also
@@ -104,6 +105,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/ContentTooLarge'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
         '429':
@@ -165,6 +168,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/ContentTooLarge'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
         '429':
@@ -508,6 +513,7 @@ components:
       properties:
         name:
           type: string
+          description: Unique within the organization, not blank, without control characters.
           minLength: 1
           maxLength: 100
 

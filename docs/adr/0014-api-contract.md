@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-24. Acceptance is tracked by task EXC-115 (milestone M0), which also builds the generation pipeline. `make generate`, the CI check and the spec lint exist; the sample resource is not implemented yet.
+Proposed, 2026-12-24. Acceptance is tracked by task EXC-115 (milestone M0), which also builds the generation pipeline. `make generate`, the CI check and the spec lint exist; the sample resource `teams` is implemented in `internal/httpapi`. `excubitor serve` does not offer it before authentication exists (EXC-226, EXC-228).
 
 ## Context
 
@@ -56,10 +56,10 @@ A 429 or 503 response carries `Retry-After`. The 503 case when PostgreSQL is una
 
 **Idempotency.** A write may carry an `Idempotency-Key` header.
 
-- The key is stored in the table `idempotency_key` (D28, EXC-103) together with the caller, the operation, a hash of the request and the response.
-- A repeat with the same key and the same request returns the stored response and performs nothing.
-- Proposed: a repeat with the same key and a different request returns 422; a repeat while the first request is still running returns 409.
-- Proposed: keys are kept for 24 hours and removed by a background job.
+- The key is stored in the table `idempotency_key` (D28, EXC-103) with the caller, a hash of the operation, the resource and the body, and the response. The row is written in the transaction of the change itself, so a crash leaves both or neither.
+- A repeat with the same key and the same request returns the stored response and performs nothing. Only a success is stored: a request that failed changed nothing, so its repeat runs again.
+- Proposed: a repeat with the same key and a different request returns 422; a repeat while the first request is still running returns 409. An advisory lock of the transaction tells the second case, so a crash cannot leave a key locked.
+- Proposed: keys are kept for 24 hours. Every request with a new key removes up to 10 expired ones of its organization, so no background job is needed.
 - Proposed: the header is optional on `POST`, and ignored on `PUT` and `DELETE`, which are idempotent by definition. The design text says "for every write"; whether to require it is an open point below.
 - Alert ingest does not use this header. Alert sources cannot set it, and repeated events are handled by the fingerprint rule (ADR-0007).
 
@@ -85,7 +85,7 @@ A 429 or 503 response carries `Retry-After`. The 503 case when PostgreSQL is una
 - The Terraform provider lives in another repository and must import the Go client. ADR-0015 therefore has to place the client where another module can import it, or the provider has to generate its own copy from the published spec.
 - Clients need one error parser for every endpoint.
 - Cursor pagination gives no page numbers and no "jump to page N" in the web UI.
-- The `idempotency_key` table adds one write to each `POST` that carries a key, and needs cleanup.
+- The `idempotency_key` table adds one write to each request that carries a key.
 - Upgrading the generator is a planned task with a large diff, since its output changes between releases.
 
 ## Alternatives considered

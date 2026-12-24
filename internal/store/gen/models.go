@@ -3,3 +3,15 @@
 //   sqlc v1.31.1
 
 package gen
+
+import (
+	"time"
+)
+
+type Team struct {
+	OrganizationID string
+	ID             string
+	Name           string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}

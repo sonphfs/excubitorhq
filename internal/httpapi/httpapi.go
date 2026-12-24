@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package httpapi implements the REST API on the server stub that is
+// generated from api/openapi.yaml (ADR-0014). The conventions are in
+// docs/design/api-contract.md.
+package httpapi
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/sonphfs/excubitorhq/internal/clock"
+	"github.com/sonphfs/excubitorhq/internal/httpapi/gen"
+	"github.com/sonphfs/excubitorhq/internal/store"
+)
+
+const (
+	baseURL = "/v1"
+	maxBody = 1 << 20
+)
+
+// Caller is who sends a request.
+type Caller struct {
+	OrganizationID string
+	UserID         string
+}
+
+// Config holds what the API needs. Every field is required.
+type Config struct {
+	Store  *store.Store
+	Clock  clock.Clock
+	Logger *slog.Logger
+	// Authenticate returns the caller of a request, or false if the request
+	// proves none. It decides before anything else looks at the request.
+	Authenticate func(*http.Request) (Caller, bool)
+}
+
+type api struct {
+	Config
+}
+
+var _ gen.StrictServerInterface = (*api)(nil)
+
+// New returns the handler of every path under /v1, except the ingest
+// endpoints (app/ingest).
+func New(c Config) http.Handler {
+	a := &api{c}
+	router := chi.NewRouter()
+	router.NotFound(func(w http.ResponseWriter, r *http.Request) {
+		write(w, newProblem(r.Context(), http.StatusNotFound, "not_found", "This path does not exist."))
+	})
+	router.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
+		write(w, newProblem(r.Context(), http.StatusMethodNotAllowed, "method_not_allowed", "This path does not take the method "+r.Method+"."))
+	})
+	strict := gen.NewStrictHandlerWithOptions(a, nil, gen.StrictHTTPServerOptions{
+		RequestErrorHandlerFunc:  a.refuse,
+		ResponseErrorHandlerFunc: a.fail,
+	})
+	gen.HandlerWithOptions(strict, gen.ChiServerOptions{BaseURL: baseURL, BaseRouter: router, ErrorHandlerFunc: a.refuse})
+	return a.admit(router)
+}
+
+type contextKey int
+
+const (
+	requestIDKey contextKey = iota
+	callerKey
+)
+
+func requestID(ctx context.Context) string {
+	id, _ := ctx.Value(requestIDKey).(string)
+	return id
+}
+
+func callerOf(ctx context.Context) Caller {
+	c, ok := ctx.Value(callerKey).(Caller)
+	if !ok {
+		panic("httpapi: a handler runs without a caller")
+	}
+	return c
+}
+
+// admit lets only authenticated requests through.
+func (a *api) admit(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), requestIDKey, rand.Text())
+		caller, ok := a.Authenticate(r)
+		if !ok || caller.OrganizationID == "" || caller.UserID == "" {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			write(w, newProblem(ctx, http.StatusUnauthorized, "unauthenticated", "Sign in, or send a valid API token."))
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, callerKey, caller)))
+	})
+}
+
+// refuse answers a request that the generated code could not read.
+func (a *api) refuse(w http.ResponseWriter, r *http.Request, err error) {
+	ctx := r.Context()
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		write(w, newProblem(ctx, http.StatusRequestEntityTooLarge, "body_too_large", "The body is larger than 1 MiB."))
+		return
+	}
+	detail := "The body is not the JSON that this operation expects."
+	if name := parameterName(err); name != "" {
+		detail = "The parameter " + name + " is not valid."
+	}
+	// The error can quote the input, so it goes to the log only.
+	a.Logger.DebugContext(ctx, "request refused", "request_id", requestID(ctx), "error", err.Error())
+	write(w, newProblem(ctx, http.StatusBadRequest, "malformed_request", detail))
+}
+
+func parameterName(err error) string {
+	if e, ok := errors.AsType[*gen.InvalidParamFormatError](err); ok {
+		return e.ParamName
+	}
+	if e, ok := errors.AsType[*gen.TooManyValuesForParamError](err); ok {
+		return e.ParamName
+	}
+	return ""
+}
+
+// fail answers when a handler returns an error: a *problem as it is, and
+// anything else as a failure of the database.
+func (a *api) fail(w http.ResponseWriter, r *http.Request, err error) {
+	ctx := r.Context()
+	if p, ok := errors.AsType[*problem](err); ok {
+		write(w, p)
+		return
+	}
+	a.Logger.ErrorContext(ctx, "request failed", "request_id", requestID(ctx),
+		"organization_id", callerOf(ctx).OrganizationID, "error", err.Error())
+	w.Header().Set("Retry-After", "5")
+	write(w, newProblem(ctx, http.StatusServiceUnavailable, "unavailable", "The request could not be carried out. Send it again later."))
+}
+
+// once runs a change. With an Idempotency-Key, a repeat of the request gets
+// the first result and changes nothing. The request is identified by the
+// operation, the resource and the body.
+func once[T any](ctx context.Context, a *api, key *string, operation, resource string, body any, do func(*store.Store) (T, error)) (T, error) {
+	if key == nil {
+		return do(a.Store)
+	}
+	var result T
+	if n := len([]rune(*key)); n < 1 || n > 255 || !printable(*key) {
+		return result, newProblem(ctx, http.StatusBadRequest, "malformed_request", "The Idempotency-Key must have 1 to 255 printable characters.")
+	}
+	request, err := json.Marshal([]any{operation, resource, body})
+	if err != nil {
+		return result, err
+	}
+	caller := callerOf(ctx)
+	answer, err := a.Store.Once(ctx, store.IdempotentRequest{
+		OrganizationID: caller.OrganizationID, UserID: caller.UserID, Key: *key, Hash: sha256.Sum256(request),
+	}, a.Clock.Now(), func(tx *store.Store) ([]byte, error) {
+		result, err := do(tx)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(result)
+	})
+	switch {
+	case errors.Is(err, store.ErrKeyInUse):
+		return result, newProblem(ctx, http.StatusConflict, "idempotency_key_in_use", "The first request with this Idempotency-Key is still running.")
+	case errors.Is(err, store.ErrKeyReused):
+		return result, newProblem(ctx, http.StatusUnprocessableEntity, "idempotency_key_reused", "This Idempotency-Key was used for a different request.")
+	case err != nil:
+		return result, err
+	}
+	return result, json.Unmarshal(answer, &result)
+}
