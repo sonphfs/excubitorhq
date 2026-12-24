@@ -4,7 +4,7 @@
 
 > **Status: experimental, not released.** The code is tested against a fake server only. It has not been run on a real Opsgenie account (EXC-057). The first release that contains it is planned as v0.1.0 ([ROADMAP.md](../../ROADMAP.md)).
 
-**What it does not do.** It only saves data. It does not convert the data, and nothing can import it yet. It does not save alerts, incidents, notification rules, forwarding rules, team routing rules, services, heartbeats, maintenance windows or policies.
+**What it does not do.** It only saves data. [convert.md](convert.md) describes the step that turns it into neutral JSON; nothing can import the result yet. It does not save alerts, incidents, notification rules, forwarding rules, team routing rules, services, heartbeats, maintenance windows or policies.
 
 ## Before you start
 

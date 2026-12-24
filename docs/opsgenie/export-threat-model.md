@@ -2,7 +2,7 @@
 
 This is the short threat model that backlog task EXC-104 asks for ([backlog](../backlog.md)). It must be merged before the code of EXC-137 is written. It covers the standalone command-line tool only: raw capture (v0.1.0) and the offline conversion to neutral JSON (v0.1.1). The server has its own model in [threat-model.md](../threat-model.md), whose section "Opsgenie raw capture tool" lists the same four threats.
 
-> **Status: Proposed, 2026-12-24.** The controls T1 to T5 of the raw capture (EXC-137) are implemented and tested against a fake server; see [capture.md](capture.md). T6 belongs to the conversion step, which does not exist yet. No real Opsgenie account has been available to the project (EXC-056, EXC-057).
+> **Status: Proposed, 2026-12-24.** The controls T1 to T5 of the raw capture (EXC-137) are implemented and tested against a fake server; see [capture.md](capture.md). T6 is implemented and tested in the conversion step; see [convert.md](convert.md). No real Opsgenie account has been available to the project (EXC-056, EXC-057).
 
 ## What the tool handles
 

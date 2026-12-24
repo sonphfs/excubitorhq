@@ -4,7 +4,7 @@ An open-source, self-hosted platform covering the full lifecycle of a production
 
 ![Excubitor at a glance](docs/diagrams/overview.svg)
 
-> **Status: design phase.** There is no paging code and no release yet: the only feature that exists in code is the unreleased [Opsgenie raw capture tool](docs/opsgenie/capture.md). The repository holds design documents, the [roadmap](ROADMAP.md) and the [backlog](docs/backlog.md). The first planned release is v0.1.0, an Opsgenie raw capture tool, target date 2027-03-03; it has no paging feature. Excubitor is a working name.
+> **Status: design phase.** There is no paging code and no release yet: the only feature that exists in code is the unreleased Opsgenie export tool ([capture](docs/opsgenie/capture.md), [convert](docs/opsgenie/convert.md)). The repository holds design documents, the [roadmap](ROADMAP.md) and the [backlog](docs/backlog.md). The first planned release is v0.1.0, an Opsgenie raw capture tool, target date 2027-03-03; it has no paging feature. Excubitor is a working name.
 
 > **Note on design and technology.** The architecture, technology choices and milestone scope on this page follow [docs/implementation-analysis.md](docs/implementation-analysis.md) and the [architecture decision records](docs/adr/README.md). Every ADR except the license has status Proposed, and the analysis is pending the project owner's confirmation. Only the license terms are decided: Apache-2.0 for code, CC BY 4.0 for documentation, DCO 1.1 for contributions, no CLA.
 
@@ -219,6 +219,7 @@ The project is at the stage where one good comment changes more than a thousand 
 | [API contract](docs/design/api-contract.md) | API conventions and the skeleton [OpenAPI document](api/openapi.yaml) |
 | [Specifications](docs/specs/m1a-scope.md) | Alpha scope, [personas](docs/specs/personas.md), [acceptance criteria](docs/specs/acceptance-criteria.md), [N8 to N25](docs/specs/requirements-n8-n25.md), [schedules and DST](docs/specs/schedule-dst.md), [escalation decision table](docs/specs/escalation-decision-table.md), [messages](docs/specs/messages.md), [YAML configuration](docs/specs/yaml-config.md) |
 | [Opsgenie raw capture](docs/opsgenie/capture.md) | How to save the configuration of an Opsgenie account to disk |
+| [Opsgenie conversion](docs/opsgenie/convert.md) | How to convert a raw capture to neutral JSON, the report, and the acceptance criteria |
 | [Opsgenie export format](docs/opsgenie/neutral-schema.md) | The neutral export schema and the [threat model of the export tool](docs/opsgenie/export-threat-model.md) |
 | [Write-load spike](docs/spikes/exc-091-postgres-write-load.md) | A preliminary comparison of two hot path queue designs on PostgreSQL, with the code to rerun it |
 | [Observability](docs/observability.md) | Metric and log conventions |

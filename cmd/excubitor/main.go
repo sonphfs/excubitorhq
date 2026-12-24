@@ -19,7 +19,7 @@ import (
 const usage = `Usage: excubitor <command>
 
 Commands:
-  opsgenie  Save the configuration of an Opsgenie account
+  opsgenie  Save and convert the configuration of an Opsgenie account
   version   Print the version of this binary
   help      Print this help
 `

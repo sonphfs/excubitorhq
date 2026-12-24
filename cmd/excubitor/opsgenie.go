@@ -3,15 +3,19 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/importer/opsgenie"
 	"github.com/sonphfs/excubitorhq/internal/importer/opsgenie/capture"
+	"github.com/sonphfs/excubitorhq/internal/importer/opsgenie/convert"
 	"github.com/sonphfs/excubitorhq/internal/version"
 )
 
@@ -23,6 +27,7 @@ const opsgenieUsage = `Usage: excubitor opsgenie <command>
 
 Commands:
   capture   Save the configuration of an Opsgenie account to a directory
+  convert   Convert a saved directory to neutral JSON, without network
 
 Run "excubitor opsgenie <command> -h" for the flags of a command.
 `
@@ -35,6 +40,8 @@ func runOpsgenie(ctx context.Context, args []string, getenv func(string) string,
 	switch args[0] {
 	case "capture":
 		return runCapture(ctx, args[1:], getenv, stdout, stderr)
+	case "convert":
+		return runConvert(args[1:], stdout, stderr)
 	case "help", "--help", "-h":
 		fmt.Fprint(stdout, opsgenieUsage)
 		return exitOK
@@ -94,4 +101,76 @@ func runCapture(ctx context.Context, args []string, getenv func(string) string, 
 		return exitFailure
 	}
 	return exitOK
+}
+
+func runConvert(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("excubitor opsgenie convert", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	in := flags.String("in", "", "directory written by the capture command (required)")
+	out := flags.String("out", "", "JSON file to create; it must not exist (required)")
+	reportPath := flags.String("report", "", "report file to create (default: the -out name with .report.txt added)")
+	flags.Usage = func() {
+		fmt.Fprint(stderr, "Usage: excubitor opsgenie convert -in <directory> -out <file> [flags]\n\n"+
+			"Converts a raw capture to neutral JSON and reports what could not be converted.\n"+
+			"Uses no network.\n\nFlags:\n")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return exitOK
+		}
+		return exitUsage
+	}
+	if flags.NArg() > 0 || *in == "" || *out == "" {
+		flags.Usage()
+		return exitUsage
+	}
+	if *reportPath == "" {
+		*reportPath = *out + ".report.txt"
+	}
+
+	doc, err := convert.Convert(convert.Options{Dir: *in, ExportedAt: clock.NewSystem().Now(), ToolVersion: version.Version})
+	if err != nil {
+		fmt.Fprintf(stderr, "excubitor: %v\n", err)
+		return exitFailure
+	}
+	var content bytes.Buffer
+	enc := json.NewEncoder(&content)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(doc); err != nil {
+		fmt.Fprintf(stderr, "excubitor: %v\n", err)
+		return exitFailure
+	}
+	// The converted file must never exist without the list of what is
+	// missing from it, so the report is written first.
+	for _, path := range []string{*out, *reportPath} {
+		if _, err := os.Lstat(path); err == nil {
+			fmt.Fprintf(stderr, "excubitor: %s already exists; name a new file\n", path)
+			return exitFailure
+		}
+	}
+	for _, file := range []struct {
+		path    string
+		content []byte
+	}{{*reportPath, []byte(doc.Report())}, {*out, content.Bytes()}} {
+		if err := writePrivateFile(file.path, file.content); err != nil {
+			fmt.Fprintf(stderr, "excubitor: %v\n", err)
+			return exitFailure
+		}
+	}
+	fmt.Fprint(stdout, doc.Report())
+	return exitOK
+}
+
+// writePrivateFile creates a file that only its owner can read. It fails if
+// the file exists.
+func writePrivateFile(path string, content []byte) (err error) {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, f.Close()) }()
+	_, err = f.Write(content)
+	return err
 }

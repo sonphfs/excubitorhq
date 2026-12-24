@@ -2,7 +2,7 @@
 
 // Package opsgenie describes a raw capture of an Opsgenie account: a
 // directory of unmodified API responses and a manifest that lists them. The
-// capture subpackage writes one.
+// capture subpackage writes one, and the convert subpackage reads it.
 package opsgenie
 
 import "time"
