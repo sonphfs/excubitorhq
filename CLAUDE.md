@@ -81,3 +81,14 @@ The `commit-msg` hook in `.githooks/` rejects a message that breaks the first-li
 - Fill in every section. If one does not apply, say so in one line instead of deleting it. Tick a checklist item only when it is true.
 - Write for a reviewer who has not seen the conversation: say what the change does and why, and link the issue with `Closes #123` when there is one.
 - Before creating or editing a PR, reread the title and description and confirm they contain no Vietnamese, accented or not.
+
+### Review and merge
+
+The repository owner has given Claude standing permission to merge the pull requests that Claude opens for them. For each one:
+
+1. **Assign it to `sonphfs`** with `gh pr edit <number> --add-assignee sonphfs`. When the PR author is another account, also request a review with `--add-reviewer sonphfs`.
+2. **Wait for the checks.** Merge only when every check has finished and passed, there is no conflict and no review comment is left unanswered. Fix a failing check; never merge around it.
+3. **Approve it only when GitHub allows it.** GitHub rejects a review request to, or an approval from, the PR's own author, so a PR opened as `sonphfs` is merged with 0 approvals, which the ruleset on `main` permits. Do not use a bot or a second account to produce an approval, and never describe such a PR as reviewed.
+4. **Merge it** with `gh pr merge <number> --rebase --match-head-commit <sha>`, which keeps `main` linear with one commit per PR. Then tell the owner what was merged.
+
+This permission does not cover pull requests from other people or from Dependabot, or changes that weaken the ruleset or another security setting. Ask the owner before approving or merging those.
