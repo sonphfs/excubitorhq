@@ -1,0 +1,3 @@
+\set integration random(1, 20)
+\set fp random(1, 50)
+SELECT spike_a_produce(:integration, 'fp-' || :fp, repeat('x', :payload_bytes));

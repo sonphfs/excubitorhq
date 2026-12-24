@@ -1,0 +1,19 @@
+design=b rate=5/s seconds=120 payload_bytes=1048576 workers=4 image=postgres:18-alpine
+ PostgreSQL 18.7 on aarch64-unknown-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit
+
+--- producer
+number of transactions actually processed: 583
+number of failed transactions: 0 (0.000%)
+latency average = 12.471 ms
+rate limit schedule lag: avg 0.365 (max 16.371) ms
+tps = 4.862166 (without initial connection time)
+--- result
+events_received=583
+events_processed=583
+latency_ms p50=10.2 p95=27.6 p99=38.4 max=55.2
+table=spike_cursor live=20 dead=17 ins=0 upd=582 hot_upd=582 autovacuum_runs=2 size=56 kB
+table=spike_event live=586 dead=0 ins=583 upd=0 hot_upd=0 autovacuum_runs=0 size=606 MB
+table=spike_group live=431 dead=52 ins=428 upd=155 hot_upd=151 autovacuum_runs=0 size=144 kB
+table=spike_job live=0 dead=0 ins=0 upd=0 hot_upd=0 autovacuum_runs=0 size=24 kB
+table=spike_latency live=589 dead=0 ins=583 upd=0 hot_upd=0 autovacuum_runs=0 size=96 kB
+wal_bytes=877 MB
