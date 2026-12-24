@@ -2,7 +2,7 @@
 
 This page fixes how Excubitor (working name) names its metrics, which labels a metric may carry, which histogram buckets it uses and which fields every log line has. It is the conventions document of backlog task EXC-102. The hot path metrics listed here are the ones task EXC-267 implements on `/metrics` in milestone M1a.
 
-> **Status: Proposed, 2026-12-24. Design phase.** The Go code is a build skeleton only: no metric and no log line is implemented, and nothing is measured. Every metric name, label, bucket and threshold on this page is a proposal to be confirmed when the code exists. The latency and throughput figures quoted from other documents are design targets, not results.
+> **Status: Proposed, 2026-12-24. Design phase.** The log format, the health endpoints and the first two metrics exist (EXC-119): `excubitor_build_info` and `excubitor_db_pool_connections`. The other metrics do not, and nothing is measured. Every metric name, label, bucket and threshold on this page is a proposal to be confirmed when the code exists. The latency and throughput figures quoted from other documents are design targets, not results.
 
 Related documents: the service level indicators come from [implementation-analysis.md](implementation-analysis.md) section 6.7 and the non-functional requirements of [system-analysis.md](../system-analysis.md#non-functional-requirements). The queues are described in [ADR-0003](adr/0003-hot-path-queue-on-domain-tables.md), [ADR-0005](adr/0005-leaderless-timers-and-periodic-work.md) and [ADR-0006](adr/0006-notification-delivery-semantics-and-idempotency-key.md); table, column and enumeration names follow [schema v0](design/schema-v0.md). Task codes such as EXC-102 refer to the [backlog](backlog.md).
 
@@ -35,9 +35,17 @@ The project sends no telemetry to anyone (commitment N22). Metrics and logs stay
 
 - `/metrics` is served only on the internal listener. It is not reachable from the public listener that receives webhooks and serves the API (EXC-267, EXC-332, [threat-model.md](threat-model.md)).
 - pprof follows the same rule (EXC-332).
+- The internal listener is set with `EXCUBITOR_INTERNAL_ADDRESS`. The default `127.0.0.1:9464` is reachable from the same machine only.
 - `/metrics` needs no authentication on the internal listener. Protecting that listener is the operator's job: bind it to a private address or keep it inside the cluster network.
 - Each process exposes its own `/metrics`. When roles are split into several processes, each one is scraped separately.
 - A test proves that a request for `/metrics` on the public listener does not return the metrics (EXC-267, EXC-332).
+
+The internal listener also serves two health endpoints:
+
+| Endpoint | 200 | 503 |
+| --- | --- | --- |
+| `/healthz` | The process answers. A database that is away does not change this, because a restart would not help | Never |
+| `/readyz` | Every role of the process does its work: it reaches the database, and `ingest` accepts alerts | At least one role does not. The answer names it. Also while the process stops |
 
 ## Metric names
 
@@ -270,11 +278,10 @@ EXC-102 requires that "a linter or a test rejects labels outside the list". Prop
 2. **A test over the registry.** The test gathers every registered metric and fails when a name does not match the naming rules, when a label is not in the allowed list, when a histogram does not use a named bucket set, or when a help text is missing.
 3. **Typed label values.** Values of `reason`, `result`, `kind`, `state`, `channel`, `pool` and `source` are constants of a Go type, not free strings, so a value from a payload cannot reach a label.
 4. **A test against this page.** EXC-267 adds a test that compares the names and labels on `/metrics` with the tables above.
-5. **Logs.** A shared logger constructor adds the fields required on every line. Whether the remaining rules get a linter is open; EXC-119 decides.
+5. **Logs.** A shared logger constructor adds the fields required on every line. The remaining rules get no linter for now: they are checked in review.
 
 ## Open points
 
-- **Internal listener address.** No source gives the default address or port of the internal listener. EXC-119 and EXC-267 decide.
 - **Per-integration breakdown.** EXC-357 asks for a metric of rejected requests and a byte quota per integration. This page forbids `integration_id` as a label. Proposed: keep the metric without that label and report the integration in the log line and in the API. If operators need the breakdown as a metric, the label is added here with a stated upper bound.
 - **Formula of SLI 1 and SLI 4.** The sources name the SLIs without formulas. The definitions above are proposals for EXC-430.
 - **Traces.** OpenTelemetry is in the stack, off by default, and no task defines span names or attributes. Not part of this version.

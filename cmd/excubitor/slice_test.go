@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -37,9 +38,10 @@ func TestMain(m *testing.M) {
 const ingestToken = "a-made-up-token-of-32-characters" //nolint:gosec // not a real token
 
 type server struct {
-	command *exec.Cmd
-	address string        // set when the ingest role runs
-	logged  chan struct{} // closed at the end of the log
+	command  *exec.Cmd
+	address  string        // set when the ingest role runs
+	internal string        // the internal listener
+	logged   chan struct{} // closed at the end of the log
 }
 
 // startServer runs "excubitor serve" and waits until it is listening.
@@ -47,7 +49,7 @@ func startServer(t *testing.T, databaseURL, telegramURL, roles string) *server {
 	t.Helper()
 	command := exec.CommandContext(t.Context(), os.Args[0], "serve", "--roles", roles) //nolint:gosec // this test binary itself
 	command.Env = append(os.Environ(), asProgram+"=1",
-		config.DatabaseURL+"="+databaseURL, config.ListenAddress+"=127.0.0.1:0", config.IngestToken+"="+ingestToken,
+		config.DatabaseURL+"="+databaseURL, config.ListenAddress+"=127.0.0.1:0", config.InternalAddress+"=127.0.0.1:0", config.IngestToken+"="+ingestToken,
 		config.TelegramBotToken+"=1:made-up", config.TelegramChatID+"=42", config.TelegramAPI+"="+telegramURL)
 	stderr, err := command.StderrPipe()
 	if err != nil {
@@ -57,15 +59,21 @@ func startServer(t *testing.T, databaseURL, telegramURL, roles string) *server {
 		t.Fatal(err)
 	}
 	s := &server{command: command, logged: make(chan struct{})}
-	listening := make(chan string, 1)
+	listening, internal := make(chan string, 1), make(chan string, 1)
 	go func() {
 		defer close(s.logged)
 		lines := bufio.NewScanner(stderr)
 		for lines.Scan() {
 			t.Log(lines.Text())
 			var entry struct{ Msg, Address string }
-			if json.Unmarshal(lines.Bytes(), &entry) == nil && entry.Msg == "listening" {
+			if json.Unmarshal(lines.Bytes(), &entry) != nil {
+				t.Errorf("not a JSON log line: %s", lines.Text())
+			}
+			switch entry.Msg {
+			case "listening":
 				listening <- entry.Address
+			case "internal listener ready":
+				internal <- entry.Address
 			}
 		}
 	}()
@@ -74,14 +82,38 @@ func startServer(t *testing.T, databaseURL, telegramURL, roles string) *server {
 		<-s.logged
 		_ = command.Wait()
 	})
-	if strings.Contains(roles, "ingest") {
+	wait := func(address <-chan string) string {
 		select {
-		case s.address = <-listening:
+		case a := <-address:
+			return a
 		case <-s.logged:
 			t.Fatal("the server ended before it was listening")
+			return ""
 		}
 	}
+	s.internal = wait(internal)
+	if strings.Contains(roles, "ingest") {
+		s.address = wait(listening)
+	}
 	return s
+}
+
+func get(t *testing.T, url string) (int, string) {
+	t.Helper()
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return response.StatusCode, string(body)
 }
 
 func (s *server) sendAlert(t *testing.T, payload string) {
@@ -111,15 +143,29 @@ func startTelegram(t *testing.T) (*faketelegram.Server, string) {
 
 func waitForMessages(t *testing.T, fake *faketelegram.Server, count int) []faketelegram.Request {
 	t.Helper()
+	waitUntil(t, "messages arrive", func() bool { return len(fake.Requests()) >= count })
+	return fake.Requests()
+}
+
+func waitUntil(t *testing.T, what string, done func() bool) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	for {
-		if got := fake.Requests(); len(got) >= count {
-			return got
-		}
+	for !done() {
 		if clock.NewSystem().Sleep(ctx, 20*time.Millisecond) != nil {
-			t.Fatalf("%d messages arrived, want %d", len(fake.Requests()), count)
+			t.Fatalf("gave up waiting until %s", what)
 		}
+	}
+}
+
+func (s *server) terminate(t *testing.T) {
+	t.Helper()
+	if err := s.command.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	<-s.logged
+	if err := s.command.Wait(); err != nil {
+		t.Errorf("the server did not stop cleanly: %v", err)
 	}
 }
 
@@ -136,13 +182,7 @@ func TestAnAlertReachesTelegram(t *testing.T) {
 		t.Errorf("requests = %+v", got)
 	}
 
-	if err := s.command.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatal(err)
-	}
-	<-s.logged
-	if err := s.command.Wait(); err != nil {
-		t.Errorf("the server did not stop cleanly: %v", err)
-	}
+	s.terminate(t)
 	if left := len(fake.Requests()); left != 2 {
 		t.Errorf("%d requests, want 2", left)
 	}
@@ -167,5 +207,61 @@ func TestAnAcceptedAlertSurvivesAKill(t *testing.T) {
 	got := waitForMessages(t, fake, 1)
 	if !strings.Contains(string(got[0].Body), "Sent before the crash") {
 		t.Errorf("message = %s", got[0].Body)
+	}
+}
+
+// The acceptance test of EXC-119: SIGTERM does not drop work in progress.
+func TestSIGTERMFinishesTheSendInProgress(t *testing.T) {
+	t.Parallel()
+	fake, telegramURL := startTelegram(t)
+	fake.Inject(faketelegram.Fault{DelayMillis: 1500})
+	databaseURL := dbtest.New(t)
+	s := startServer(t, databaseURL, telegramURL, "ingest,engine,notifier")
+	s.sendAlert(t, `{"title":"Slow provider"}`)
+	waitForMessages(t, fake, 1) // Telegram has the request but has not answered
+	s.terminate(t)
+
+	var status string
+	var attempts int
+	if err := dbtest.Open(t, databaseURL).QueryRow(t.Context(),
+		"SELECT status, attempt_count FROM notification").Scan(&status, &attempts); err != nil {
+		t.Fatal(err)
+	}
+	if status != "sent" || attempts != 1 {
+		t.Errorf("status %s after %d attempts, want sent after 1: the message would go out again", status, attempts)
+	}
+}
+
+func TestHealthAndMetricsAreInternal(t *testing.T) {
+	t.Parallel()
+	_, telegramURL := startTelegram(t)
+	s := startServer(t, dbtest.New(t), telegramURL, "ingest,engine,notifier,api")
+	waitUntil(t, "the server is ready", func() bool {
+		status, _ := get(t, "http://"+s.internal+"/readyz")
+		return status == http.StatusOK
+	})
+	if status, _ := get(t, "http://"+s.internal+"/healthz"); status != http.StatusOK {
+		t.Errorf("/healthz: status %d", status)
+	}
+	if status, body := get(t, "http://"+s.internal+"/metrics"); status != http.StatusOK ||
+		!strings.Contains(body, "excubitor_build_info{") || !strings.Contains(body, `pool="notifier"`) {
+		t.Errorf("/metrics: status %d\n%s", status, body)
+	}
+	for _, path := range []string{"/metrics", "/healthz", "/readyz"} {
+		if status, _ := get(t, "http://"+s.address+path); status != http.StatusNotFound {
+			t.Errorf("%s on the public listener: status %d, want 404", path, status)
+		}
+	}
+}
+
+func TestReadinessWithoutADatabase(t *testing.T) {
+	t.Parallel()
+	_, telegramURL := startTelegram(t)
+	s := startServer(t, "postgres://127.0.0.1:1/nothing", telegramURL, "engine")
+	if status, _ := get(t, "http://"+s.internal+"/healthz"); status != http.StatusOK {
+		t.Errorf("/healthz: status %d, want 200", status)
+	}
+	if status, body := get(t, "http://"+s.internal+"/readyz"); status != http.StatusServiceUnavailable || !strings.Contains(body, "engine") {
+		t.Errorf("/readyz: status %d %s, want 503 naming the engine", status, body)
 	}
 }

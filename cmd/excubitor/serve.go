@@ -8,12 +8,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log/slog"
 
 	"github.com/sonphfs/excubitorhq/internal/app"
 	"github.com/sonphfs/excubitorhq/internal/app/config"
 	"github.com/sonphfs/excubitorhq/internal/clock"
-	"github.com/sonphfs/excubitorhq/internal/version"
+	"github.com/sonphfs/excubitorhq/internal/platform/obs"
 )
 
 // runServe runs the chosen roles until the process is told to stop.
@@ -52,16 +51,24 @@ func runServe(ctx context.Context, args []string, getenv func(string) string, st
 		return exitUsage
 	}
 
-	logger := slog.New(slog.NewJSONHandler(stderr, nil))
-	mainLog := logger.With("role", "main")
-	mainLog.Info("server starting", "version", version.Version, "roles", app.JoinRoles(names))
+	logger := obs.NewLogger(stderr, settings.LogLevel, settings.LogText)
+	mainLog := logger.With("role", "main", "component", "main")
+	mainLog.Info("server starting", "roles", app.JoinRoles(names))
 	mainLog.Warn("this version has no schedules and no escalation")
+
+	health, metrics := app.NewHealth(names), obs.NewMetrics()
+	stopInternal, err := startInternal(ctx, settings.InternalAddress, health, metrics, mainLog)
+	if err != nil {
+		mainLog.Error("internal listener not started", "error", err.Error())
+		return exitFailure
+	}
 
 	roles := make(map[app.Role]app.RunFunc, len(names))
 	for _, name := range names {
-		roles[name] = role(name, settings, logger.With("role", string(name)))
+		roles[name] = role(name, settings, health.Role(name), metrics, logger.With("role", string(name)))
 	}
-	app.Supervisor{Clock: clock.NewSystem(), Logger: logger}.Run(ctx, roles)
+	app.Supervisor{Clock: clock.NewSystem(), Logger: logger.With("component", "supervisor")}.Run(ctx, roles)
+	stopInternal() // last, so that /readyz answers while the roles finish
 	mainLog.Info("server stopped")
 	return exitOK
 }
