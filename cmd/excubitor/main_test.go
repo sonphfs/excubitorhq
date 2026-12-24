@@ -4,6 +4,10 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -28,6 +32,9 @@ func TestRun(t *testing.T) {
 		{name: "capture without a key", args: []string{"opsgenie", "capture", "-out", "x"}, wantCode: 2, wantStderr: "OPSGENIE_API_KEY"},
 		{name: "capture takes no key flag", args: []string{"opsgenie", "capture", "-api-key", "x"}, wantCode: 2, wantStderr: "not defined"},
 		{name: "capture cannot skip TLS checks", args: []string{"opsgenie", "capture", "-insecure"}, wantCode: 2, wantStderr: "not defined"},
+		{name: "convert help", args: []string{"opsgenie", "convert", "-h"}, wantCode: 0, wantStderr: "no network"},
+		{name: "convert without flags", args: []string{"opsgenie", "convert"}, wantCode: 2, wantStderr: "-in"},
+		{name: "convert without a capture", args: []string{"opsgenie", "convert", "-in", "nowhere", "-out", "x"}, wantCode: 1, wantStderr: "nowhere"},
 		{name: "unknown command", args: []string{"nope"}, wantCode: 2, wantStderr: `unknown command "nope"`},
 	}
 
@@ -65,5 +72,59 @@ func TestCaptureRejectsAnUnknownRegion(t *testing.T) {
 	}
 	if strings.Contains(stdout.String()+stderr.String(), "test-key-value") {
 		t.Error("the output holds the API key")
+	}
+}
+
+func TestConvertWritesAPrivateFileAndAReport(t *testing.T) {
+	in := t.TempDir()
+	manifest := `{"format_version":"1.0","api_base_url":"https://api.opsgenie.com","started_at":"2027-01-31T12:00:00Z",
+		"failures":[{"kind":"team_list","request":"/v2/teams","error":"the API answered 403 Forbidden"}]}`
+	if err := os.WriteFile(filepath.Join(in, "manifest.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "export.json")
+	args := []string{"opsgenie", "convert", "-in", in, "-out", out}
+	noEnv := func(string) string { return "" }
+
+	var stdout, stderr bytes.Buffer
+	if code := run(t.Context(), args, noEnv, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, stderr = %s", code, stderr.String())
+	}
+
+	var doc map[string]any
+	content, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(content, &doc); err != nil || doc["schema_version"] != "1.0" {
+		t.Errorf("document = %s, error %v", content, err)
+	}
+	report, err := os.ReadFile(out + ".report.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(report), "/v2/teams") || stdout.String() != string(report) {
+		t.Errorf("report = %s\nstdout = %s", report, stdout.String())
+	}
+	if runtime.GOOS != "windows" {
+		for _, path := range []string{out, out + ".report.txt"} {
+			if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+				t.Errorf("%s: mode %v, error %v, want 0600", path, info.Mode(), err)
+			}
+		}
+	}
+
+	// A second run does not overwrite the first result.
+	if code := run(t.Context(), args, noEnv, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "exists") {
+		t.Errorf("second run: exit code = %d, stderr = %s", code, stderr.String())
+	}
+
+	// An existing -out is found before a report is written.
+	other := filepath.Join(t.TempDir(), "other.txt")
+	if code := run(t.Context(), append(args, "-report", other), noEnv, &stdout, &stderr); code != 1 {
+		t.Errorf("run with an existing -out: exit code = %d", code)
+	}
+	if _, err := os.Stat(other); !os.IsNotExist(err) {
+		t.Errorf("the failed run left a report: %v", err)
 	}
 }

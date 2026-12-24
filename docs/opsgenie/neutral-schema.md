@@ -2,7 +2,7 @@
 
 This page describes the Opsgenie objects the export tool reads, and how each one maps to the neutral JSON format in [schemas/opsgenie-export/v1.schema.json](../../schemas/opsgenie-export/v1.schema.json). It prepares backlog task EXC-135 ([backlog](../backlog.md)). The conversion tasks EXC-138, EXC-139, EXC-140 and EXC-144 produce documents in this format, and EXC-141 fills its `skipped` array.
 
-> **Status: Proposed, 2026-12-24.** No code exists. The model is written from the vendor's public API documentation only. No real Opsgenie account has been available to the project, so nothing here was tested against real data (EXC-056, EXC-057). Fields marked "unverified" come from memory or from an assumption, not from a page that was read.
+> **Status: Proposed, 2026-12-24.** The mapping is implemented by the convert command ([convert.md](convert.md)), except for the on-call history. The model is written from the vendor's public API documentation only. No real Opsgenie account has been available to the project, so nothing here was tested against real data (EXC-056, EXC-057). Fields marked "unverified" come from memory or from an assumption, not from a page that was read.
 
 ## Sources read
 
@@ -137,7 +137,7 @@ The format is this project's own. Field names follow the project's data model (`
 | `isGlobal` | `integrations[].global` | |
 | `suppressNotifications` | `integrations[].suppress_notifications` | |
 | `ignoreRespondersFromPayload`, `ignoreTeamsFromPayload` | `integrations[].ignore_responders_from_payload`, `.ignore_teams_from_payload` | |
-| `responders[]` | `integrations[].responders[]` | The item shape is not shown in the page extract; unverified |
+| `responders[]` | `integrations[].responders[]` | The item shape of a real response is unverified. An item without an `id` is looked up by its name; an unknown or shared name sends it to `skipped` |
 | `alertFilter`, `alertActions`, `sendAlertActions` present | `integrations[].has_unconverted_rules` set to `true` | The rules themselves are not converted in version 1 |
 
 ### "Who was on call when" history (EXC-144)
@@ -175,7 +175,7 @@ What was run on 2026-12-24:
 
 What was not validated:
 
-- The schema was not checked by a full JSON Schema 2020-12 validator or against the 2020-12 meta-schema. Python on the machine has no `jsonschema` module and no package was installed. EXC-138 should add a real validator to CI.
+- The schema was not checked by a full JSON Schema 2020-12 validator or against the 2020-12 meta-schema. Python on the machine has no `jsonschema` module and no package was installed. Since EXC-138 the Go tests check the example and every converted document with a full validator.
 - `format: date-time` is not enforced; timestamps are checked by `pattern` only, so an impossible date such as month 13 passes.
 - References between objects (`user_id`, `owner_team_id`, `layer_ids`, `schedule_id`) and uniqueness of `id` are outside the schema. The checker only confirmed that the example has no dangling team or member reference.
 - The checker is a scratch file and is not in the repository.

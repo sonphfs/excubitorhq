@@ -24,6 +24,7 @@ import (
 
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/importer/opsgenie"
+	"github.com/sonphfs/excubitorhq/internal/importer/opsgenie/convert"
 )
 
 const testKey = "key-that-must-never-appear-0123456789"
@@ -516,5 +517,17 @@ func TestFileName(t *testing.T) {
 			t.Errorf("%q and %q share the file name %q", previous, id, name)
 		}
 		seen[name] = id
+	}
+}
+
+func TestACaptureCanBeConverted(t *testing.T) {
+	api := newFakeAPI(t)
+	r := capture(t, api.URL, nil)
+	doc, err := convert.Convert(convert.Options{Dir: r.dir, ExportedAt: r.clock.Now(), ToolVersion: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Users) != 2 || len(doc.Teams) != 1 || doc.Source.APIBaseURL != api.URL {
+		t.Errorf("document = %+v", doc)
 	}
 }
