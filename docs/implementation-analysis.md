@@ -565,7 +565,7 @@ The 0.4 threshold is treated as a goal to measure against, not a forecast. No of
 | R13 | The second and third engineers do not start on 2027-04-05 | The two- and three-engineer columns are wrong | The assumed start date is printed in the roadmap; a sensitivity table; a slip is corrected through a pull request |
 | R14 | Adoption criteria are not met: no partner teams, no second maintainer | A milestone hangs; the "production" label cannot be used | Fallback rules written in advance; real numbers in the release notes; technical criteria are not lowered |
 
-Recorded outside the table: River is not yet 1.0; M2 to M6 have no independent estimate; Telegram and Slack rate limits are unverified; burnout of a sole maintainer; SMS toll fraud; the push relay; the holiday calendar is an assumption.
+Recorded outside the table: River is not yet 1.0; M2 to M6 have no independent estimate; Telegram and Slack rate limits are unverified; burnout of a sole maintainer; SMS toll fraud; the push relay; the holiday calendar after 2027 is an assumption.
 
 ## 9. Decisions needed from the project owner
 
@@ -608,7 +608,7 @@ Statements about anything outside the project come from the department's three r
 These are known gaps. Each has a task or an owner decision attached.
 
 - Whether the Opsgenie API stops on the same day as the service.
-- Vietnamese public holidays, including the Lunar New Year break assumed as 2027-02-04 to 2027-02-10 and all later years.
+- Vietnamese public holidays, for the years after 2027. The days of 2027 were checked on 2026-12-25 ([versioning](versioning.md#train-calendar-for-2027)).
 - That the current criticality tool scores the three issue signals as 0 (inferred from source code and published data; the real binary has not been run), and whether it counts releases flagged as pre-release. If it does not, the release signal stays at 0 until v0.4.0 and the conditional target moves to about Q1/2030.
 - Which program sets the 0.4 threshold and whether it accepts a self-run score.
 - The Branch-Protection level Scorecard gives with zero required approvals.

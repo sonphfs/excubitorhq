@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+# Vietnamese public holidays on working days, read by trains.py.
+#
+# Tet and National Day: notice 11483/TB-BNV of the Ministry of Home Affairs,
+# 2026-10-09. The others: the Labor Code with its amendment of 2026-11-21,
+# which adds 27 July and 24 November. Read on 2026-12-25 on
+# https://hatinh.gov.vn/vi/bai-viet/tet-nguyen-dan-2027-cong-chuc-vien-chuc-duoc-nghi-7-ngay-lien-tuc
+# https://vinhchan.phutho.gov.vn/index.php/tin-tuc-su-kien/van-hoa-xa-hoi/lich-nghi-tet-nghi-le-nam-2027
+2027-01-01 New Year
+2027-02-04 Tet
+2027-02-05 Tet
+2027-02-08 Tet
+2027-02-09 Tet
+2027-02-10 Tet
+2027-04-16 Hung Kings' Commemoration Day
+2027-04-30 Reunification Day
+2027-05-03 Labor Day, moved from Saturday 1 May
+2027-07-27 War Invalids and Martyrs Day
+2027-09-02 National Day
+2027-09-03 National Day
+2027-11-24 Vietnam Culture Day

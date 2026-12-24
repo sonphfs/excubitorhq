@@ -40,8 +40,8 @@ A script reads the person-day totals from the backlog and walks a working-day ca
 | Assumption | Value |
 | --- | --- |
 | Start | 2027-01-04. Monday to Friday only |
-| Tet holiday | 5 working days a year; 2027-02-04 to 2027-02-10 in 2027. **Assumed, not checked against the official calendar** |
-| Other public holidays | Modeled from the usual Vietnamese calendar. Assumed, not verified |
+| Tet holiday | 5 working days a year; 2027-02-04 to 2027-02-10 in 2027, as announced (notice 11483/TB-BNV). Assumed for later years |
+| Other public holidays | Modeled from the usual Vietnamese calendar. The announced days of 2027 are in [tools/release/holidays.txt](tools/release/holidays.txt); whether the dates on this page count the two new ones, 27 July and 24 November, was not checked |
 | Release train | Every two weeks, on Tuesday, from 2027-02-02. A train that falls on a holiday moves to the next working day. No release when nothing changed |
 | Capacity | 1 engineer = 1.0; 2 engineers = 1.7; 3 engineers = 2.25 |
 | Deductions | Community support 10% before alpha and 20% after; release train operations 5%; leave and sickness 5%; maintenance 10% after beta |
@@ -337,7 +337,7 @@ gantt
 
 The numbers:
 
-- From 2027-01-04 to 2027-04-02 there are 60 working days, after 5 assumed Tet days.
+- From 2027-01-04 to 2027-04-02 there are 60 working days, after 5 Tet days.
 - M0 alone needs 129.5 person-days and contains no paging feature.
 - The alpha arrives about 16 months after the deadline with 1 engineer, 10 months with 2 and 8 months with 3. The beta arrives about 30, 18 and 14 months after it.
 
