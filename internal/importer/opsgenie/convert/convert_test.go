@@ -51,6 +51,22 @@ func account() map[string]stored {
 		"teams/t1.json": {opsgenie.KindTeam, "t1", `{"data":{"id":"t1","name":"team-one","description":"First","members":[
 			{"user":{"id":"u1","username":"one@example.com"},"role":"admin"},
 			{"user":{"id":"u2","username":"two@example.com"},"role":"user"}]}}`},
+		"schedules/list.json": {opsgenie.KindScheduleList, "", `{"data":[{"id":"s1","name":"primary"}]}`},
+		"schedules/s1.json": {opsgenie.KindSchedule, "s1", `{"data":{
+			"id":"s1","name":"primary","description":"Main","timezone":"Europe/Berlin","enabled":true,
+			"ownerTeam":{"id":"t1","name":"team-one"},
+			"rotations":[
+				{"id":"r1","name":"weekly","startDate":"2026-06-01T09:00:00+02:00","type":"weekly","length":2,
+				 "participants":[{"type":"user","id":"u1","username":"one@example.com"},{"type":"none"},{"type":"escalation","id":"e1","name":"default"}]},
+				{"id":"r2","name":"nights","startDate":"2026-06-01T07:00:00Z","endDate":"2027-06-01T07:00:00Z","type":"daily",
+				 "participants":[{"type":"team","id":"t1","name":"team-one"}],
+				 "timeRestriction":{"type":"weekday-and-time-of-day","restrictions":[
+					{"startDay":"monday","startHour":18,"startMin":30,"endDay":"tuesday","endHour":8,"endMin":0}]}},
+				{"id":"r3","startDate":"2026-06-01T07:00:00Z","type":"hourly","length":12,"participants":[],
+				 "timeRestriction":{"type":"time-of-day","restriction":{"startHour":22,"startMin":0,"endHour":0,"endMin":0}}}]}}`},
+		"overrides/s1.json": {opsgenie.KindOverrideList, "s1", `{"data":[
+			{"alias":"o1","user":{"type":"user","id":"u2","username":"two@example.com"},"startDate":"2026-12-24T09:00:00Z","endDate":"2026-12-25T09:00:00Z","rotations":[{"id":"r1","name":"weekly"}]},
+			{"alias":"o2","user":{"type":"none"},"startDate":"2026-12-31T00:00:00Z","endDate":"2027-01-01T00:00:00Z","rotations":[]}]}`},
 	}
 }
 
