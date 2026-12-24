@@ -6,6 +6,7 @@ package ingest
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
@@ -66,15 +67,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	logger := h.logger.With("request_id", rand.Text(),
+		"organization_id", h.integration.OrganizationID, "integration_id", h.integration.ID)
 	id, err := h.store.InsertEvent(r.Context(), h.integration, h.clock.Now(), r.Header.Get("Content-Type"), payload)
 	if err != nil {
-		h.logger.Error("event not stored", "integration_id", h.integration.ID, "error", err.Error())
+		logger.Error("event not stored", "error", err.Error())
 		w.Header().Set("Retry-After", "5")
 		problem(w, http.StatusServiceUnavailable, "The alert was not stored. Send it again.")
 		return
 	}
-	h.logger.Info("event stored", "organization_id", h.integration.OrganizationID,
-		"integration_id", h.integration.ID, "alert_event_id", id)
+	logger.Debug("event stored", "alert_event_id", id)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
 	_, _ = io.WriteString(w, `{"status":"accepted"}`+"\n") // the event is safe either way

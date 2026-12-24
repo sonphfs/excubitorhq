@@ -144,7 +144,7 @@ func TestServeRunsTheChosenRolesUntilStopped(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	stop()
 	getenv := func(name string) string {
-		return map[string]string{config.DatabaseURL: "postgres://127.0.0.1:1/x", config.TelegramChatID: "42"}[name]
+		return map[string]string{config.DatabaseURL: "postgres://127.0.0.1:1/x", config.TelegramChatID: "42", config.InternalAddress: "127.0.0.1:0"}[name]
 	}
 	var stderr bytes.Buffer
 	if code := run(ctx, []string{"serve", "--roles", "engine,api"}, getenv, nil, &stderr); code != exitOK {

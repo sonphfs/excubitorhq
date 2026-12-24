@@ -7,6 +7,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"slices"
 
@@ -22,6 +23,9 @@ const (
 	TelegramBotToken = "EXCUBITOR_TELEGRAM_BOT_TOKEN" //nolint:gosec // the name of the variable, not a token
 	TelegramChatID   = "EXCUBITOR_TELEGRAM_CHAT_ID"
 	TelegramAPI      = "EXCUBITOR_TELEGRAM_API_URL"
+	InternalAddress  = "EXCUBITOR_INTERNAL_ADDRESS"
+	LogLevel         = "EXCUBITOR_LOG_LEVEL"
+	LogFormat        = "EXCUBITOR_LOG_FORMAT"
 )
 
 // Help lists the variables for the usage text of a command.
@@ -29,8 +33,11 @@ const Help = "  " + DatabaseURL + "\n    \tPostgreSQL, for example postgres://us
 	"  " + IngestToken + "\n    \ttoken that alert sources send, at least 32 characters (role ingest)\n" +
 	"  " + TelegramBotToken + "\n    \ttoken of the Telegram bot (role notifier)\n" +
 	"  " + TelegramChatID + "\n    \tTelegram chat that receives every alert (role engine)\n" +
-	"  " + ListenAddress + "\n    \taddress of the HTTP server (default \":8080\")\n" +
-	"  " + TelegramAPI + "\n    \taddress of the Bot API (default \"" + telegram.DefaultAPI + "\")\n"
+	"  " + ListenAddress + "\n    \taddress of the server for alert sources (default \":8080\")\n" +
+	"  " + InternalAddress + "\n    \taddress of /healthz, /readyz and /metrics (default \"127.0.0.1:9464\").\n    \tIt has no password: keep it on a private network\n" +
+	"  " + TelegramAPI + "\n    \taddress of the Bot API (default \"" + telegram.DefaultAPI + "\")\n" +
+	"  " + LogLevel + "\n    \tdebug, info, warn or error (default \"info\")\n" +
+	"  " + LogFormat + "\n    \tjson or text (default \"json\")\n"
 
 const minTokenLength = 32
 
@@ -42,6 +49,9 @@ type Config struct {
 	TelegramBotToken string
 	TelegramChatID   string
 	TelegramAPI      string
+	InternalAddress  string
+	LogLevel         slog.Level
+	LogText          bool
 }
 
 // Load reads and checks what the chosen roles need. The error names every
@@ -54,9 +64,13 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 		TelegramBotToken: getenv(TelegramBotToken),
 		TelegramChatID:   getenv(TelegramChatID),
 		TelegramAPI:      getenv(TelegramAPI),
+		InternalAddress:  getenv(InternalAddress),
 	}
 	if c.ListenAddress == "" {
 		c.ListenAddress = ":8080"
+	}
+	if c.InternalAddress == "" {
+		c.InternalAddress = "127.0.0.1:9464"
 	}
 	if c.TelegramAPI == "" {
 		c.TelegramAPI = telegram.DefaultAPI
@@ -79,6 +93,16 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 	}
 	if u, err := url.Parse(c.TelegramAPI); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
 		problems = append(problems, fmt.Errorf("%s is not an http or https URL", TelegramAPI))
+	}
+	if level := getenv(LogLevel); level != "" && c.LogLevel.UnmarshalText([]byte(level)) != nil {
+		problems = append(problems, fmt.Errorf("%s must be debug, info, warn or error", LogLevel))
+	}
+	switch getenv(LogFormat) {
+	case "", "json":
+	case "text":
+		c.LogText = true
+	default:
+		problems = append(problems, fmt.Errorf("%s must be json or text", LogFormat))
 	}
 	return c, errors.Join(problems...)
 }

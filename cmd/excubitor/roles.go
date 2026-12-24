@@ -19,18 +19,20 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/notify"
 	"github.com/sonphfs/excubitorhq/internal/notify/telegram"
 	"github.com/sonphfs/excubitorhq/internal/platform/db"
+	"github.com/sonphfs/excubitorhq/internal/platform/obs"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
 // clockInterval is how often a role without a loop of its own compares its
 // clock with PostgreSQL.
-const clockInterval = 10 * time.Second
+// It is also how fast /readyz notices that ingest has lost the database.
+const clockInterval = 5 * time.Second
 
 // role returns the work of one role. It opens its own connections each time
 // it starts, so a database that is down at first only delays it.
-func role(name app.Role, c config.Config, logger *slog.Logger) app.RunFunc {
+func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metrics, logger *slog.Logger) app.RunFunc {
 	if name == app.API {
-		return idle
+		return idle(status)
 	}
 	return func(ctx context.Context) error {
 		pool, err := db.Open(ctx, c.DatabaseURL, db.Options{Name: string(name), MaxConns: 10, StatementTimeout: 10 * time.Second})
@@ -38,6 +40,10 @@ func role(name app.Role, c config.Config, logger *slog.Logger) app.RunFunc {
 			return err
 		}
 		defer pool.Close()
+		defer metrics.WatchPool(string(name), func() (idle, inUse int32) {
+			stat := pool.Stat()
+			return stat.IdleConns(), stat.AcquiredConns()
+		})()
 		dbClock, err := clock.New(ctx, db.TimeSource(pool))
 		if err != nil {
 			return fmt.Errorf("read the time of the database: %w", err)
@@ -56,15 +62,15 @@ func role(name app.Role, c config.Config, logger *slog.Logger) app.RunFunc {
 			if err := s.EnsureDefault(ctx, dbClock.Now()); err != nil {
 				return err
 			}
-			return serveIngest(ctx, c, s, dbClock, logger)
+			return serveIngest(ctx, c, s, dbClock, status, logger.With("component", "ingest"))
 		case app.Engine:
 			return (&engine.Engine{
-				Inbox: s, Clock: dbClock, Logger: logger, OrganizationID: store.Default.OrganizationID,
+				Inbox: s, Clock: dbClock, Logger: logger.With("component", "inbox"), Status: status, OrganizationID: store.Default.OrganizationID,
 				ChatID: c.TelegramChatID, EnsurePartitions: ensurePartitions,
 			}).Run(ctx)
 		case app.Notifier:
 			return (&notifier.Notifier{
-				Outbox: s, Clock: dbClock, Logger: logger, OrganizationID: store.Default.OrganizationID,
+				Outbox: s, Clock: dbClock, Logger: logger.With("component", "notifier"), Status: status, OrganizationID: store.Default.OrganizationID,
 				Channels: map[string]notify.Channel{"telegram": telegram.New(c.TelegramAPI, c.TelegramBotToken)},
 			}).Run(ctx)
 		default:
@@ -73,7 +79,7 @@ func role(name app.Role, c config.Config, logger *slog.Logger) app.RunFunc {
 	}
 }
 
-func serveIngest(ctx context.Context, c config.Config, s *store.Store, dbClock clock.Clock, logger *slog.Logger) error {
+func serveIngest(ctx context.Context, c config.Config, s *store.Store, dbClock clock.Clock, status *app.Status, logger *slog.Logger) error {
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", c.ListenAddress)
 	if err != nil {
 		return err
@@ -87,7 +93,7 @@ func serveIngest(ctx context.Context, c config.Config, s *store.Store, dbClock c
 	clockStopped := make(chan struct{})
 	go func() {
 		defer close(clockStopped)
-		_ = app.Loop(ctx, dbClock, clockInterval, logger, func(context.Context, time.Time) error { return nil })
+		_ = app.Loop(ctx, dbClock, clockInterval, logger, status, func(context.Context, time.Time) error { return nil })
 	}()
 	err = app.ServeHTTP(ctx, listener, mux)
 	cancel()
@@ -96,7 +102,35 @@ func serveIngest(ctx context.Context, c config.Config, s *store.Store, dbClock c
 }
 
 // idle stands in for the api role, which has no work yet (EXC-115).
-func idle(ctx context.Context) error {
-	<-ctx.Done()
-	return ctx.Err()
+func idle(status *app.Status) app.RunFunc {
+	return func(ctx context.Context) error {
+		status.Set(true)
+		defer status.Set(false)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+}
+
+// startInternal serves what only the operator may see, on its own listener
+// (docs/observability.md). It runs until stop is called, not until ctx ends.
+func startInternal(ctx context.Context, address string, health *app.Health, metrics *obs.Metrics, logger *slog.Logger) (stop func(), err error) {
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", address)
+	if err != nil {
+		return nil, err
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", health.Live)
+	mux.HandleFunc("GET /readyz", health.Ready)
+	mux.Handle("GET /metrics", metrics.Handler())
+	logger.Info("internal listener ready", "address", listener.Addr().String())
+
+	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if err := app.ServeHTTP(ctx, listener, mux); ctx.Err() == nil {
+			logger.Error("internal listener failed", "error", err.Error())
+		}
+	}()
+	return func() { cancel(); <-done }, nil
 }

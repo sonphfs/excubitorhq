@@ -42,6 +42,7 @@ type Notifier struct {
 	Outbox         Outbox
 	Clock          clock.Clock
 	Logger         *slog.Logger
+	Status         *app.Status
 	OrganizationID string
 	Channels       map[string]notify.Channel // by the name in notification.channel
 }
@@ -49,7 +50,7 @@ type Notifier struct {
 // Run works until ctx ends. A send that has begun is finished first, because
 // a message without its record would be sent again.
 func (n *Notifier) Run(ctx context.Context) error {
-	return app.Loop(ctx, n.Clock, pollInterval, n.Logger, func(ctx context.Context, now time.Time) error {
+	return app.Loop(ctx, n.Clock, pollInterval, n.Logger, n.Status, func(ctx context.Context, now time.Time) error {
 		for ctx.Err() == nil {
 			claimed, err := n.Outbox.ClaimNotifications(ctx, n.OrganizationID, now, lease, batchSize)
 			if err != nil {

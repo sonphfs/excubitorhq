@@ -14,6 +14,9 @@ The server reads environment variables. `excubitor serve -h` lists them too.
 | `EXCUBITOR_TELEGRAM_CHAT_ID` | role `engine` | The chat that receives every alert |
 | `EXCUBITOR_LISTEN_ADDRESS` | role `ingest` | Default `:8080` |
 | `EXCUBITOR_TELEGRAM_API_URL` | role `notifier` | Default `https://api.telegram.org`. Tests point it at the fake Telegram ([testing.md](testing.md)) |
+| `EXCUBITOR_INTERNAL_ADDRESS` | `serve` | Listener of `/healthz`, `/readyz` and `/metrics` ([observability.md](observability.md)). Default `127.0.0.1:9464`. It has no password: keep it private |
+| `EXCUBITOR_LOG_LEVEL` | `serve` | `debug`, `info` (default), `warn` or `error` |
+| `EXCUBITOR_LOG_FORMAT` | `serve` | `json` (default) or `text` |
 
 The server speaks plain HTTP. Put a reverse proxy with TLS in front of it before a token crosses a network.
 
@@ -35,3 +38,7 @@ curl -i http://localhost:8080/v1/ingest/generic \
 - A payload without a `title` is sent too, with a note that it could not be read.
 - A failed send is repeated after 2 seconds, then after longer waits of up to 5 minutes, or as long as Telegram asks. If Telegram answers 400 or 403 (no such chat, bot blocked), the server gives up on that message and logs an error.
 - After a crash in the middle of a send, the same message can arrive twice ([ADR-0006](adr/0006-notification-delivery-semantics-and-idempotency-key.md)).
+
+## Stop it
+
+On SIGTERM or Ctrl+C the server takes no new alerts and finishes the requests and sends that have begun. This takes at most about 30 seconds, so give it that long before you kill it. A second signal ends it at once. Alerts that were answered with `202` are not lost either way.

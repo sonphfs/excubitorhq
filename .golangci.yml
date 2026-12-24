@@ -101,6 +101,13 @@ linters:
           deny:
             - pkg: github.com/riverqueue
               desc: use the platform/queue interface (ADR-0015, rule 5)
+        metrics: # docs/observability.md, "One registry package"
+          list-mode: lax
+          files:
+            - "!**/internal/platform/obs/**"
+          deny:
+            - pkg: github.com/prometheus
+              desc: declare metrics in platform/obs (docs/observability.md)
         edges: # rule 7
           list-mode: lax
           files:
