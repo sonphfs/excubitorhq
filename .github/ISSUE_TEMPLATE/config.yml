@@ -1,0 +1,9 @@
+# Issue chooser configuration.
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: "https://github.com/sonphfs/excubitorhq/security/advisories/new"
+    about: Report vulnerabilities privately through GitHub Private Vulnerability Reporting. Never open a public issue for one.
+  - name: Ask a question
+    url: "https://github.com/sonphfs/excubitorhq/discussions"
+    about: Questions and ideas go to GitHub Discussions, not to issues.

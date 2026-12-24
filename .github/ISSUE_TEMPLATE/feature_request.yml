@@ -1,0 +1,89 @@
+name: Feature request
+description: Propose a capability the project should have.
+title: "feature: "
+labels:
+  - kind/feature
+  - status/needs-triage
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the proposal. Please write in English.
+
+        The project is in the design phase and has no code yet, so a request is weighed against the requirements and the roadmap, not against a running product. Check `requirements-and-differentiators.md` first: the feature may already be listed there.
+
+        A change to the hot path from alert to page, the public API, the core data model, a mandatory dependency or governance needs an RFC. See `GOVERNANCE.md`.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe the situation, who is on call, and what goes wrong today. A real incident is the best example.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What do you propose?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and workarounds
+      description: What you do today, and what other tools do.
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Ingest and alert sources
+        - Schedules
+        - Escalation policies
+        - Notifications
+        - ChatOps
+        - Importers and migration
+        - API, CLI, Terraform
+        - Web
+        - Deployment and operations
+        - Documentation
+        - Community
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: requirement
+    attributes:
+      label: Related requirement ID
+      description: The ID from the requirements document, for example A1 or N6, if one exists.
+    validations:
+      required: false
+  - type: dropdown
+    id: current-tool
+    attributes:
+      label: What do you use for on-call today?
+      options:
+        - Opsgenie
+        - Grafana OnCall OSS
+        - PagerDuty
+        - Another tool
+        - Nothing yet
+        - Prefer not to say
+    validations:
+      required: false
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Can you help?
+      options:
+        - label: I can review the design for this.
+        - label: I can share an anonymized real configuration as test data.
+        - label: I can work on the implementation when the code exists.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched the existing issues and the requirements document.
+          required: true
