@@ -90,4 +90,4 @@ Every pull request is reviewed by a code owner listed in [.github/CODEOWNERS](.g
 
 ## Licensing
 
-Contributions are accepted under the same terms as the project: Apache-2.0 for the product and CC BY 4.0 for the documentation. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Sign off every commit with `git commit -s` (DCO 1.1); there is no CLA. See [docs/contributing-dco.md](docs/contributing-dco.md).
+Contributions are accepted under the same terms as the project: Apache-2.0 for the product and CC BY 4.0 for the documentation. See [LICENSE](LICENSE), [NOTICE](NOTICE) and the full texts in [LICENSES/](LICENSES/). Sign off every commit with `git commit -s` ([DCO 1.1](DCO)); there is no CLA. See [docs/contributing-dco.md](docs/contributing-dco.md).
