@@ -99,6 +99,20 @@ EXCUBITOR_TEST_DATABASE_URL='postgres://postgres@localhost:5432/postgres?sslmode
 - It runs as a separate container.
 - Acceptance criterion: a sample test sends 1 message and reads it back.
 
+In a Go test, use the package `internal/notify/telegram/faketelegram`. As a container:
+
+```sh
+docker build -f cmd/fake-telegram/Dockerfile -t excubitor-fake-telegram .
+docker run --rm -p 8081:8081 excubitor-fake-telegram
+```
+
+| Request | Effect |
+| --- | --- |
+| `POST /bot<token>/sendMessage`, `getMe` | The Bot API. Every other method answers 404 |
+| `GET /_control/requests` | Lists the calls received, with their time, body and answer |
+| `DELETE /_control/requests` | Forgets the calls and the faults |
+| `POST /_control/faults` | Queues a fault for the next calls: `status` (400 to 599), `retry_after_seconds`, `delay_ms`, `no_answer`, `times` |
+
 ### Fake notifier and two-replica helper (EXC-118)
 
 - The fake notifier records every send. Tests of escalation and of the outbox assert on that record.
