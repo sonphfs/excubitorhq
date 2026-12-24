@@ -2,7 +2,7 @@
 
 This page specifies how a single-layer on-call schedule and its overrides are computed, and what happens when a clock change makes a local time nonexistent or repeated. It prepares backlog tasks EXC-175 (schedule and override specification, milestone M1a) and EXC-129 (DST semantics specification, milestone M0).
 
-> **Status: design phase, Proposed, 2026-12-24.** No code exists and nothing here has been run by the project. The three DST rules come from the sources (design correction D11 in the [implementation analysis](../implementation-analysis.md), and tasks EXC-129 and EXC-177 in the [backlog](../backlog.md)). Field names, defaults and limits that the sources do not give are marked "Proposed". EXC-129 requires approval of this specification; that approval has not happened.
+> **Status: design phase, Proposed, 2026-12-24.** The types and their validation are in `internal/schedule`; no code computes a shift yet. The three DST rules come from the sources (design correction D11 in the [implementation analysis](../implementation-analysis.md), and tasks EXC-129 and EXC-177 in the [backlog](../backlog.md)). Field names, defaults and limits that the sources do not give are marked "Proposed". EXC-129 requires approval of this specification; that approval has not happened.
 
 The schedule algorithm and the shift log are the subject of [ADR-0013](../adr/0013-on-call-schedule-algorithm-and-shift-log.md) (Proposed, EXC-096), which carries its own table of 20 DST cases. This page does not repeat that table. If the two documents ever disagree on a rule, ADR-0013 applies and this page is corrected.
 
@@ -40,7 +40,7 @@ A schedule has the fields below. The names are proposals; the DDL belongs to sch
 | `rotation.start_date` | Local date of the first handover. For `weekly` it must fall on `handover_weekday` | Proposed |
 | `rotation.participants` | Ordered list of users, at least 1. A user may appear more than once | Proposed |
 
-The calculator of EXC-177 implements DAILY, WEEKLY, INTERVAL and BYDAY. Proposed mapping: `daily` is DAILY with interval 1, and `weekly` is WEEKLY with interval 1 and BYDAY set to `handover_weekday`. Other intervals are not exposed in M1a.
+The calculator of EXC-177 implements DAILY, WEEKLY, INTERVAL and BYDAY. Proposed mapping: `daily` is DAILY with interval 1, and `weekly` is WEEKLY with interval 1 and BYDAY set to `handover_weekday`. Other intervals are not exposed in M1a. Proposed for WEEKLY with an interval above 1: weeks start on Monday, as in RFC 5545, and are counted from the week of `start_date`. With DAILY, BYDAY skips the other days, but they still count for the interval. `start_date` must itself be a handover.
 
 ## How shifts are computed
 

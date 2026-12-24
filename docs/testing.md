@@ -129,11 +129,13 @@ docker run --rm -p 8081:8081 excubitor-fake-telegram
 
 | Part | Task | What it is |
 | --- | --- | --- |
-| Property test library | EXC-127 | The rapid library is evaluated and the conclusion recorded. It is not adopted before that evaluation; the maintenance status of the test tools is an unverified point of the plan |
-| Random schedule generator | EXC-127 | Generates schedules with layers, rotations, time zones and overrides |
+| Property test library | EXC-127 | None. [rapid](https://github.com/flyingmutant/rapid) v1.3.0 was evaluated on 2026-12-24: it is maintained (last push 2026-09-04) and does what is needed, but its license is MPL-2.0, which the [dependency policy](dependencies.md) allows for River only. The part of it that schedules need, repeatable random values and shrinking, is about 150 lines on `math/rand/v2` |
+| Random schedule generator | EXC-127 | `internal/schedule/scheduletest`. Schedules with layers, rotations, time zones and overrides, mostly around a clock change. A test checks that the difficult cases really occur, such as a handover in a skipped hour |
 | Minute-by-minute oracle | EXC-128 | A naive reference calculator that walks every minute. It is slow and simple on purpose, and shares no code with the real calculator |
 | Regression cases | EXC-128 | The oracle runs on 5 hand-written sample schedules; the results are checked by eye and saved |
 | DST semantics | EXC-129 | Local time with an IANA time zone; a nonexistent time moves to the next valid instant; a repeated time takes the first occurrence |
+
+`scheduletest.Check` runs a property on random cases and prints the smallest failing one with its seed. The seeds are the same on every run, so that a pull request does not fail by chance; `EXCUBITOR_SCHEDULE_SEED` moves them.
 
 The property is: for a generated schedule and any instant, the calculator and the oracle name the same person. Property tests are also planned for routing and dedup (implementation-analysis.md, section 6.4). The 40 hand-written DST cases of M1a (EXC-179) are a separate, fixed table and do not replace the property tests.
 
@@ -200,7 +202,6 @@ Parts of later gates are already exit criteria of beta in [ROADMAP.md](../ROADMA
 
 - **Where the test PostgreSQL comes from.** The sources do not say whether `make test` starts PostgreSQL itself (for example in a container) or expects a connection string. The container tooling QA named is an unverified point of the plan. EXC-117 decides.
 - **How the fake Telegram container is started in a local run.** EXC-126 says it runs as a separate container; whether `make test` starts it is not stated.
-- **Property test library.** rapid is the candidate; EXC-127 records the conclusion.
 - **Flaky test policy.** Everything except "no quarantined test in a core package" is a proposal, including the 14-day limit.
 - **Core package list.** EXC-396 names `schedule`, `escalation`, `ingest` and `notify` for the coverage gate. The architecture decision names `schedule`, `escalation` and `routing` as the pure packages. Whether `routing` joins the core list for gates 1 and 3 is not stated. [ADR-0015](adr/0015-package-structure-and-dependency-rules.md) proposes no `ingest` package outside `app/ingest`, which it limits to wiring; it lists the same point as open.
 - **Short names of the gates.** The names in the table are not from the sources; EXC-380 may rename them.

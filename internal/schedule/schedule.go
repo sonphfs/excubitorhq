@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package schedule says who is on call. It works on its arguments only: no
+// database, no clock (ADR-0013, docs/specs/schedule-dst.md).
+package schedule
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+	_ "time/tzdata" // for a host without time zone files
+)
+
+// Schedule answers "who is on call at this instant". An override comes
+// first. Then the last layer whose rotation has begun decides.
+type Schedule struct {
+	TimeZone  string     `json:"time_zone"` // IANA name; all rules are local to it
+	Layers    []Layer    `json:"layers"`
+	Overrides []Override `json:"overrides,omitempty"` // no two at the same time
+}
+
+// Frequency is the unit in which a rotation repeats.
+type Frequency string
+
+// The two frequencies.
+const (
+	Daily  Frequency = "daily"
+	Weekly Frequency = "weekly"
+)
+
+// Layer is one rotation. Its handovers are at HandoverTime on these dates,
+// counted from StartsOn, which is the first of them:
+//
+//	Daily    every Interval days, but only on a weekday of ByDay if it has any
+//	Weekly   in every Interval-th week, which starts on Monday, on the
+//	         weekdays of ByDay, or on that of StartsOn if ByDay is empty
+//
+// Handover number k passes the shift to participant k modulo their number.
+type Layer struct {
+	Frequency    Frequency      `json:"frequency"`
+	Interval     int            `json:"interval"`
+	ByDay        []time.Weekday `json:"by_day,omitempty"` // 0 is Sunday
+	StartsOn     Date           `json:"starts_on"`
+	HandoverTime TimeOfDay      `json:"handover_time"`
+	Participants []string       `json:"participants"`
+}
+
+// Override puts one person on call from Start up to, but not including, End.
+type Override struct {
+	Participant string    `json:"participant"`
+	Start       time.Time `json:"start"`
+	End         time.Time `json:"end"`
+}
+
+// Date is a day on the calendar, without a time zone.
+type Date struct {
+	Year  int
+	Month time.Month
+	Day   int
+}
+
+// TimeOfDay is the time that a clock on the wall shows.
+type TimeOfDay struct{ Hour, Minute int }
+
+func (d Date) String() string { return fmt.Sprintf("%04d-%02d-%02d", d.Year, d.Month, d.Day) }
+
+// Weekday returns the day of the week.
+func (d Date) Weekday() time.Weekday {
+	return time.Date(d.Year, d.Month, d.Day, 0, 0, 0, 0, time.UTC).Weekday()
+}
+
+// MarshalText returns the form 2027-03-14.
+func (d Date) MarshalText() ([]byte, error) { return []byte(d.String()), nil }
+
+// UnmarshalText reads the form 2027-03-14.
+func (d *Date) UnmarshalText(text []byte) error {
+	t, err := time.Parse(time.DateOnly, string(text))
+	if err != nil {
+		return fmt.Errorf("%q is not a date like 2027-03-14", text)
+	}
+	d.Year, d.Month, d.Day = t.Date()
+	return nil
+}
+
+func (t TimeOfDay) String() string { return fmt.Sprintf("%02d:%02d", t.Hour, t.Minute) }
+
+// MarshalText returns the form 09:30.
+func (t TimeOfDay) MarshalText() ([]byte, error) { return []byte(t.String()), nil }
+
+// UnmarshalText reads the form 09:30.
+func (t *TimeOfDay) UnmarshalText(text []byte) error {
+	parsed, err := time.Parse("15:04", string(text))
+	if err != nil || len(text) != len("15:04") {
+		return fmt.Errorf("%q is not a time like 09:30", text)
+	}
+	t.Hour, t.Minute = parsed.Hour(), parsed.Minute()
+	return nil
+}
+
+// Location returns the time zone of the schedule. A fixed offset is refused,
+// because it hides the clock changes that people expect.
+func (s Schedule) Location() (*time.Location, error) {
+	name := s.TimeZone
+	if name != "UTC" && (!strings.Contains(name, "/") || strings.HasPrefix(name, "Etc/")) {
+		return nil, fmt.Errorf("the time zone %q is not a name like Europe/Berlin", name)
+	}
+	location, err := time.LoadLocation(name)
+	if err != nil {
+		return nil, fmt.Errorf("the time zone %q is not known", name)
+	}
+	return location, nil
+}
+
+// Validate returns what is wrong with the schedule, or nil.
+func (s Schedule) Validate() error {
+	var problems []error
+	if _, err := s.Location(); err != nil {
+		problems = append(problems, err)
+	}
+	if len(s.Layers) == 0 {
+		problems = append(problems, errors.New("the schedule has no layer"))
+	}
+	for i, l := range s.Layers {
+		for _, text := range l.problems() {
+			problems = append(problems, fmt.Errorf("layer %d %s", i+1, text))
+		}
+	}
+	for i, o := range s.Overrides {
+		if o.Participant == "" {
+			problems = append(problems, fmt.Errorf("override %d names nobody", i+1))
+		}
+		if !o.End.After(o.Start) {
+			problems = append(problems, fmt.Errorf("override %d does not end after its start", i+1))
+		}
+		for j, other := range s.Overrides[:i] {
+			if o.Start.Before(other.End) && other.Start.Before(o.End) {
+				problems = append(problems, fmt.Errorf("override %d overlaps override %d", i+1, j+1))
+			}
+		}
+	}
+	return errors.Join(problems...)
+}
+
+func (l Layer) problems() (found []string) {
+	if l.Frequency != Daily && l.Frequency != Weekly {
+		found = append(found, fmt.Sprintf("has the frequency %q, want daily or weekly", l.Frequency))
+	}
+	if l.Interval < 1 {
+		found = append(found, "has an interval below 1")
+	}
+	for _, day := range l.ByDay {
+		if day < time.Sunday || day > time.Saturday {
+			found = append(found, fmt.Sprintf("has the unknown weekday %d", day))
+		}
+	}
+	var date Date
+	if err := date.UnmarshalText([]byte(l.StartsOn.String())); err != nil {
+		found = append(found, "starts on a day that does not exist")
+	} else if len(l.ByDay) > 0 && !slices.Contains(l.ByDay, l.StartsOn.Weekday()) {
+		found = append(found, "starts on a weekday without a handover")
+	}
+	if t := l.HandoverTime; t.Hour < 0 || t.Hour > 23 || t.Minute < 0 || t.Minute > 59 {
+		found = append(found, "has a handover time that does not exist")
+	}
+	if len(l.Participants) == 0 || slices.Contains(l.Participants, "") {
+		found = append(found, "needs participants, and none without a name")
+	}
+	return found
+}
