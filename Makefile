@@ -47,6 +47,8 @@ check:
 	python3 tools/check/spdx.py
 	python3 tools/check/links_test.py
 	python3 tools/check/links.py
+	python3 tools/check/sqlclock_test.py
+	python3 tools/check/sqlclock.py
 
 test:
 	$(GO) test -race -shuffle=on -coverprofile=coverage.out ./...
