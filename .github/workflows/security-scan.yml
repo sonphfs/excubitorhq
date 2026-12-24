@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Scans for known vulnerabilities, secrets and workflow mistakes on every
+# pull request, on main and daily (backlog tasks EXC-067 and EXC-063). Each
+# job calls the Makefile, which pins the version of the tool.
+name: Security scan
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "23 5 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-scan-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      # One finding must not hide the results of the other scans.
+      fail-fast: false
+      matrix:
+        include:
+          - name: Vulnerabilities (govulncheck)
+            target: govulncheck
+          - name: Secrets (gitleaks)
+            target: secret-scan
+          - name: Workflows (actionlint)
+            target: actionlint
+    steps:
+      - name: Check out the repository with its history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Scan
+        run: make ${{ matrix.target }}
