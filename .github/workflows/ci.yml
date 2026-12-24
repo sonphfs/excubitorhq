@@ -34,8 +34,22 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - name: Install golangci-lint
+        env:
+          LINT_VERSION: 2.16.0
+          LINT_SHA256: 9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758
+        run: |
+          name="golangci-lint-${LINT_VERSION}-linux-amd64"
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$RUNNER_TEMP/lint.tar.gz" \
+            "https://github.com/golangci/golangci-lint/releases/download/v${LINT_VERSION}/${name}.tar.gz"
+          echo "${LINT_SHA256}  ${RUNNER_TEMP}/lint.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/lint.tar.gz" -C "$RUNNER_TEMP" --strip-components 1 "${name}/golangci-lint"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Lint
         run: make lint
+      - name: Check that the lint rules catch wrong code
+        run: make lint-test
 
   test:
     name: Test

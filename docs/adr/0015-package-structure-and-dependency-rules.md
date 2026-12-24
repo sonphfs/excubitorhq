@@ -93,7 +93,7 @@ internal/
 | 3 | `notify/*` and `importer/*` | `notify`, `clock`, `platform/outbound`, `platform/obs` | `escalation`, `store` | Implementation analysis, section 6.3 |
 | 4 | Every package except `store`, `platform/db` and `platform/queue` | `store`, where rules 1 and 3 do not forbid it | pgx | Proposed |
 | 5 | Every package except `platform/queue` | The `platform/queue` interface | River | ADR-0003, ADR-0004 |
-| 6 | Every package except `clock` | `clock` | Calls to `time.Now`, `time.Sleep`, `time.After` | EXC-116 |
+| 6 | Every package except `clock` | `clock` | Calls to `time.Now`, `time.Sleep`, `time.After`; also `Since`, `Until`, `Tick`, `AfterFunc`, `NewTimer` and `NewTicker`, which read the same clock | EXC-116; the additions are proposed |
 | 7 | Pure core, `store`, `notify`, `auth` | Nothing from the edges | `httpapi`, `chat`, `apiclient` | Proposed |
 | 8 | `httpapi/gen`, `apiclient` | What the generator emits | Hand edits; these files are generated (ADR-0014) | EXC-115 |
 | 9 | `app/*`, `cmd/excubitor` | Any package | Business rules; wiring only | Proposed |
@@ -125,10 +125,11 @@ flowchart TD
 
 **Enforcement.**
 
-- golangci-lint runs depguard for rules 1 to 5, 7 and 10, and forbidigo for rule 6 (EXC-064, EXC-116).
-- Each rule has one deliberately failing sample, so the lint itself is tested (EXC-064).
+- golangci-lint runs depguard for rules 1 to 5 and 7, and forbidigo for rule 6. The rules are in `.golangci.yml` (EXC-064, EXC-116).
+- Each of these rules has a deliberately failing sample in `tools/lint/testdata`, and `make lint-test` checks in CI that it is caught (EXC-064).
+- Rules 9 and 10 have no automatic check yet: neither is about an import that depguard can see.
 - Rule 8 is enforced by the regeneration check of EXC-115.
-- A new package must be added to a group in the lint configuration in the same pull request. A package in no group fails CI (proposed).
+- A new package must be added to a group in the lint configuration in the same pull request. That CI fails for a package in no group is proposed and not built yet.
 - `CODEOWNERS` protects `escalation`, `schedule`, the queues, `migrations/` and `auth`.
 
 **Open points.**

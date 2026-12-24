@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -323,9 +324,12 @@ func TestCaptureReadsEveryPageOfUsers(t *testing.T) {
 	const total = 250
 	api := newFakeAPI(t)
 	api.handlers["/v2/users"] = func(w http.ResponseWriter, r *http.Request) {
-		var offset, limit int
-		fmt.Sscan(r.URL.Query().Get("offset"), &offset)
-		fmt.Sscan(r.URL.Query().Get("limit"), &limit)
+		offset, errOffset := strconv.Atoi(r.URL.Query().Get("offset"))
+		limit, errLimit := strconv.Atoi(r.URL.Query().Get("limit"))
+		if errOffset != nil || errLimit != nil {
+			http.Error(w, "bad paging", http.StatusBadRequest)
+			return
+		}
 		data := []string{}
 		for i := offset; i < min(offset+limit, total); i++ {
 			id := fmt.Sprintf("user-%d", i)

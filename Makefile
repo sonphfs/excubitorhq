@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# Build entry points (backlog task EXC-060). The targets need only the Go
-# toolchain named in go.mod. golangci-lint and its rules arrive with EXC-064.
+# Build entry points (backlog task EXC-060). "make build" and
+# "make test" need only the Go toolchain named in go.mod.
 
 GO ?= go
 BIN_DIR := bin
@@ -16,6 +16,9 @@ GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.11.0
 # osv-scanner takes too long to build from source, so its released binary has
 # to be installed. The security scan workflow pins the version and checksum.
 OSV_SCANNER ?= osv-scanner
+# The same holds for golangci-lint, whose authors advise against building it
+# this way. The CI workflow pins the version and checksum.
+GOLANGCI_LINT ?= golangci-lint
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
@@ -26,21 +29,17 @@ LDFLAGS := -s -w \
 	-X $(PKG)/internal/version.Commit=$(COMMIT) \
 	-X $(PKG)/internal/version.Date=$(DATE)
 
-.PHONY: all lint fmt-check vet test build actionlint govulncheck osv-scan secret-scan release-snapshot
+.PHONY: all lint lint-test test build actionlint govulncheck osv-scan secret-scan release-snapshot
 
 all: lint test build
 
-lint: fmt-check vet
+# Formatting, go vet, bug patterns and the import rules of ADR-0015.
+lint:
+	$(GOLANGCI_LINT) run ./...
 
-# gofmt prints the files that need formatting; any output fails the target.
-fmt-check:
-	@unformatted="$$(gofmt -l .)"; \
-	if [ -n "$$unformatted" ]; then \
-		echo "These files need gofmt:"; echo "$$unformatted"; exit 1; \
-	fi
-
-vet:
-	$(GO) vet ./...
+# Prove on wrong samples that the lint rules still catch their case.
+lint-test:
+	python3 tools/lint/selftest.py $(GOLANGCI_LINT)
 
 test:
 	$(GO) test -race -shuffle=on -coverprofile=coverage.out ./...
