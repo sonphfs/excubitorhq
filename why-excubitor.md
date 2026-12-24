@@ -4,6 +4,8 @@ Dec 24, 2026 · @Iam SonPH
 
 Excubitor is an open-source platform that lets an engineering team run the full lifecycle of a production incident themselves, from the moment an alert fires through to learning from the incident, with one binary and one PostgreSQL database. We are building it because over the past two years the best self-hosted options have shut down one after another, and what is left forces users to choose between missing features, heavy operations, or paying per seat.
 
+> **Status note.** Excubitor is in the design phase and has no code yet. The dates, estimates and design details below follow [ROADMAP.md](ROADMAP.md) and [docs/implementation-analysis.md](docs/implementation-analysis.md). The design and technology points are proposals: the matching [architecture decision records](docs/adr/README.md) all have status Proposed and wait for the project owner's confirmation. Only the license terms are settled. Every date is a target date, not a commitment.
+
 ## On-call teams are losing their options
 
 An on-call system is the one thing in your infrastructure that is not allowed to go silent: when everything else is broken, it has to reach the right person. Yet this is exactly the layer that is being abandoned on the open-source side.
@@ -33,33 +35,33 @@ Excubitor aims squarely at the intersection of the three things self-hosters cur
 
 | Today | With Excubitor |
 | --- | --- |
-| To get paging, coordination, a status page and postmortems together, you stitch two or three tools together, or run one system that needs 8–16 GB of RAM | One Go binary, one PostgreSQL; the all-in-one deployment targets 1 vCPU and 512 MB of RAM; installed with a single Docker Compose command |
+| To get paging, coordination, a status page and postmortems together, you stitch two or three tools together, or run one system that needs 8–16 GB of RAM | One Go binary, one PostgreSQL; the all-in-one deployment targets 1 vCPU and 512 MB of RAM; installed with two commands, `init` then `up` |
 | Operators have to work out for themselves which components paging the on-call responder depends on | The path from alert to page is isolated: if the status page, analytics, AI or the web UI break, the on-call responder still gets paged |
 | Telegram only receives notifications | Ack, resolve, snooze, swap shifts and declare incidents directly in Telegram; each incident gets its own topic. Slack is supported on an equal footing |
 | Adding a new alert source means waiting for the developers to write code | Each alert source is a mapping template, written in a few hours, with no rebuild needed |
 | SSO, audit logs and access control sit in a higher tier | OIDC, per-team RBAC, audit logs and the Terraform provider are all part of the open-source edition |
-| Configuration is clicked together by hand in the UI, hard to review and hard to restore | The API is described in OpenAPI; the Terraform provider and the CLI are generated from the same spec |
+| Configuration is clicked together by hand in the UI, hard to review and hard to restore | The API is described in OpenAPI; the Terraform provider and the CLI are hand-written on a Go client generated from the same spec |
 | Leaving PagerDuty, Opsgenie or Grafana OnCall means rebuilding from scratch | An import tool for users, teams, on-call schedules, escalation policies, services and integrations |
 
-Two technical commitments stand behind the table above. First, never lose an alert: an alert is written to the database before the system responds to the sender. Second, never go silent when Excubitor itself is broken: it sends its own heartbeat out to an external check endpoint.
+Two technical commitments stand behind the table above. First, no alert is lost as long as PostgreSQL does not lose committed data: an alert is written to the database before the system responds to the sender. Second, never go silent when Excubitor itself is broken: a synthetic alert travels the whole hot path every 30 seconds and pings an external check.
 
 ## Why now
 
-Opsgenie users have about 15 weeks left before 5 April 2027, and Grafana OnCall OSS users have been running software that has received no patches for nine months. It is rare for an infrastructure category to have this many teams forced to re-evaluate their tooling in the same window of time.
+Opsgenie shuts down on 5 April 2027, 13 weeks after this project's planned start on 4 January 2027, and Grafana OnCall OSS users have been running software that has received no patches for nine months. On the current estimate, Excubitor will not be a replacement by then. Proposed in [docs/implementation-analysis.md](docs/implementation-analysis.md), pending the project owner's confirmation: before the deadline the project aims to ship only a tool that saves your Opsgenie data (target date 2027-03-03). It is rare for an infrastructure category to have this many teams forced to re-evaluate their tooling in the same window of time.
 
 These teams do not need to be convinced that on-call matters. They already have on-call schedules, escalation policies and operating habits; they just need somewhere to take them. Whichever project has a working paging core and a configuration importer first will get the most demanding and most loyal early users.
 
-Excubitor's paging core is estimated at 10–12 weeks for one full-time engineer. That number is tight against the Opsgenie deadline, and that is why we need more people right now rather than after the first release.
+Excubitor's paging core (M0 and M1) is estimated at 535.5 person-days. With one full-time engineer the alpha has a target date of 2028-08-15; with two, 2028-02-01, assuming the second engineer starts on 2027-04-05. Confidence in both dates is low or very low, and nobody has been hired yet. That is why we need more people right now rather than after the first release.
 
 ## For investors
 
-The investment thesis has three parts: demand has already been proven with money, self-hosted supply is shrinking, and the cost of getting to a first product is small.
+The investment thesis has three parts: demand has already been proven with money, self-hosted supply is shrinking, and the cost of getting to a product is measured task by task.
 
 **Demand already has a price.** Engineering teams are paying 20–45 USD per person per month for on-call and incident coordination. The category is also being bought up by large companies: Elastic bought Keep, Freshworks bought FireHydrant, and Atlassian is folding Opsgenie into Jira Service Management.
 
 **Self-hosted supply is shrinking.** Every acquisition and every archived project takes away one independent option. Organizations that must keep incident data inside their own infrastructure, such as banks, telecoms and government agencies, often cannot choose SaaS at any price.
 
-**The upfront investment is small and measurable.** The full scope is estimated at 46–58 person-weeks, with a margin of error of about 30%. The roadmap is split into six phases, each of which ships a release that is usable in production and has verifiable completion criteria, so progress is not just a promise.
+**The investment is measurable.** The backlog holds 1,144.5 person-days in 407 tasks; the 609 person-days for M2 to M6 are a lower bound with no independent estimate yet. Each milestone has a target date, verifiable exit criteria and a confidence level ([ROADMAP.md](ROADMAP.md)), so progress can be checked against the plan instead of taken on trust.
 
 The revenue model is not settled, and we have not yet put forward numbers for market size or for the amount of funding we need to raise. The three directions under consideration all keep the open-source edition complete:
 
@@ -67,7 +69,7 @@ The revenue model is not settled, and we have not yet put forward numbers for ma
 - **Relay services** for the things self-hosters find hard to do on their own: mobile push, SMS and voice calls.
 - **Support and deployment** for enterprises.
 
-Whichever direction we choose, we are setting one limit, and we will write it into the repo at the same time the license is finalized: SSO, access control, audit logs and Terraform will never be moved to a paid edition. The trust of self-hosters is the project's main asset, and the history of this category shows how quickly it can be lost.
+Whichever direction we choose, one limit is already set. The license is Apache-2.0 with DCO and no CLA, and [GOVERNANCE.md](GOVERNANCE.md) records the limit: SSO, access control, audit logs and Terraform always stay in the open-source project. The trust of self-hosters is the project's main asset, and the history of this category shows how quickly it can be lost.
 
 ## For engineers who want to contribute
 
@@ -87,24 +89,24 @@ Places to start, ordered from easiest to hardest:
 4. **A configuration importer** for the system you are leaving: Opsgenie, Grafana OnCall, PagerDuty.
 5. **Property-based tests for the on-call schedule calculator**, where a small bug means paging the wrong person.
 
-You will not contribute to a product and then watch it get locked away. The commitment to keep SSO, access control, audit logs and Terraform in the open-source edition will be written into the repo before the first line of code.
+You will not contribute to a product and then watch it get locked away. The commitment to keep SSO, access control, audit logs and Terraform in the open-source project is recorded in [GOVERNANCE.md](GOVERNANCE.md), before the first line of code.
 
 ## What we do not have yet
 
 Excubitor is currently a detailed design, with not a single line of code written. Every comparison in this document sets our plan against other people's real products, and readers should weigh it accordingly.
 
-- **OneUptime already covers almost the entire scope.** Our advantage over them is lightness and Telegram, not yet features. Status pages and postmortems do not arrive until phase 5.
+- **OneUptime already covers almost the entire scope.** Our advantage over them is lightness and Telegram, not yet features. Status pages and postmortems do not arrive until M5.
 - **There is a project heading in the same direction.** Fluidify Regen, written in Go on PostgreSQL and Redis, launched in February 2026. Our remaining differentiators are no Redis requirement, deeper Telegram support, a status page and Terraform.
-- **No mobile app** until phase 4, and Microsoft Teams is only a low priority.
+- **No mobile app** until M4, and Microsoft Teams is only a low priority.
 - **We are not racing on AI SRE.** AI in Excubitor stops at summaries, suggestions and postmortem drafts, and is off by default. This is a deliberate choice.
 - **The performance numbers are design targets.** 512 MB of RAM, p99 under 10 seconds and 500 alerts per second have not been benchmarked.
-- **Three foundational decisions are not settled:** the project name, the license (Apache-2.0 or AGPL-3.0), and the sustainability model.
+- **Two foundational decisions are not settled:** the project name and the sustainability model. The license is Apache-2.0.
 
 ## An invitation
 
 We need three groups of people starting now, before the paging core is finished.
 
-- **Investors and sponsors:** the resources to have more than one full-time engineer for phase 1, fast enough to be ready in time for the users leaving Opsgenie.
+- **Investors and sponsors:** the resources to have more than one full-time engineer for M0 and M1, which moves the alpha target date from 2028-08-15 to 2028-02-01. No scenario is ready before the Opsgenie deadline.
 - **Engineers:** read the system analysis, challenge the design, and pick up one of the five starter tasks above.
 - **Operations teams currently using Opsgenie or Grafana OnCall OSS:** tell us what your real configuration looks like, so that the first importer is written for your actual case.
 

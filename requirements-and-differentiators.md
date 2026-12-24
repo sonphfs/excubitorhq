@@ -13,6 +13,8 @@ Excubitor is differentiated by a combination that no maintained open-source syst
 
 This document supplements the system analysis dated 23 December 2026 and keeps that document's requirement IDs unchanged.
 
+**Note on status.** The milestones (M0 to M6), the MoSCoW priorities and the design and technology points in this document follow [docs/implementation-analysis.md](docs/implementation-analysis.md) and [ROADMAP.md](ROADMAP.md). They are proposals: every ADR in [docs/adr/](docs/adr/README.md) has the status Proposed, and these points wait for the project owner's confirmation. Only the license terms are decided: Apache-2.0 for code, CC BY 4.0 for documentation, DCO 1.1 and no CLA. Every date is a target date, not a commitment.
+
 ## Existing systems
 
 The market falls into three groups, and each leaves a different gap for anyone who wants to self-host: the lightweight group lacks features, the full-featured group is heavy or discontinued, and the commercial group cannot be self-hosted.
@@ -34,24 +36,24 @@ The Regen and IncidentRelay features in this document are taken from each projec
 
 ## Feature comparison
 
-Of the five self-hostable systems that are still maintained, only OneUptime has paging, coordination, a status page and postmortems all together, and only GoAlert runs on PostgreSQL alone; Excubitor aims for both at once. The Excubitor column gives the planned roadmap phase; nothing has been built yet.
+Of the five self-hostable systems that are still maintained, only OneUptime has paging, coordination, a status page and postmortems all together, and only GoAlert runs on PostgreSQL alone; Excubitor aims for both at once. The Excubitor column gives the planned milestone from [ROADMAP.md](ROADMAP.md); nothing has been built yet.
 
 ### Self-hostable systems
 
 | Criterion | Excubitor (planned) | GoAlert | OneUptime | Regen | IncidentRelay | Keep |
 | --- | --- | --- | --- | --- | --- | --- |
-| License | Not decided: Apache-2.0 or AGPL-3.0 | Apache-2.0 | Apache-2.0, with Enterprise parts | AGPL-3.0 | Elastic License 2.0 | MIT, with Enterprise parts |
+| License | Apache-2.0 | Apache-2.0 | Apache-2.0, with Enterprise parts | AGPL-3.0 | Elastic License 2.0 | MIT, with Enterprise parts |
 | Runtime dependencies | PostgreSQL | PostgreSQL | PostgreSQL, ClickHouse, Valkey | PostgreSQL, Redis | SQLite or PostgreSQL, several worker processes | One SQL database, 3 containers |
-| On-call schedules and escalation | Phase 1 | Yes | Yes | Yes | Yes | No |
-| Alert dedup and grouping | Phase 1 | Dedup by key | Yes | Yes | Yes | Yes, its main strength |
-| Heartbeat | Phase 1 | Yes | Yes | Not mentioned | Yes | None found |
-| Incident coordination: dedicated channel, roles, timeline | Phase 2 | No | Yes | Yes | Partial | Basic, no roles |
-| Status page | Phase 5 | No | Yes | Not mentioned | Not mentioned | No |
-| Postmortem | Phase 5 | No | Yes | AI-drafted | Not mentioned | No |
-| Telegram | Ack in phase 1, incident coordination in phase 2 | Not supported | One-way send | Yes, extent unclear | Has ack and resolve buttons | One-way send |
-| Terraform provider | Phase 3 | Community version only | Yes | Not mentioned | Yes | No |
-| Mobile app | Phase 4 | None found | Yes | Push in the cloud edition only | Push via the browser | None found |
-| SSO login | OIDC, phase 3 | OIDC | SAML, OIDC | SAML | OIDC, SAML | OIDC |
+| On-call schedules and escalation | M1a; multi-layer schedules in M1b | Yes | Yes | Yes | Yes | No |
+| Alert dedup and grouping | Dedup in M1a, grouping in M1b | Dedup by key | Yes | Yes | Yes | Yes, its main strength |
+| Heartbeat | M1c | Yes | Yes | Not mentioned | Yes | None found |
+| Incident coordination: dedicated channel, roles, timeline | M2 | No | Yes | Yes | Partial | Basic, no roles |
+| Status page | M5 | No | Yes | Not mentioned | Not mentioned | No |
+| Postmortem | M5 | No | Yes | AI-drafted | Not mentioned | No |
+| Telegram | Ack in M1a, incident coordination in M2 | Not supported | One-way send | Yes, extent unclear | Has ack and resolve buttons | One-way send |
+| Terraform provider | M3 | Community version only | Yes | Not mentioned | Yes | No |
+| Mobile app | M4 | None found | Yes | Push in the cloud edition only | Push via the browser | None found |
+| SSO login | OIDC: sign-in in M1c, group mapping in M3 | OIDC | SAML, OIDC | SAML | OIDC, SAML | OIDC |
 
 ### Commercial services
 
@@ -78,7 +80,7 @@ Excubitor has six differentiators; the first two are the main reasons to choose 
 
 - **Excubitor:** paging, coordination, status page and postmortems in one Go binary; the only required dependency is PostgreSQL; the all-in-one deployment targets 1 vCPU and 512 MB of RAM.
 - **Existing systems:** GoAlert also needs only PostgreSQL but stops at paging. OneUptime is full-featured but [recommends 16 GB of RAM and 8 cores, with a minimum of 8 GB](https://oneuptime.com/docs/installation/docker-compose). Regen also needs Redis.
-- **Requirements that must hold:** the minimum-resource target and "one Docker Compose command" in the non-functional requirements; no required dependency is added in any phase.
+- **Requirements that must hold:** the minimum-resource target and "two commands, `init` then `up`" in the non-functional requirements; no required dependency is added in any milestone.
 
 ### 2. Telegram on an equal footing with Slack
 
@@ -90,25 +92,25 @@ Excubitor has six differentiators; the first two are the main reasons to choose 
 
 - **Excubitor:** the alert-to-page hot path needs only ingest, worker, scheduler, notifier and PostgreSQL. If analytics, the status page, AI or the web UI fail, paging keeps running; the system sends its own heartbeat out to an external check endpoint.
 - **Existing systems:** the degree of isolation in each system could not be verified, so this is a design commitment of Excubitor, not a verified weakness of the others.
-- **Requirements that must hold:** 99.95% availability of the hot path, self-monitoring, and the phase 1 criterion "two replicas never send duplicates".
+- **Requirements that must hold:** the reference SLO of the HA profile (99.95%), self-monitoring, and the M1b criteria "two replicas: 0 duplicates and 0 losses in 100 consecutive runs" and "20 rounds of `kill -9`, 0 alerts lost, duplicates not above the number of in-flight requests".
 
 ### 4. No per-user pricing, no gated administration features
 
 - **Excubitor:** SSO, RBAC, audit log and Terraform are in the open-source edition (F4–F7).
 - **Existing systems:** commercial services cost 20–45 USD per user per month; incident.io offers SAML from the Pro plan up, and Better Stack charges 208–250 USD per month for the audit log. On the self-hosted side, OneUptime keeps [audit log, custom roles and SCIM in the Enterprise edition](https://oneuptime.com/docs/self-hosted/enterprise).
-- **Requirements that must hold:** this depends on the open decisions about the license and the sustainability model. If there is a paid cloud edition, it must be stated clearly which features will never be gated.
+- **Requirements that must hold:** the license is decided (Apache-2.0, DCO 1.1, no CLA); [GOVERNANCE.md](GOVERNANCE.md) states that SSO, RBAC, the audit log and the Terraform provider always belong to the open-source project. The sustainability model is still an open decision. If there is a paid cloud edition, it must be stated clearly which features will never be gated.
 
 ### 5. Configuration as code, integrations as data
 
-- **Excubitor:** the Terraform provider, CLI and web client are generated from one OpenAPI file; a new alert source is a template, with no rebuild needed.
+- **Excubitor:** a hand-written Terraform provider and CLI on a client generated from the OpenAPI spec; a new alert source is a template, with no rebuild needed.
 - **Existing systems:** GoAlert only has a community-written provider; Keep has none; Regen does not mention one. OneUptime and IncidentRelay have providers.
-- **Requirements that must hold:** F1, F7, A2; the phase 3 criterion "rebuild the entire configuration with Terraform".
+- **Requirements that must hold:** F1, F7, A2; the M3 criterion "rebuild the entire configuration with Terraform".
 
 ### 6. A migration path for Opsgenie, Grafana OnCall and PagerDuty users
 
 - **Excubitor:** a tool that imports users, teams, schedules, escalation policies, services and integrations from the three systems (F8).
 - **Existing systems:** Regen also advertises importers from all three, so this is a necessary condition rather than a unique point.
-- **Requirements that must hold:** F8 is currently in phase 3, which means after 24–30 weeks of work, while Opsgenie shuts down in about 15 weeks. See additional requirement N2.
+- **Requirements that must hold:** under the plan in [ROADMAP.md](ROADMAP.md), which is proposed and pending the project owner's confirmation, no release replaces Opsgenie before 2027-04-05. A standalone capture tool (N23, v0.1.0) has a target date of 2027-03-03; the Grafana OnCall importer is a Must at beta (M1b). See additional requirement N2.
 
 ## Clarified requirements
 
@@ -176,24 +178,24 @@ Three concepts are used consistently across all the requirements:
 | Item | What was unclear | Settled measurement |
 | --- | --- | --- |
 | p99 latency under 10 seconds | Measured from where to where, and at what load | From the moment 202 is returned to the moment the request is sent to the channel provider, at a background load of 50 alerts/second |
-| 99.95% availability | Measured with what | One synthetic alert per minute travels the whole hot path; any minute with no notification within 60 seconds counts as a failed minute |
+| 99.95% availability | Measured with what | One synthetic alert every 30 seconds travels the whole hot path; any minute with no notification within 60 seconds counts as a failed minute |
 | 500 alerts/second | For how long, and at what ingest latency | Sustained for 10 minutes, ingest p99 under 200 ms, no events lost |
-| No duplicate sends | Scope of the commitment | One notification per tuple (alert group, step, person, channel). Duplicates caused by the channel provider's own resends are outside the commitment |
+| No duplicate sends | Scope of the commitment | One notification per 7-part key (alert group, escalation run, loop, step, person, channel, position in the person's notification rules); created exactly once, sent at least once. Duplicates caused by the channel provider's own resends are outside the commitment |
 | Data retention | Not stated in the original | Raw alert payloads are kept for 90 days; incidents, timelines and audit logs are kept indefinitely; both are configurable |
 
 ## Additional requirements
 
-The seven requirements below are not in the original and are proposed so that the differentiators hold up against what competitors already have. N2 affects the roadmap the most because it is tied to a fixed deadline.
+The seven requirements below are not in the original and are proposed so that the differentiators hold up against what competitors already have. N2 affects the roadmap the most because it is tied to a fixed deadline. Priority and milestone follow the MoSCoW table in section 3 of [docs/implementation-analysis.md](docs/implementation-analysis.md), which also adds 18 new requirements, N8 to N25.
 
-| ID | Requirement | Rationale | Priority | Proposed phase |
+| ID | Requirement | Rationale | Priority (MoSCoW) | Proposed milestone |
 | --- | --- | --- | --- | --- |
-| N1 | An alert intake endpoint compatible with PagerDuty Events API v2 | Sources that currently send to PagerDuty only need to change the URL and the key; IncidentRelay already has this | P1 | 1 |
-| N2 | Configuration importers for Opsgenie and Grafana OnCall, split out of F8 and done early | Opsgenie shuts down on 5 April 2027; F8 in phase 3 would arrive after that deadline | P1 | 1 |
-| N3 | ChatOps parity between Slack and Telegram is a release criterion | Differentiator 2 is only true when no action is missing on Telegram | P0 | 1 and 2 |
-| N4 | Push via ntfy or Gotify as a notifier, with no need for the project's relay | Grafana OnCall OSS users lost push when Grafana's relay was cut off; Regen's push is in the cloud edition only | P1 | 1 |
-| N5 | A provider interface for SMS and voice calls, not hard-wired to Twilio | GoAlert only supports Twilio; OneUptime supports 13 providers, including SMPP and SIP | P1 | 1 (interface), 3 (second provider) |
-| N6 | A written commitment: SSO, RBAC, audit log and Terraform always stay in the open-source edition | Differentiator 4; self-hosted competitors still gate the audit log | P0 | Before any code is written |
-| N7 | A public, reproducible benchmark: minimum resources, p99 latency, ingest throughput | The numbers are currently design targets; differentiator 1 needs real measurements | P1 | 1 |
+| N1 | An alert intake endpoint compatible with PagerDuty Events API v2 | Sources that currently send to PagerDuty only need to change the URL and the key; IncidentRelay already has this | Should | M1c |
+| N2 | Configuration importers for Opsgenie and Grafana OnCall, split out of F8 | Opsgenie shuts down on 5 April 2027; no importer is planned before that deadline, so the standalone capture tool (N23) comes first | Must (Grafana OnCall), Should (Opsgenie JSON) | M1b; the capture tool N23 in M0 |
+| N3 | ChatOps parity between Slack and Telegram is a release criterion | Differentiator 2 is only true when no action is missing on Telegram | Must | From M1b (beta) |
+| N4 | Push via ntfy or Gotify as a notifier, with no need for the project's relay | Grafana OnCall OSS users lost push when Grafana's relay was cut off; Regen's push is in the cloud edition only | Must (ntfy), Could (Gotify) | M1b |
+| N5 | A provider interface for SMS and voice calls, not hard-wired to Twilio | GoAlert only supports Twilio; OneUptime supports 13 providers, including SMPP and SIP | Must (interface), Should (second provider) | M1c (interface), M3 (second provider) |
+| N6 | A written commitment: SSO, RBAC, audit log and Terraform always stay in the open-source edition | Differentiator 4; self-hosted competitors still gate the audit log | Must | M0 |
+| N7 | A public, reproducible benchmark: minimum resources, p99 latency, ingest throughput | The numbers are currently design targets; differentiator 1 needs real measurements | Should (specification), then Must | M1b (specification), M1c |
 
 ## Where Excubitor falls short
 
@@ -201,11 +203,11 @@ The biggest weakness is that Excubitor does not exist yet, while OneUptime alrea
 
 | Shortfall | Compared with | Consequence for positioning |
 | --- | --- | --- |
-| No code yet; the full scope is estimated at 46–58 person-weeks with one engineer | Every system in the survey | Every comparison above sets a plan against a real product |
-| Status page and postmortems do not arrive until phase 5 | OneUptime already has both | In phases 1–4, Excubitor is only ahead of GoAlert and does not yet match OneUptime in scope |
-| The mobile app arrives in phase 4; before that it relies on Telegram, SMS and voice calls | OneUptime, PagerDuty, incident.io, Grafana Cloud IRM | Teams that do not use Telegram or Slack will lack a reliable urgent channel |
-| Microsoft Teams is P2, phase 3 | OneUptime, incident.io, Rootly | Hard to get into enterprises that use Teams |
-| AI covers only summaries, suggestions and postmortem drafts, in phase 6 | PagerDuty, incident.io, Rootly and Better Stack all sell AI agents that investigate incidents | Does not compete in the AI SRE segment; it should be stated clearly that this is a deliberate choice |
+| No code yet; the backlog holds 1,144.5 person-days | Every system in the survey | Every comparison above sets a plan against a real product |
+| Status page and postmortems do not arrive until M5 | OneUptime already has both | In M0–M4, Excubitor is only ahead of GoAlert and does not yet match OneUptime in scope |
+| The mobile app arrives in M4; before that it relies on Telegram, SMS and voice calls | OneUptime, PagerDuty, incident.io, Grafana Cloud IRM | Teams that do not use Telegram or Slack will lack a reliable urgent channel |
+| Microsoft Teams is a Could in M3 | OneUptime, incident.io, Rootly | Hard to get into enterprises that use Teams |
+| AI covers only summaries, suggestions and postmortem drafts, in M6 | PagerDuty, incident.io, Rootly and Better Stack all sell AI agents that investigate incidents | Does not compete in the AI SRE segment; it should be stated clearly that this is a deliberate choice |
 | Does not collect metrics, logs or traces | OneUptime and Better Stack bundle monitoring as well | Anyone who needs a single tool that also covers monitoring will choose them instead |
 | SAML and LDAP have to go through Dex or Keycloak | OneUptime, Regen and IncidentRelay have SAML built in | One more component to operate, which runs against differentiator 1 |
 | Same direction as Regen: Go, PostgreSQL, full lifecycle, importers from the three systems | Regen | The remaining differences are no Redis requirement, deeper Telegram support, a status page and Terraform |
@@ -214,9 +216,9 @@ The biggest weakness is that Excubitor does not exist yet, while OneUptime alrea
 
 The four questions below came out of the survey and need someone to decide; the six open decisions in the original analysis stay as they are.
 
-- [ ] Do we target Opsgenie users before the 5 April 2027 deadline? If so, the paging core and the importers (N2) must be finished in about 15 weeks, which is close to the 10–12 week estimate for phase 1.
+- [ ] Do we target Opsgenie users before the 5 April 2027 deadline? Proposed in [docs/implementation-analysis.md](docs/implementation-analysis.md), pending the project owner's confirmation: no. Only a data capture tool (v0.1.0, target date 2027-03-03) is targeted before the deadline.
 - [ ] Build from scratch, or contribute to GoAlert (adding Telegram and coordination) or to Regen (removing Redis, adding a status page)? This document assumes building from scratch.
-- [ ] Are the first target users teams on Telegram or teams on Slack? The answer decides which platform is completed first in phase 1.
+- [ ] Are the first target users teams on Telegram or teams on Slack? The answer decides which platform is completed first in M1. Proposed in [docs/implementation-analysis.md](docs/implementation-analysis.md), pending the project owner's confirmation: Telegram at M1a, Slack on par from M1b.
 - [ ] Do the default values in the clarified requirements section (alert storm threshold, group reopen window, payload retention period) match how the target teams actually operate?
 
 ## Sources
