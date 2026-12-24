@@ -13,6 +13,9 @@ PKG := github.com/sonphfs/excubitorhq
 ACTIONLINT := github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 GITLEAKS := github.com/zricethezav/gitleaks/v8@v8.30.1
 GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.11.0
+# osv-scanner takes too long to build from source, so its released binary has
+# to be installed. The security scan workflow pins the version and checksum.
+OSV_SCANNER ?= osv-scanner
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
@@ -23,7 +26,7 @@ LDFLAGS := -s -w \
 	-X $(PKG)/internal/version.Commit=$(COMMIT) \
 	-X $(PKG)/internal/version.Date=$(DATE)
 
-.PHONY: all lint fmt-check vet test build actionlint govulncheck secret-scan
+.PHONY: all lint fmt-check vet test build actionlint govulncheck osv-scan secret-scan
 
 all: lint test build
 
@@ -52,6 +55,10 @@ actionlint:
 # Known vulnerabilities in code that the binary can reach.
 govulncheck:
 	$(GO) run $(GOVULNCHECK) ./...
+
+# Known vulnerabilities in every dependency, reachable or not.
+osv-scan:
+	$(OSV_SCANNER) scan source --recursive .
 
 # Secrets in the whole git history. A finding is printed without its value.
 secret-scan:
