@@ -211,6 +211,7 @@ The project is at the stage where one good comment changes more than a thousand 
 | [Implementation analysis](docs/implementation-analysis.md) | Requirements by release, design corrections, technology choices, risks, decisions needed from the project owner |
 | [OpenSSF criticality score and Scorecard](docs/openssf.md) | How the two are measured, and the plan for each signal |
 | [Threat model](docs/threat-model.md) | Threats on each attack surface and the control planned for each |
+| [Weaknesses and risks](docs/risks.md) | Known weaknesses of the project, the design and the product plan, with severity and what to address first |
 | [Architecture decision records](docs/adr/README.md) | One decision per file; all have status Proposed |
 | [Security policy](SECURITY.md) | How to report a vulnerability |
 | [Governance](GOVERNANCE.md) | Who decides what, and how decisions are made |
