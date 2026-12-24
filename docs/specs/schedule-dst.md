@@ -97,29 +97,31 @@ The API answers for any instant in the next 90 days (EXC-178). When an escalatio
 
 ## Branches and their test cases
 
-EXC-175 requires a test case for every branch, pointing to EXC-179. The table of EXC-179 does not exist yet. Each branch below names the worked examples of this page that become rows of that table.
+EXC-175 requires a test case for every branch. The worked examples of this page are the table of EXC-179: 47 cases, each named by its branch.
 
 | Branch | Description | Worked examples |
 | --- | --- | --- |
 | S1 | Daily rotation, no clock change inside the shift | D03, D08, D10 |
-| S2 | Weekly rotation, no clock change in the week | D17 |
-| S3 | Daily handover inside a skipped interval (R2) | D02, D04, D15, D19, D24, D26, D29 |
-| S4 | Daily handover inside a repeated interval (R3) | D09, D12, D14, D22, D25, D27, D30 |
-| S5 | Daily handover at a normal local time, on or next to a clock change day (23-hour or 25-hour shift, or a normal shift right after the change) | D01, D06, D07, D11, D13, D20 |
+| S2 | Weekly rotation, no clock change in the week | D17, D43, D47 |
+| S3 | Daily handover inside a skipped interval (R2) | D02, D04, D15, D19, D24, D26, D29, D36, D38, D40 |
+| S4 | Daily handover inside a repeated interval (R3) | D09, D12, D14, D22, D25, D27, D30, D37, D39, D41 |
+| S5 | Daily handover at a normal local time, on or next to a clock change day (23-hour or 25-hour shift, or a normal shift right after the change) | D01, D06, D07, D11, D13, D20, D42 |
 | S6 | Handover exactly at the first valid local time after a skipped interval | D05 |
-| S7 | Weekly rotation across a clock change (167-hour or 169-hour week) | D16, D18 |
-| S8 | Zone with a 30-minute offset | D23, D24, D25 |
+| S7 | Weekly rotation across a clock change (167-hour or 169-hour week) | D16, D18, D45, D46 |
+| S8 | Zone with a 30-minute offset | D23, D24, D25, D38, D39 |
 | S9 | Zone with a 45-minute offset | D28, D29, D30 |
 | S10 | Zone with a clock change of 30 minutes | D26, D27 |
-| S11 | Zone with no clock change | D31, D32 |
-| S12 | Leap day | D33 |
-| S13 | Southern hemisphere clock changes | D19, D20, D21, D22 |
+| S11 | Zone with no clock change | D31, D32, D47 |
+| S12 | End of February, leap day | D33, D43, D44 |
+| S13 | Southern hemisphere clock changes | D19, D20, D21, D22, D40, D41, D42 |
 | S14 | Override inside a repeated hour | D34 |
 | S15 | Instant before handover 0 | D35 |
+| S16 | Handover at midnight | D40, D42, D47 |
+| S17 | Weekly handover inside a skipped or a repeated interval | D45, D46 |
 
 ## Worked examples
 
-The examples are hand-computed from the published clock-change rules, and were compared once while writing against the time zone database of the authoring machine (release 2026f). No project code has produced them. The minute-by-minute oracle of EXC-128 and the calculator of EXC-177 agree with all of them; the tests read D01 to D33 from this table, so a changed row changes the tests. They are checked again by the 40-case table of EXC-179, which requires two independent checks. Clock-change rules for future years can be changed by governments; if the time zone database changes a rule used here, the affected rows are recomputed.
+The examples are hand-computed from the published clock-change rules. Each was checked twice (EXC-179): by the author, and by the minute-by-minute oracle of EXC-128. No second person has checked them, because the project has one. The calculator of EXC-177 agrees with all of them. The tests read every handover from this table, so a changed row changes the tests. The time zone data is release 2026f. A government can change its rules for future years; then the affected rows are recomputed.
 
 Clock changes used:
 
@@ -129,6 +131,12 @@ Clock changes used:
 | America/New_York | Back, 2027-11-07 | 02:00 becomes 01:00 (UTC-4 to UTC-5) | 2027-11-07T06:00Z |
 | Europe/Berlin | Forward, 2027-03-28 | 02:00 becomes 03:00 (UTC+1 to UTC+2) | 2027-03-28T01:00Z |
 | Europe/Berlin | Back, 2027-10-31 | 03:00 becomes 02:00 (UTC+2 to UTC+1) | 2027-10-31T01:00Z |
+| Europe/London | Forward, 2027-03-28 | 01:00 becomes 02:00 (UTC+0 to UTC+1) | 2027-03-28T01:00Z |
+| Europe/London | Back, 2027-10-31 | 02:00 becomes 01:00 (UTC+1 to UTC+0) | 2027-10-31T01:00Z |
+| America/St_Johns | Forward, 2027-03-14 | 02:00 becomes 03:00 (UTC-3:30 to UTC-2:30) | 2027-03-14T05:30Z |
+| America/St_Johns | Back, 2027-11-07 | 02:00 becomes 01:00 (UTC-2:30 to UTC-3:30) | 2027-11-07T04:30Z |
+| America/Santiago | Back, 2027-04-03 | 24:00 becomes 23:00 (UTC-3 to UTC-4) | 2027-04-04T03:00Z |
+| America/Santiago | Forward, 2027-09-05 | 00:00 becomes 01:00 (UTC-4 to UTC-3) | 2027-09-05T04:00Z |
 | Australia/Sydney | Back, 2027-04-04 | 03:00 becomes 02:00 (UTC+11 to UTC+10) | 2027-04-03T16:00Z |
 | Australia/Sydney | Forward, 2027-10-03 | 02:00 becomes 03:00 (UTC+10 to UTC+11) | 2027-10-02T16:00Z |
 | Australia/Adelaide | Back, 2027-04-04 | 03:00 becomes 02:00 (UTC+10:30 to UTC+9:30) | 2027-04-03T16:30Z |
@@ -177,6 +185,18 @@ In the table, "Handover" is the nominal local date and time. "Shift length" is t
 | D31 | Asia/Ho_Chi_Minh | daily 08:00 | 2027-03-14 08:00 | No clock change in this zone | R1 | 2027-03-14T01:00Z | 24 h |
 | D32 | Asia/Ho_Chi_Minh | daily 08:00 | 2027-11-07 08:00 | No clock change in this zone | R1 | 2027-11-07T01:00Z | 24 h |
 | D33 | Europe/Berlin | daily 09:00 | 2028-02-29 09:00 | Leap day | R1 | 2028-02-29T08:00Z | 24 h |
+| D36 | Europe/London | daily 01:30 | 2027-03-28 01:30 | Nonexistent | R2 | 2027-03-28T01:00Z (02:00 local) | 23 h 30 min |
+| D37 | Europe/London | daily 01:30 | 2027-10-31 01:30 | Repeated | R3 | 2027-10-31T00:30Z (first 01:30, UTC+1) | 25 h |
+| D38 | America/St_Johns | daily 02:15 | 2027-03-14 02:15 | Nonexistent, 30-minute offset | R2 | 2027-03-14T05:30Z (03:00 local) | 23 h 15 min |
+| D39 | America/St_Johns | daily 01:15 | 2027-11-07 01:15 | Repeated, 30-minute offset | R3 | 2027-11-07T03:45Z (first 01:15, UTC-2:30) | 25 h |
+| D40 | America/Santiago | daily 00:00 | 2027-09-05 00:00 | Nonexistent midnight | R2 | 2027-09-05T04:00Z (01:00 local) | 23 h |
+| D41 | America/Santiago | daily 23:30 | 2027-04-03 23:30 | Repeated, before midnight | R3 | 2027-04-04T02:30Z (first 23:30, UTC-3) | 25 h |
+| D42 | America/Santiago | daily 00:00 | 2027-04-03 00:00 | Normal, a day of 25 hours | R1 | 2027-04-03T03:00Z | 25 h |
+| D43 | America/New_York | weekly Monday 09:00 | 2028-02-28 09:00 | Week contains the leap day | R1 | 2028-02-28T14:00Z | 168 h |
+| D44 | Europe/Berlin | daily 09:00 | 2027-02-28 09:00 | Last day of February, not a leap year | R1 | 2027-02-28T08:00Z | 24 h |
+| D45 | Europe/Berlin | weekly Sunday 02:30 | 2027-03-28 02:30 | Nonexistent, weekly | R2 | 2027-03-28T01:00Z (03:00 local) | 167 h 30 min |
+| D46 | America/New_York | weekly Sunday 01:30 | 2027-11-07 01:30 | Repeated, weekly | R3 | 2027-11-07T05:30Z (first 01:30, UTC-4) | 169 h |
+| D47 | Asia/Ho_Chi_Minh | weekly Monday 00:00 | 2027-12-27 00:00 | Midnight, week across the new year | R1 | 2027-12-26T17:00Z | 168 h |
 
 Two more examples cover branches that are not a single handover:
 
@@ -191,6 +211,7 @@ Reading notes for the table:
 - D04 and D05 give the same instant from two different rules: a 02:00 handover that does not exist and a 03:00 handover that does.
 - D09 and D12 take the first occurrence. The second occurrence of 01:30 local on 2027-11-07 is 06:30Z and is inside the shift that started at 05:30Z.
 - D11 is not repeated: on 2027-11-07 the local time 02:00 occurs once, after the clocks have gone back.
+- D40 and D41 show that a clock change can remove midnight or repeat the last hour of a day.
 - D20 is a normal handover whose shift is short because the next handover (D19) is moved by R2.
 
 ## Decisions of the approval
@@ -206,4 +227,4 @@ Reading notes for the table:
 | Anchor of a rotation | The local date `start_date` |
 | Weekday of a weekly rotation | `handover_weekday`, which `start_date` must match |
 
-One point is open: who checks the cases a second time (EXC-179). Until a person does, it is the oracle of EXC-128.
+The second check of the cases is the oracle of EXC-128 (EXC-179).

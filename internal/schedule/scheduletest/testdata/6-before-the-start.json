@@ -1,0 +1,14 @@
+{
+  "about": "Example D35 of docs/specs/schedule-dst.md: nobody is on call before the first handover",
+  "schedule": {
+    "time_zone": "Asia/Ho_Chi_Minh",
+    "layers": [{"frequency": "daily", "interval": 1, "starts_on": "2027-03-14", "handover_time": "08:00", "participants": ["user-1", "user-2"]}]
+  },
+  "from": "2027-03-14T07:59:00+07:00",
+  "to": "2027-03-15T08:01:00+07:00",
+  "want": [
+    "2027-03-14T07:59:00+07:00 nobody",
+    "2027-03-14T08:00:00+07:00 user-1",
+    "2027-03-15T08:00:00+07:00 user-2"
+  ]
+}

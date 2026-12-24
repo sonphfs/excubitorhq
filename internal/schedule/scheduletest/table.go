@@ -31,7 +31,7 @@ var tables = []struct {
 	{
 		"docs/specs/schedule-dst.md",
 		regexp.MustCompile(`^\| (?P<id>D\d+) \| (?P<zone>\S+) \| (?P<rule>(?:daily|weekly) .*?) \| (?P<date>\S+) (?P<time>\d\d:\d\d) \| .* \| (?P<want>\S+T\S+Z).*? \| (?P<hours>\d+) h(?: (?P<minutes>\d+) min)? \|$`),
-		33,
+		45,
 	},
 	{
 		"docs/adr/0013-on-call-schedule-algorithm-and-shift-log.md",
