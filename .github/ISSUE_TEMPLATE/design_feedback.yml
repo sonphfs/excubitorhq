@@ -1,0 +1,82 @@
+name: Design feedback
+description: Point out what is wrong, missing or unclear in the design documents.
+title: "design: "
+labels:
+  - kind/docs
+  - status/needs-triage
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The project is in the design phase and has no code yet. Critique of the design is the most useful contribution right now. Please write in English.
+
+        One issue per point is easier to discuss and to close than one issue with ten points.
+  - type: dropdown
+    id: document
+    attributes:
+      label: Which document?
+      options:
+        - README.md
+        - system-analysis.md
+        - requirements-and-differentiators.md
+        - why-excubitor.md
+        - ROADMAP.md
+        - SECURITY.md
+        - docs/implementation-analysis.md
+        - docs/threat-model.md
+        - An ADR in docs/adr/
+        - Governance or community files
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: section
+    attributes:
+      label: Section, requirement ID or decision
+      description: A heading, a requirement ID such as A1, or the name of an open decision.
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of feedback is this?
+      options:
+        - Something is wrong
+        - Something is missing
+        - Something is unclear
+        - Two places contradict each other
+        - A claim has no source or no measurement
+        - Input on an open decision
+        - Experience from running on-call in production
+    validations:
+      required: true
+  - type: textarea
+    id: feedback
+    attributes:
+      label: Your feedback
+      description: Say what the document states, why it is a problem, and how you know.
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested change
+      description: The wording, number or design you would use instead.
+    validations:
+      required: false
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Links, measurements or an anonymized configuration. Remove secrets and personal data.
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched the existing issues and did not find this point.
+          required: true
+        - label: The issue contains no secrets and no personal data.
+          required: true

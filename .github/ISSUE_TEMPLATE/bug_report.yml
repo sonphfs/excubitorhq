@@ -1,0 +1,82 @@
+name: Bug report
+description: Report something that is wrong in the repository or, once it exists, in the software.
+title: "bug: "
+labels:
+  - kind/bug
+  - status/needs-triage
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. Please write in English.
+
+        The project is in the design phase and has no code yet. Today a bug is usually a broken link, a wrong number, a contradiction between two documents, or a problem in the repository tooling.
+
+        Do not report security vulnerabilities here. Use the private vulnerability reporting link shown when you open a new issue.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where is the problem?
+      options:
+        - Documentation
+        - Repository tooling (hooks, CI, templates)
+        - Software (not available yet)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the problem. Name the file and section, or paste the output.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Numbered steps, or a link to the exact line. Write "not applicable" for a documentation error.
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: The release tag or commit SHA you looked at.
+    validations:
+      required: false
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system, PostgreSQL version and how you deployed. Leave empty for a documentation error.
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or output
+      description: Remove tokens, passwords, phone numbers and other private data before pasting.
+      render: shell
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched the existing issues and did not find this one.
+          required: true
+        - label: This is not a security vulnerability.
+          required: true
+        - label: The report contains no secrets and no personal data.
+          required: true
