@@ -308,6 +308,10 @@ The script needs only the Python standard library and makes no network calls. It
 
 [.github/dependabot.yml](../.github/dependabot.yml) keeps these pins up to date. It covers only GitHub Actions for now; Go modules, Docker and npm are added when those files exist (EXC-072).
 
+### CodeQL workflow
+
+[.github/workflows/codeql.yml](../.github/workflows/codeql.yml) runs CodeQL on every pull request, on every push to `main` and weekly. It covers Python and the GitHub Actions workflows, the only code in the repository today; Go and JavaScript are added when that code exists. Its actions are pinned like those of the Scorecard workflow. The dependency review part of EXC-066 is not done yet.
+
 ## OpenSSF Scorecard checklist
 
 Scorecard checks a repository's security practices and gives each check a score from 0 to 10. Results are published per check, as measured, not as expected. Nothing below is done until its task is closed.
