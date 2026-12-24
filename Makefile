@@ -8,6 +8,12 @@ BIN_DIR := bin
 BINARY := $(BIN_DIR)/excubitor
 PKG := github.com/sonphfs/excubitorhq
 
+# Pinned tools. "go run" checks each one against the Go checksum database, so
+# CI and a local run use the same source.
+ACTIONLINT := github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+GITLEAKS := github.com/zricethezav/gitleaks/v8@v8.30.1
+GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.11.0
+
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -17,7 +23,7 @@ LDFLAGS := -s -w \
 	-X $(PKG)/internal/version.Commit=$(COMMIT) \
 	-X $(PKG)/internal/version.Date=$(DATE)
 
-.PHONY: all lint fmt-check vet test build
+.PHONY: all lint fmt-check vet test build actionlint govulncheck secret-scan
 
 all: lint test build
 
@@ -39,3 +45,14 @@ test:
 
 build:
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o $(BINARY) ./cmd/excubitor
+
+actionlint:
+	$(GO) run $(ACTIONLINT)
+
+# Known vulnerabilities in code that the binary can reach.
+govulncheck:
+	$(GO) run $(GOVULNCHECK) ./...
+
+# Secrets in the whole git history. A finding is printed without its value.
+secret-scan:
+	$(GO) run $(GITLEAKS) git --redact --no-banner .

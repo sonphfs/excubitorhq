@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Rules of the secret scan (backlog task EXC-067).
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Made-up API key in the tests of the Opsgenie capture"
+regexes = ['''^key-that-must-never-appear-0123456789$''']
