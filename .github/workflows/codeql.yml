@@ -4,9 +4,8 @@
 # weekly (backlog task EXC-066). Results go to the Security tab.
 # See docs/openssf.md.
 #
-# Only the languages present in the repository are listed. Add "go" when
-# the Go module exists and "javascript-typescript" when the web directory
-# exists.
+# Only the languages present in the repository are listed. Add
+# "javascript-typescript" when the web directory exists.
 #
 # Every action is pinned to a full commit SHA. Dependabot keeps the pins
 # up to date (.github/dependabot.yml).
@@ -38,20 +37,31 @@ jobs:
       # One failing language must not hide the results of the other.
       fail-fast: false
       matrix:
-        language:
-          - actions
-          - python
+        include:
+          - language: actions
+            build-mode: none
+          - language: python
+            build-mode: none
+          # Go has to be compiled to be analyzed.
+          - language: go
+            build-mode: autobuild
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      - name: Set up Go
+        if: matrix.language == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
       - name: Initialize CodeQL
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
-          build-mode: none
+          build-mode: ${{ matrix.build-mode }}
 
       - name: Analyze
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
