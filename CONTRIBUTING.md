@@ -84,6 +84,16 @@ The `commit-msg` hook rejects a message that breaks the first-line format, lacks
 - **Description:** in English, with every section of the template filled in: What, Why, How to verify, Checklist. If a section does not apply, say so in one line instead of deleting it.
 - Write for a reviewer who has not followed the discussion, and link the issue with `Closes #123` when there is one.
 
+## Building and testing
+
+The Go code is a build skeleton for now. With the Go toolchain named in `go.mod` installed:
+
+- `make lint` runs `gofmt` and `go vet`.
+- `make test` runs the tests with the race detector and a shuffled order.
+- `make build` writes the binary to `bin/excubitor`.
+
+The CI workflow runs the same three targets on every pull request.
+
 ## Review
 
 Every pull request is reviewed by a code owner listed in [.github/CODEOWNERS](.github/CODEOWNERS). The project is currently maintained by [@sonphfs](https://github.com/sonphfs).

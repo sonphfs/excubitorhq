@@ -20,3 +20,7 @@ Thumbs.db
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# Build output
+/bin/
+coverage.out
