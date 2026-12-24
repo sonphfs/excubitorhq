@@ -10,7 +10,7 @@ The project is at the design stage and has no code yet. Every ADR here is **Prop
 | --- | --- |
 | Proposed | The file exists. The decision is the current plan but is not yet accepted |
 | Planned | Listed in the architecture review. The file is not written yet |
-| Accepted | Merged as accepted. Only ADR-0029 has this status today |
+| Accepted | Merged as accepted. ADR-0013 and ADR-0029 have this status today |
 | Superseded | Replaced by a later ADR, which it links to. No ADR has this status today |
 
 The process itself is described in [ADR-0001](0001-adr-process-and-baseline-versions.md).

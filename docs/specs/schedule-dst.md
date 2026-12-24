@@ -2,9 +2,9 @@
 
 This page specifies how a single-layer on-call schedule and its overrides are computed, and what happens when a clock change makes a local time nonexistent or repeated. It prepares backlog tasks EXC-175 (schedule and override specification, milestone M1a) and EXC-129 (DST semantics specification, milestone M0).
 
-> **Status: design phase, Proposed, 2026-12-24.** `schedule.Shifts` in `internal/schedule` implements this page (EXC-177). Nothing in the server uses it yet: there are no schedule tables and no API. The three DST rules come from the sources (design correction D11 in the [implementation analysis](../implementation-analysis.md), and tasks EXC-129 and EXC-177 in the [backlog](../backlog.md)). Field names, defaults and limits that the sources do not give are marked "Proposed". EXC-129 requires approval of this specification; that approval has not happened.
+> **Status: approved by the project owner, 2026-12-25 (EXC-129).** `schedule.Shifts` in `internal/schedule` implements this page (EXC-177). Nothing in the server uses it yet: there are no schedule tables and no API. The three DST rules come from the sources (design correction D11 in the [implementation analysis](../implementation-analysis.md), and tasks EXC-129 and EXC-177 in the [backlog](../backlog.md)). "Proposed" in a table below marks what the sources did not give; the approval covers it.
 
-The schedule algorithm and the shift log are the subject of [ADR-0013](../adr/0013-on-call-schedule-algorithm-and-shift-log.md) (Proposed, EXC-096), which carries its own table of 20 DST cases. This page does not repeat that table. If the two documents ever disagree on a rule, ADR-0013 applies and this page is corrected.
+The schedule algorithm and the shift log are the subject of [ADR-0013](../adr/0013-on-call-schedule-algorithm-and-shift-log.md) (EXC-096), which carries its own table of 20 DST cases. This page does not repeat that table. If the two documents ever disagree on a rule, ADR-0013 applies and this page is corrected.
 
 ## Scope
 
@@ -193,16 +193,17 @@ Reading notes for the table:
 - D11 is not repeated: on 2027-11-07 the local time 02:00 occurs once, after the clocks have gone back.
 - D20 is a normal handover whose shift is short because the next handover (D19) is moved by R2.
 
-## Open points
+## Decisions of the approval
 
-| Point | Proposed answer | Decided by |
-| --- | --- | --- |
-| Whether users can set an interval other than 1 day or 1 week | Not in M1a | EXC-175 approval |
-| Whether a local time with no offset is accepted for an override | No, instants only | EXC-175 approval |
-| Overlapping overrides | Rejected | EXC-175 approval |
-| Seconds in `handover_time` | Not accepted | EXC-175 approval |
-| What happens when a new time zone database release changes a rule for a future date | Future shifts follow the new rule; `oncall_shift_log` keeps what took place | ADR-0013 (Proposed) |
-| Who performs the second independent check of the cases | A person from a design partner team or the second owner; if neither exists, the oracle of EXC-128 | EXC-179 |
-| Names of the rule fields | This page and the YAML file use `handover_time`, `handover_weekday` and `start_date`, the wording of EXC-175 and ADR-0013. The schema v0 draft uses `handoff_time`, `by_day` and `starts_on`. One name per concept is chosen when schema v0 is accepted | Schema v0 (EXC-103) |
-| Form of the rotation anchor | A local date (`start_date`), as in the schema v0 draft. ADR-0013 lists "the anchor instant of a rotation" among the values stored in UTC | ADR-0013 (EXC-096) |
-| Weekday of a weekly rotation | An explicit `handover_weekday` that `start_date` must match. ADR-0013 takes the weekday of the anchor date. Both give the same handovers | ADR-0013 (EXC-096) |
+| Point | Decision |
+| --- | --- |
+| Intervals other than 1 day or 1 week | Not offered to users in M1a. The calculator supports them |
+| Start and end of an override | Instants with an offset. A local time without one is rejected |
+| Overlapping overrides | Rejected |
+| Seconds in `handover_time` | Rejected |
+| A new time zone database changes a rule for a future date | Future shifts follow the new rule; `oncall_shift_log` keeps what took place |
+| Names of the fields | `handover_time`, `handover_weekday` and `start_date`, as on this page. The schema v0 draft says `handoff_time` and `starts_on`; the migration uses the names of this page |
+| Anchor of a rotation | The local date `start_date` |
+| Weekday of a weekly rotation | `handover_weekday`, which `start_date` must match |
+
+One point is open: who checks the cases a second time (EXC-179). Until a person does, it is the oracle of EXC-128.
