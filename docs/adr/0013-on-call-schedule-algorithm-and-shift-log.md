@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-24. Acceptance is tracked by task EXC-096 (milestone M0). The project has no code yet, so the expected values in the test table below come from hand calculation, not from a test run.
+Accepted, 2026-12-25, by the project owner (EXC-096). The calculator exists (EXC-177). The shift log does not exist yet (EXC-180).
 
 ## Context
 
@@ -19,7 +19,7 @@ Requirement B2 asks for the correct on-call responder at any point in the next 9
 **Storage.**
 
 - A schedule rule is stored in local time together with an IANA time zone name, for example `09:00` and `Europe/Berlin`.
-- Every instant is stored in UTC: override start and end, shift log rows, and the anchor instant of a rotation.
+- Every instant is stored in UTC: override start and end, and shift log rows. The anchor of a rotation is a rule, not an instant: a local date and the handover time.
 - `time/tzdata` is embedded in the binary, so the result does not depend on the time zone files of the host.
 
 **Recurrence.** The project writes its own recurrence code. It supports four elements and nothing else. The sources name the four elements; the field definitions in this table are proposed and are fixed by the specifications EXC-129 and EXC-175.
@@ -93,7 +93,6 @@ The expected values were computed by hand from the rules above. While drafting, 
 ### Open points
 
 - **Unique key of the shift log.** This ADR asks for a key on schedule, layer and start instant. The draft [schema v0](../design/schema-v0.md) has a key on schedule, person, start instant and source (`rotation` or `override`), because an override row has no layer. That key lets two replicas record two different people for the same start. One of the two must change with EXC-180.
-- **Anchor.** The storage rule above lists the anchor instant of a rotation among the instants stored in UTC, while the recurrence table counts from an anchor date. Schema v0 stores the anchor as a local date and a local handover time. The local form matches design correction D11; the wording here should be aligned in EXC-175.
 
 ## Consequences
 
