@@ -9,7 +9,7 @@ This report explains what has to change in the design, which technology was chos
 - Dates, exit criteria and the change log for dates: [ROADMAP.md](../ROADMAP.md).
 - The task list behind each milestone: [backlog.md](backlog.md).
 - How the criticality score is measured, and the plan per signal: [openssf.md](openssf.md).
-- Architecture decision records, all with status Proposed: [adr/README.md](adr/README.md).
+- Architecture decision records, all with status Proposed except the license (ADR-0029, Accepted): [adr/README.md](adr/README.md).
 - Threat model, baseline version: [threat-model.md](threat-model.md).
 - The original design this report reviews: [system-analysis.md](../system-analysis.md).
 - Requirement codes (A1 to F8, N1 to N7): [requirements-and-differentiators.md](../requirements-and-differentiators.md).

@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-24. The license files and the DCO check are set up in tasks EXC-016 and EXC-073 (milestone M0). The governance commitments are written in `GOVERNANCE.md` (EXC-003).
+Accepted, 2026-12-24. The project owner decided the license. The `LICENSE` file and the texts in `LICENSES/` are in the repository, and the DCO check runs on every pull request (tasks EXC-016 and EXC-073). The governance commitments are written in `GOVERNANCE.md` (EXC-003).
 
 ## Context
 
