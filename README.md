@@ -227,6 +227,7 @@ The project is at the stage where one good comment changes more than a thousand 
 | [Observability](docs/observability.md) | Metric and log conventions |
 | [Test strategy](docs/testing.md) | What is tested, how, and the quality gates |
 | [Versioning](docs/versioning.md) | Version numbers, maturity labels and the release train; the runbook is [RELEASING.md](RELEASING.md) |
+| [Development environment](docs/development.md) | From a clone to a running server and a first alert |
 | [Run the server](docs/running.md) | Settings, start, and how to send a first alert |
 | [Verify a release](docs/verify-release.md) | How to check the signature, checksum and provenance of a download |
 | [Security policy](SECURITY.md) | How to report a vulnerability |

@@ -1,3 +1,5 @@
 .git
+# Secrets of the development environment.
+**/.env
 bin
 dist
