@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/sonphfs/excubitorhq/internal/store/gen"
+)
+
+// Notification is a row of the outbox that this process may send.
+type Notification struct {
+	ID        string
+	Channel   string
+	Recipient string
+	Message   string
+	Attempt   int    // 1 for the first try
+	Lease     string // proves the claim to MarkSent and the others
+}
+
+// ClaimNotifications takes up to limit notifications that are due, and those
+// whose sender disappeared: a lease that ran out counts as due (ADR-0006).
+func (s *Store) ClaimNotifications(ctx context.Context, organizationID string, now time.Time, lease time.Duration, limit int32) ([]Notification, error) {
+	owner, expires := newID(), now.Add(lease)
+	rows, err := s.queries.ClaimNotifications(ctx, gen.ClaimNotificationsParams{
+		OrganizationID: organizationID, NextAttemptAt: now, LeaseOwner: &owner, LeaseExpiresAt: &expires, Limit: limit,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("claim notifications: %w", err)
+	}
+	claimed := make([]Notification, len(rows))
+	for i, row := range rows {
+		claimed[i] = Notification{
+			ID: row.ID, Channel: row.Channel, Recipient: row.Recipient, Message: row.Message,
+			Attempt: int(row.AttemptCount), Lease: owner,
+		}
+	}
+	return claimed, nil
+}
+
+// ErrLeaseLost means that another process has taken over the notification.
+var ErrLeaseLost = errors.New("the lease on the notification was lost")
+
+// MarkSent records that the provider accepted the message.
+func (s *Store) MarkSent(ctx context.Context, organizationID string, n Notification, now time.Time, providerMessageID string) error {
+	return finished(s.queries.MarkNotificationSent(ctx, gen.MarkNotificationSentParams{
+		OrganizationID: organizationID, ID: n.ID, LeaseOwner: &n.Lease, SentAt: &now, ProviderMessageID: &providerMessageID,
+	}))
+}
+
+// MarkRetry puts the notification back in line for a later try.
+func (s *Store) MarkRetry(ctx context.Context, organizationID string, n Notification, nextAttempt time.Time, reason string) error {
+	return finished(s.queries.MarkNotificationPending(ctx, gen.MarkNotificationPendingParams{
+		OrganizationID: organizationID, ID: n.ID, LeaseOwner: &n.Lease, NextAttemptAt: nextAttempt, LastError: &reason,
+	}))
+}
+
+// MarkFailed gives up on the notification.
+func (s *Store) MarkFailed(ctx context.Context, organizationID string, n Notification, now time.Time, reason string) error {
+	return finished(s.queries.MarkNotificationFailed(ctx, gen.MarkNotificationFailedParams{
+		OrganizationID: organizationID, ID: n.ID, LeaseOwner: &n.Lease, FailedAt: &now, LastError: &reason,
+	}))
+}
+
+func finished(rows int64, err error) error {
+	if err != nil {
+		return fmt.Errorf("record the result of a notification: %w", err)
+	}
+	if rows == 0 {
+		return ErrLeaseLost
+	}
+	return nil
+}

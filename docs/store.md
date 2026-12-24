@@ -1,0 +1,33 @@
+# Conventions for queries and transactions
+
+Everything about business data goes through the package `internal/store`. It is the only place with SQL, apart from the migrations.
+
+## Add or change a query
+
+1. Write it in `internal/store/queries/<area>.sql`, with a line `-- name: DoSomething :one` above it ([sqlc query annotations](https://docs.sqlc.dev/en/stable/reference/query-annotations.html)).
+2. Run `make generate`. It needs [sqlc](https://docs.sqlc.dev/en/stable/overview/install.html) 1.31.1 and writes `internal/store/gen`. Commit the result; never edit it.
+3. Call it from a method in `internal/store`. The generated types do not leave this package.
+4. Test the method on a real database with `dbtest` ([testing.md](testing.md)).
+
+## Rules
+
+| Rule | Checked by |
+| --- | --- |
+| `organization_id` is the first parameter of every query | `make check` |
+| Every table in a query is limited to that organization, directly or by a join on `organization_id`. With several tables, each has an alias | `make check` |
+| A query that must run before the organization is known has a line with its reason in `ALLOWED` in `tools/check/orgquery.py`. The list is empty today | Review |
+| No query reads the clock. The time is an argument | `make check` |
+| No SQL in the Go files of `store` | `make check` |
+| The generated code matches the queries and the migrations | `make generate-check` |
+| Every table has a non-null `organization_id`; keys and foreign keys include it | A database test |
+
+The first two come from [ADR-0009](adr/0009-multi-tenancy.md), the clock rule from [ADR-0012](adr/0012-time-source-and-simulated-time.md). The checks read the text of a query. They do not notice a condition that an `OR` undoes, so read those with care.
+
+Parameters are numbered in the order that sqlc finds them, and it reads `SET` and `FROM` before `WHERE`. When the organization does not come out first, number the parameters by hand: `$1` for the organization, `$2` and up for the rest.
+
+## Transactions
+
+- A method that writes more than one row in more than one statement uses `inTx`. It commits when the function returns nil, and rolls back on an error or a panic.
+- Inside the function, use only the `*gen.Queries` it receives. `s.queries` runs outside of the transaction.
+- No network call inside a transaction. The row stays locked for as long as the other side takes.
+- A row that a worker takes is locked with `FOR UPDATE SKIP LOCKED`. Work that outlives the transaction needs a lease ([ADR-0003](adr/0003-hot-path-queue-on-domain-tables.md)).

@@ -3,7 +3,8 @@
 """Check that every source file in git names its license (EXC-069).
 
 A file passes when one of its first lines is exactly the SPDX line of the
-project, behind the comment sign of its language.
+project, behind the comment sign of its language. Generated Go files are
+exempt: their sources carry the line.
 """
 
 import pathlib
@@ -15,6 +16,7 @@ SOURCE = re.compile(
     r"\.(go|sql|py|sh|ya?ml|toml|css|js|jsx|ts|tsx|html)$|(^|/)(Makefile|Dockerfile)$|^\.githooks/"
 )
 HEADER = re.compile(r"^(//|#|--|/\*|<!--) SPDX-License-Identifier: Apache-2\.0( \*/| -->)?$")
+GENERATED = re.compile(r"^// Code generated .* DO NOT EDIT\.$")
 HEADER_LINES = 5  # a "#!" line or a build tag may come first
 
 
@@ -24,7 +26,7 @@ def tracked(root):
 
 
 def has_header(text):
-    return any(HEADER.match(line) for line in text.splitlines()[:HEADER_LINES])
+    return any(HEADER.match(line) or GENERATED.match(line) for line in text.splitlines()[:HEADER_LINES])
 
 
 def missing(root):

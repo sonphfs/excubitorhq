@@ -56,7 +56,7 @@ The commands exist in the build skeleton (EXC-060) and the CI workflow [ci.yml](
 | --- | --- | --- |
 | `make test` | Runs the test suite the way CI runs it. Today: `go test -race -shuffle=on` over every package, then a coverage summary | EXC-060 |
 | `make lint test build` | The three required checks of a pull request, in order. On a clean machine this produces a binary that prints its version. `make lint` needs golangci-lint; `make lint-test` proves that its rules catch wrong samples | EXC-060, EXC-063, EXC-064 |
-| `make check` | Part of the `lint` check. Every source file in git has the line `SPDX-License-Identifier: Apache-2.0` near its top, and every link between Markdown files leads to a file and a heading in git. Links to other sites are not opened. No SQL reads the clock of the database. Needs Python 3. `python3 tools/check/links.py --local` also checks files that are not in git | EXC-069, EXC-076, EXC-116 |
+| `make check` | Part of the `lint` check. Every source file in git has the line `SPDX-License-Identifier: Apache-2.0` near its top, and every link between Markdown files leads to a file and a heading in git. Links to other sites are not opened. No SQL reads the clock of the database, and every query stays inside one organization ([store.md](store.md)). Needs Python 3. `python3 tools/check/links.py --local` also checks files that are not in git | EXC-069, EXC-076, EXC-114, EXC-116 |
 | `go test -race -shuffle=on ./...` | What the `test` check runs: the race detector on, test order randomized, with a coverage report per package | EXC-063 |
 
 Rules:

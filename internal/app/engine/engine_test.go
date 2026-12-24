@@ -43,7 +43,7 @@ func TestEveryPayloadBecomesAMessage(t *testing.T) {
 
 type inboxFunc func() (int, error)
 
-func (f inboxFunc) ProcessInbox(context.Context, string, time.Time, int, func(store.Event) store.Decision) (int, error) {
+func (f inboxFunc) ProcessInbox(context.Context, string, time.Time, int32, func(store.Event) store.Decision) (int, error) {
 	return f()
 }
 

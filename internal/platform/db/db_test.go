@@ -4,10 +4,14 @@ package db_test
 
 import (
 	"io/fs"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/sonphfs/excubitorhq/internal/platform/db"
 	"github.com/sonphfs/excubitorhq/internal/platform/db/dbtest"
@@ -78,39 +82,70 @@ func TestEveryInstantHasATimeZone(t *testing.T) {
 	}
 }
 
-// The tenancy rule of ADR-0009.
-func TestEveryPrimaryKeyStartsWithTheOrganization(t *testing.T) {
-	t.Parallel()
-	rows, err := dbtest.Pool(t).Query(t.Context(), `
-		SELECT c.relname, coalesce(a.attname, '(no primary key)')
-		FROM pg_class c
-		LEFT JOIN pg_index i ON i.indrelid = c.oid AND i.indisprimary
-		LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = i.indkey[0]
-		WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition
-		  AND c.relnamespace = 'public'::regnamespace
-		  AND c.relname NOT LIKE 'river%'
-		  AND c.relname NOT IN ('goose_db_version', 'organization')
-		ORDER BY 1`)
+// tenancyProblems lists what breaks the schema rules of ADR-0009: S1 (the
+// column exists and is not null), S2 (every key starts with it) and S4 (a
+// foreign key between two tables keeps it on both sides). An open point of
+// the ADR leaves out the direct reference of S1.
+const tenancyProblems = `
+	WITH domain AS (
+		SELECT c.oid, c.relname FROM pg_class c
+		WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition AND c.relnamespace = 'public'::regnamespace
+		  AND c.relname NOT LIKE 'river%' AND c.relname NOT IN ('goose_db_version', 'organization')
+	), org AS (
+		SELECT d.oid, a.attnum FROM domain d
+		JOIN pg_attribute a ON a.attrelid = d.oid AND a.attname = 'organization_id' AND a.attnotnull
+	)
+	SELECT 'S1 ' || d.relname FROM domain d WHERE d.oid NOT IN (SELECT oid FROM org)
+	UNION ALL
+	SELECT 'S1 ' || d.relname || ' has no primary key' FROM domain d
+	WHERE NOT EXISTS (SELECT FROM pg_index i WHERE i.indrelid = d.oid AND i.indisprimary)
+	UNION ALL
+	SELECT 'S2 ' || i.indexrelid::regclass::text FROM pg_index i JOIN org ON org.oid = i.indrelid
+	WHERE i.indisunique AND i.indkey[0] <> org.attnum
+	UNION ALL
+	SELECT 'S4 ' || f.conname FROM pg_constraint f
+	JOIN org child ON child.oid = f.conrelid JOIN org parent ON parent.oid = f.confrelid
+	WHERE f.contype = 'f' AND NOT EXISTS (
+		SELECT FROM unnest(f.conkey, f.confkey) AS pair (c, p) WHERE pair.c = child.attnum AND pair.p = parent.attnum)
+	ORDER BY 1`
+
+func problemsOf(t *testing.T, pool *pgxpool.Pool) []string {
+	t.Helper()
+	rows, err := pool.Query(t.Context(), tenancyProblems)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rows.Close()
-	tables := 0
-	for rows.Next() {
-		var table, column string
-		if err := rows.Scan(&table, &column); err != nil {
-			t.Fatal(err)
-		}
-		tables++
-		if column != "organization_id" {
-			t.Errorf("the primary key of %s starts with %s, want organization_id", table, column)
-		}
-	}
-	if err := rows.Err(); err != nil {
+	found, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
 		t.Fatal(err)
 	}
-	if tables == 0 {
-		t.Error("no table found")
+	return found
+}
+
+func TestTheSchemaKeepsOrganizationsApart(t *testing.T) {
+	t.Parallel()
+	pool := dbtest.Pool(t)
+	if found := problemsOf(t, pool); len(found) > 0 {
+		t.Errorf("the schema breaks ADR-0009: %v", found)
+	}
+
+	// Samples that must be found, so that the check cannot stop working
+	// without notice.
+	if _, err := pool.Exec(t.Context(), `
+		CREATE TABLE bad_column (id uuid PRIMARY KEY);
+		CREATE TABLE bad_null (organization_id uuid, id uuid PRIMARY KEY);
+		CREATE TABLE bad_key (organization_id uuid NOT NULL, id uuid, PRIMARY KEY (id, organization_id));
+		CREATE TABLE bad_unique (organization_id uuid NOT NULL, id uuid, name text, PRIMARY KEY (organization_id, id));
+		CREATE UNIQUE INDEX bad_unique_name ON bad_unique (name) WHERE name <> '';
+		CREATE TABLE bad_reference (organization_id uuid NOT NULL, id uuid, other uuid,
+			PRIMARY KEY (organization_id, id),
+			CONSTRAINT bad_reference_fk FOREIGN KEY (other, id) REFERENCES bad_unique (organization_id, id));
+		CREATE TABLE bad_heap (organization_id uuid NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"S1 bad_column", "S1 bad_heap has no primary key", "S1 bad_null", "S2 bad_key_pkey", "S2 bad_unique_name", "S4 bad_reference_fk"}
+	if found := problemsOf(t, pool); !slices.Equal(found, want) {
+		t.Errorf("found %q, want %q", found, want)
 	}
 }
 
