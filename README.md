@@ -4,7 +4,7 @@ An open-source, self-hosted platform covering the full lifecycle of a production
 
 ![Excubitor at a glance](docs/diagrams/overview.svg)
 
-> **Status: design phase.** There is no product code and no release yet: the only Go code is a build skeleton, a binary that prints its version. The repository holds design documents, the [roadmap](ROADMAP.md) and the [backlog](docs/backlog.md). The first planned release is v0.1.0, an Opsgenie raw capture tool, target date 2027-03-03; it has no paging feature. Excubitor is a working name.
+> **Status: design phase.** There is no paging code and no release yet: the only feature that exists in code is the unreleased [Opsgenie raw capture tool](docs/opsgenie/capture.md). The repository holds design documents, the [roadmap](ROADMAP.md) and the [backlog](docs/backlog.md). The first planned release is v0.1.0, an Opsgenie raw capture tool, target date 2027-03-03; it has no paging feature. Excubitor is a working name.
 
 > **Note on design and technology.** The architecture, technology choices and milestone scope on this page follow [docs/implementation-analysis.md](docs/implementation-analysis.md) and the [architecture decision records](docs/adr/README.md). Every ADR except the license has status Proposed, and the analysis is pending the project owner's confirmation. Only the license terms are decided: Apache-2.0 for code, CC BY 4.0 for documentation, DCO 1.1 for contributions, no CLA.
 
@@ -167,7 +167,7 @@ M2 to M6 have no independent estimate; their dates are for ordering only and wil
 
 ## What does not exist yet
 
-- There is no product code yet; every comparison above sets a plan against real products.
+- There is no paging code yet; every comparison above sets a plan against real products.
 - The performance figures (512 MB of RAM, p99 under 10 seconds, 500 alerts per second) are design targets and have not been benchmarked.
 - Undecided: the project name and how the project will be sustained. Proposed in [docs/implementation-analysis.md](docs/implementation-analysis.md), pending the project owner's confirmation: one organization per installation until 1.0.
 - An OpenSSF criticality score of 0.4 is a target, not the current state; the project has no score today. See [docs/openssf.md](docs/openssf.md).
@@ -218,6 +218,7 @@ The project is at the stage where one good comment changes more than a thousand 
 | [Core schema draft](docs/design/schema-v0.md) | Draft DDL for the M1 tables ([schema-v0.sql](docs/design/schema-v0.sql)), with the rules it obeys and its open points |
 | [API contract](docs/design/api-contract.md) | API conventions and the skeleton [OpenAPI document](api/openapi.yaml) |
 | [Specifications](docs/specs/m1a-scope.md) | Alpha scope, [personas](docs/specs/personas.md), [acceptance criteria](docs/specs/acceptance-criteria.md), [N8 to N25](docs/specs/requirements-n8-n25.md), [schedules and DST](docs/specs/schedule-dst.md), [escalation decision table](docs/specs/escalation-decision-table.md), [messages](docs/specs/messages.md), [YAML configuration](docs/specs/yaml-config.md) |
+| [Opsgenie raw capture](docs/opsgenie/capture.md) | How to save the configuration of an Opsgenie account to disk |
 | [Opsgenie export format](docs/opsgenie/neutral-schema.md) | The neutral export schema and the [threat model of the export tool](docs/opsgenie/export-threat-model.md) |
 | [Write-load spike](docs/spikes/exc-091-postgres-write-load.md) | A preliminary comparison of two hot path queue designs on PostgreSQL, with the code to rerun it |
 | [Observability](docs/observability.md) | Metric and log conventions |
