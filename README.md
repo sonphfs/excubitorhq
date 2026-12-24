@@ -207,6 +207,7 @@ The project is at the stage where one good comment changes more than a thousand 
 | [Why Excubitor](why-excubitor.md) | The case for investors and contributors |
 | [Roadmap](ROADMAP.md) | Milestones with scope, exit criteria, target dates and confidence; staffing scenarios |
 | [Backlog](docs/backlog.md) | The task list behind each milestone, with task IDs, estimates and dependencies |
+| [Work breakdown](docs/work-breakdown.md) | Every M0 task broken into subtasks of half a day or less; M1a is in [work-breakdown-m1a.md](docs/work-breakdown-m1a.md) |
 | [Implementation analysis](docs/implementation-analysis.md) | Requirements by release, design corrections, technology choices, risks, decisions needed from the project owner |
 | [OpenSSF criticality score and Scorecard](docs/openssf.md) | How the two are measured, and the plan for each signal |
 | [Threat model](docs/threat-model.md) | Threats on each attack surface and the control planned for each |
