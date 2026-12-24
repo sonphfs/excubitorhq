@@ -27,7 +27,7 @@ This summary is ours. It does not replace the official text.
 | First handler | (to be added) |
 | Second handler, not the Lead Maintainer | (to be added) |
 
-The reporting channel will be private. It is not chosen yet, so this table is incomplete. Until it is filled in, do not report conduct problems in a public issue.
+The reporting channel will be private. It is not chosen yet, so this table is incomplete. Until it is filled in, do not report conduct problems in a public issue. For abuse or harassment on GitHub, use [GitHub's own report function](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam). Such a report goes to GitHub, not to this project, and GitHub applies its own rules to it.
 
 A second handler exists so that a report about the Lead Maintainer does not go to the Lead Maintainer. Both handlers keep the reporter's identity confidential.
 
