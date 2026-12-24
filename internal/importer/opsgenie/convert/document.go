@@ -17,7 +17,9 @@ type Document struct {
 	Schedules          []Schedule         `json:"schedules"`
 	EscalationPolicies []EscalationPolicy `json:"escalation_policies"`
 	Integrations       []Integration      `json:"integrations"`
-	Skipped            []Skipped          `json:"skipped"`
+	// OnCallHistory is nil when the history was not asked for.
+	OnCallHistory *[]OnCallHistory `json:"on_call_history,omitempty"`
+	Skipped       []Skipped        `json:"skipped"`
 }
 
 // Source says where the data came from.
@@ -176,6 +178,25 @@ type Integration struct {
 	IgnoreTeamsFromPayload      *bool         `json:"ignore_teams_from_payload,omitempty"`
 	Responders                  []Participant `json:"responders,omitempty"`
 	HasUnconvertedRules         bool          `json:"has_unconverted_rules"`
+}
+
+// OnCallHistory says who was on call for a schedule during one time range.
+type OnCallHistory struct {
+	ScheduleID string         `json:"schedule_id"`
+	RangeStart string         `json:"range_start"`
+	RangeEnd   string         `json:"range_end"`
+	Periods    []OnCallPeriod `json:"periods"`
+}
+
+// OnCallPeriod is a stretch of time with one participant on call.
+type OnCallPeriod struct {
+	StartsAt        string       `json:"starts_at"`
+	EndsAt          string       `json:"ends_at"`
+	Kind            string       `json:"kind"`
+	LayerID         *string      `json:"layer_id"`
+	OnCall          Participant  `json:"on_call"`
+	ForwardedFrom   *Participant `json:"forwarded_from,omitempty"`
+	ResolvedUserIDs []string     `json:"resolved_user_ids,omitempty"`
 }
 
 // Skipped is a part of the source that is not in the document.

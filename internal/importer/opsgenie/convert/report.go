@@ -37,15 +37,24 @@ func (d *Document) Report() string {
 	fmt.Fprintf(&b, "teams               %d (members: %d)\n", len(d.Teams), members)
 	fmt.Fprintf(&b, "schedules           %d (layers: %d, overrides: %d)\n", len(d.Schedules), layers, overrides)
 	fmt.Fprintf(&b, "escalation policies %d (steps: %d)\n", len(d.EscalationPolicies), steps)
-	fmt.Fprintf(&b, "integrations        %d\n\n", len(d.Integrations))
+	fmt.Fprintf(&b, "integrations        %d\n", len(d.Integrations))
+	if d.OnCallHistory == nil {
+		fmt.Fprintf(&b, "on-call history     not asked for (flag -history-from); it stays in the raw capture\n\n")
+	} else {
+		periods := 0
+		for _, h := range *d.OnCallHistory {
+			periods += len(h.Periods)
+		}
+		fmt.Fprintf(&b, "on-call history     %d time ranges (periods: %d)\n\n", len(*d.OnCallHistory), periods)
+	}
 
 	fmt.Fprintf(&b, "Not converted: %d\n", len(d.Skipped))
 	for _, s := range d.Skipped {
 		fmt.Fprintf(&b, "- %s\n", s.line())
 	}
-	fmt.Fprintf(&b, "\nNever converted by this version, and kept in the raw capture only: on-call\n"+
-		"history, alert filters and actions of integrations, postal addresses, Skype names\n"+
-		"and free-form details of users.\n")
+	fmt.Fprintf(&b, "\nNever converted by this version, and kept in the raw capture only: alert\n"+
+		"filters and actions of integrations, postal addresses, Skype names and free-form\n"+
+		"details of users.\n")
 	return b.String()
 }
 

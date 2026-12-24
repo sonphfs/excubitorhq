@@ -27,6 +27,11 @@ type Options struct {
 	Dir string
 	// ExportedAt is the time written to the document.
 	ExportedAt time.Time
+	// HistoryFrom and HistoryTo choose the on-call history to convert. It is
+	// left out when HistoryFrom is zero. HistoryTo is never later than the
+	// capture, because the timeline after it is only a plan; zero means the
+	// time of the capture.
+	HistoryFrom, HistoryTo time.Time
 	// ToolVersion is written to the document.
 	ToolVersion string
 }
@@ -51,6 +56,13 @@ func Convert(o Options) (*Document, error) {
 	}
 	if !strings.HasPrefix(manifest.FormatVersion, "1.") {
 		return nil, fmt.Errorf("the capture has format version %q; this version reads 1.x", manifest.FormatVersion)
+	}
+	chosen := span{o.HistoryFrom.UTC(), o.HistoryTo.UTC()}
+	if o.HistoryTo.IsZero() || o.HistoryTo.After(manifest.StartedAt) {
+		chosen.End = manifest.StartedAt.UTC()
+	}
+	if !o.HistoryFrom.IsZero() && chosen.empty() {
+		return nil, errors.New("the chosen history must start before it ends and before the time of the capture, " + formatTime(manifest.StartedAt))
 	}
 	sum := sha256.Sum256(content)
 
@@ -89,6 +101,9 @@ func Convert(o Options) (*Document, error) {
 	c.schedules()
 	c.escalations()
 	c.integrations()
+	if !o.HistoryFrom.IsZero() {
+		c.history(chosen)
+	}
 	return c.doc, nil
 }
 
@@ -251,11 +266,19 @@ func formatTime(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 
 // parseTime converts a source timestamp to UTC.
 func parseTime(s string) (string, bool) {
+	t, ok := parseInstant(s)
+	if !ok {
+		return "", false
+	}
+	return formatTime(t), true
+}
+
+func parseInstant(s string) (time.Time, bool) {
 	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05Z0700"} {
 		t, err := time.Parse(layout, s)
 		if err == nil && t.UTC().Year() >= 0 && t.UTC().Year() <= 9999 {
-			return formatTime(t), true
+			return t.UTC(), true
 		}
 	}
-	return "", false
+	return time.Time{}, false
 }

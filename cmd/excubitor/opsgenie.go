@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/importer/opsgenie"
@@ -109,6 +110,9 @@ func runConvert(args []string, stdout, stderr io.Writer) int {
 	in := flags.String("in", "", "directory written by the capture command (required)")
 	out := flags.String("out", "", "JSON file to create; it must not exist (required)")
 	reportPath := flags.String("report", "", "report file to create (default: the -out name with .report.txt added)")
+	var from, to time.Time
+	flags.Func("history-from", "first `day` of the on-call history to convert, as YYYY-MM-DD in UTC (default: no history)", dayFlag(&from, 0))
+	flags.Func("history-to", "last `day` of the history (default: the time of the capture)", dayFlag(&to, 1))
 	flags.Usage = func() {
 		fmt.Fprint(stderr, "Usage: excubitor opsgenie convert -in <directory> -out <file> [flags]\n\n"+
 			"Converts a raw capture to neutral JSON and reports what could not be converted.\n"+
@@ -121,7 +125,7 @@ func runConvert(args []string, stdout, stderr io.Writer) int {
 		}
 		return exitUsage
 	}
-	if flags.NArg() > 0 || *in == "" || *out == "" {
+	if flags.NArg() > 0 || *in == "" || *out == "" || from.IsZero() && !to.IsZero() {
 		flags.Usage()
 		return exitUsage
 	}
@@ -129,7 +133,9 @@ func runConvert(args []string, stdout, stderr io.Writer) int {
 		*reportPath = *out + ".report.txt"
 	}
 
-	doc, err := convert.Convert(convert.Options{Dir: *in, ExportedAt: clock.NewSystem().Now(), ToolVersion: version.Version})
+	doc, err := convert.Convert(convert.Options{
+		Dir: *in, ExportedAt: clock.NewSystem().Now(), HistoryFrom: from, HistoryTo: to, ToolVersion: version.Version,
+	})
 	if err != nil {
 		fmt.Fprintf(stderr, "excubitor: %v\n", err)
 		return exitFailure
@@ -161,6 +167,19 @@ func runConvert(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprint(stdout, doc.Report())
 	return exitOK
+}
+
+// dayFlag reads a date and moves it by some days, so that the last day of a
+// range is included whole.
+func dayFlag(day *time.Time, move int) func(string) error {
+	return func(value string) error {
+		parsed, err := time.Parse(time.DateOnly, value)
+		if err != nil {
+			return errors.New("want a date like 2026-12-31")
+		}
+		*day = parsed.AddDate(0, 0, move)
+		return nil
+	}
 }
 
 // writePrivateFile creates a file that only its owner can read. It fails if

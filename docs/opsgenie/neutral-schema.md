@@ -2,7 +2,7 @@
 
 This page describes the Opsgenie objects the export tool reads, and how each one maps to the neutral JSON format in [schemas/opsgenie-export/v1.schema.json](../../schemas/opsgenie-export/v1.schema.json). It prepares backlog task EXC-135 ([backlog](../backlog.md)). The conversion tasks EXC-138, EXC-139, EXC-140 and EXC-144 produce documents in this format, and EXC-141 fills its `skipped` array.
 
-> **Status: Proposed, 2026-12-24.** The mapping is implemented by the convert command ([convert.md](convert.md)), except for the on-call history. The model is written from the vendor's public API documentation only. No real Opsgenie account has been available to the project, so nothing here was tested against real data (EXC-056, EXC-057). Fields marked "unverified" come from memory or from an assumption, not from a page that was read.
+> **Status: Proposed, 2026-12-24.** The mapping is implemented by the convert command ([convert.md](convert.md)). The model is written from the vendor's public API documentation only. No real Opsgenie account has been available to the project, so nothing here was tested against real data (EXC-056, EXC-057). Fields marked "unverified" come from memory or from an assumption, not from a page that was read.
 
 ## Sources read
 
@@ -52,7 +52,7 @@ The format is this project's own. Field names follow the project's data model (`
 - **Time.** Instants are RFC 3339 in UTC with the `Z` suffix. Restriction windows are wall-clock times read in the schedule's `time_zone`, which matches the project's rule "rules stored in local time with an IANA time zone; instants in UTC".
 - **Strictness.** Every object sets `additionalProperties` to false. An unknown source field is never copied through; it is either mapped below or listed as not mapped.
 - **Secrets.** The format has no field for a key, token or password. See [export-threat-model.md](export-threat-model.md).
-- **History is optional.** `on_call_history` is absent until EXC-144 ships, because that task comes in a patch after v0.1.1.
+- **History is optional.** `on_call_history` is present only when the user asks for it with `-history-from`. It has one entry per schedule and unbroken time range.
 - **Skipped objects.** Each entry of `skipped` has `id`, `type` and `reason`, plus optional `parent_id` and `source_file`. EXC-141 requires one report line per skipped object; the report format itself belongs to EXC-136.
 
 ## Mapping table
@@ -145,13 +145,13 @@ The format is this project's own. Field names follow the project's data model (`
 | Source | Neutral | Note |
 | --- | --- | --- |
 | Timeline `_parent.id` | `on_call_history[].schedule_id` | |
-| Timeline `startDate`, `endDate` | `on_call_history[].range_start`, `.range_end` | |
+| Timeline `startDate`, `endDate` | `on_call_history[].range_start`, `.range_end` | Timelines of neighboring months are joined, then cut to the chosen time |
 | `finalTimeline.rotations[].id` | `periods[].layer_id` | |
 | `periods[].startDate`, `.endDate` | `periods[].starts_at`, `.ends_at` | |
 | `periods[].type` | `periods[].kind` | `default` to `rotation`, `override` to `override`, `forwarding` to `forwarding`, anything else to `other`. Only these three values appear in the page extract |
 | `periods[].recipient` | `periods[].on_call` | |
 | `periods[].fromUser` | `periods[].forwarded_from` | |
-| `periods[].flattenedRecipients` | `periods[].resolved_user_ids` | The page says the field exists for finished periods but does not show its shape; unverified |
+| `periods[].flattenedRecipients` | `periods[].resolved_user_ids` | The page says the field exists for finished periods but does not show its shape. Read as a list of objects with `type` `user` and an `id`; a period with anything else is reported and left out. Unverified |
 
 ## What is not mapped
 
