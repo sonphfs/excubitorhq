@@ -1,0 +1,83 @@
+name: Alert source request
+description: Ask for a preset for a monitoring tool, and share a sample alert payload from it.
+title: "source: "
+labels:
+  - kind/feature
+  - status/needs-triage
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The project is in the design phase and has no code yet, so no preset can be written today. What helps now is a real alert payload: it becomes the golden test of the preset once the preset framework exists (milestone M1a). Please write in English.
+
+        The integration model is described in `docs/integrations.md` and ADR-0032. One issue per tool.
+
+        **Remove secrets and personal data before you paste anything:** tokens, internal host names and URLs, IP addresses, account IDs, names, email addresses and phone numbers. Replace them with placeholders such as `example.internal`.
+  - type: input
+    id: tool
+    attributes:
+      label: Tool and version
+      description: The monitoring tool that sends the alert, with its version if you know it.
+      placeholder: "Zabbix 7.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: delivery
+    attributes:
+      label: How does the tool send alerts?
+      options:
+        - It posts JSON to a webhook URL
+        - It posts another format to a webhook URL
+        - It can send to PagerDuty Events API v2 with a custom URL
+        - It sends email
+        - It has to be polled, or needs a subscription handshake
+        - I do not know
+    validations:
+      required: true
+  - type: textarea
+    id: firing
+    attributes:
+      label: Sample payload when the alert fires
+      description: The request body exactly as the tool sends it, after removing secrets and personal data.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: resolved
+    attributes:
+      label: Sample payload when the alert resolves
+      description: Leave empty if the tool sends nothing on recovery.
+      render: json
+    validations:
+      required: false
+  - type: textarea
+    id: mapping
+    attributes:
+      label: How the fields should map
+      description: Which fields of the payload give the title, the severity, the status, the labels and the identity that two alerts for the same problem share. Say so if you are not sure.
+    validations:
+      required: false
+  - type: textarea
+    id: headers
+    attributes:
+      label: Request details
+      description: HTTP method, content type, and how the tool authenticates to the receiver (header, query parameter, basic auth). Do not paste real credentials.
+    validations:
+      required: false
+  - type: input
+    id: docs
+    attributes:
+      label: Link to the tool's documentation of this format
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched the existing issues and did not find a request for this tool.
+          required: true
+        - label: The payloads contain no secrets and no personal data.
+          required: true
+        - label: I agree that the payloads may be added to the repository as test data under the Apache-2.0 license.
+          required: true
