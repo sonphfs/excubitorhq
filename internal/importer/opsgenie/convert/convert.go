@@ -87,6 +87,8 @@ func Convert(o Options) (*Document, error) {
 	c.users()
 	c.teams()
 	c.schedules()
+	c.escalations()
+	c.integrations()
 	return c.doc, nil
 }
 
