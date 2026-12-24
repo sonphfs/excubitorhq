@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package faketelegram imitates the part of the Telegram Bot API that the
+// project uses. It records every request, fails on demand, and tells a test
+// what it received (backlog task EXC-126). It never contacts Telegram.
+package faketelegram
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/sonphfs/excubitorhq/internal/clock"
+)
+
+// Request is one call to the Bot API, whether it succeeded or not.
+type Request struct {
+	ReceivedAt time.Time       `json:"received_at"`
+	Token      string          `json:"token"`
+	Method     string          `json:"method"` // for example sendMessage
+	Body       json.RawMessage `json:"body"`
+	Status     int             `json:"status"` // the answer; 0 if there was none
+}
+
+// Fault changes the answer to the next requests.
+type Fault struct {
+	// Times is how many requests the fault applies to. 0 means 1.
+	Times int `json:"times"`
+	// Status is the HTTP status of the answer, for example 429 or 502. 0
+	// means a normal answer, which is useful together with DelayMillis.
+	Status int `json:"status"`
+	// RetryAfterSeconds is sent with status 429.
+	RetryAfterSeconds int `json:"retry_after_seconds"`
+	// DelayMillis is the wait before the answer.
+	DelayMillis int `json:"delay_ms"`
+	// NoAnswer accepts the message but never answers, so that the caller
+	// runs into its timeout. This is how a duplicate page can arise.
+	NoAnswer bool `json:"no_answer"`
+}
+
+// maxBody is far above the size of any message of the Bot API.
+const maxBody = 1 << 20
+
+// Server is an http.Handler. The Bot API is under /bot<token>/<method>, the
+// API for tests under /_control/.
+type Server struct {
+	clock clock.Clock
+	mux   *http.ServeMux
+
+	mu       sync.Mutex
+	requests []Request
+	faults   []Fault
+	lastID   int
+}
+
+// New returns a server that takes its timestamps from c.
+func New(c clock.Clock) *Server {
+	s := &Server{clock: c, mux: http.NewServeMux()}
+	s.mux.HandleFunc("GET /_control/requests", s.listRequests)
+	s.mux.HandleFunc("DELETE /_control/requests", s.reset)
+	s.mux.HandleFunc("POST /_control/faults", s.addFault)
+	s.mux.HandleFunc("POST /{bot}/{method}", s.call)
+	return s
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+	s.mux.ServeHTTP(w, r)
+}
+
+// Requests returns the calls received so far, oldest first.
+func (s *Server) Requests() []Request {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.requests)
+}
+
+// Inject queues a fault behind those already waiting.
+func (s *Server) Inject(f Fault) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for range max(f.Times, 1) {
+		s.faults = append(s.faults, f)
+	}
+}
+
+// Reset forgets all requests and faults.
+func (s *Server) Reset() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.requests, s.faults = nil, nil
+}
+
+func (s *Server) call(w http.ResponseWriter, r *http.Request) {
+	token, isBot := strings.CutPrefix(r.PathValue("bot"), "bot")
+	if !isBot {
+		http.NotFound(w, r)
+		return
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	received := s.clock.Now()
+	fault := s.nextFault()
+
+	status, answer := s.answer(r.PathValue("method"), body, received, fault)
+	recorded := Request{ReceivedAt: received, Token: token, Method: r.PathValue("method"), Status: status}
+	if json.Valid(body) {
+		recorded.Body = body
+	}
+	if fault.NoAnswer {
+		recorded.Status = 0
+	}
+	s.mu.Lock()
+	s.requests = append(s.requests, recorded)
+	s.mu.Unlock()
+
+	if fault.NoAnswer {
+		<-r.Context().Done() // until the caller gives up
+		return
+	}
+	if fault.DelayMillis > 0 {
+		if s.clock.Sleep(r.Context(), time.Duration(fault.DelayMillis)*time.Millisecond) != nil {
+			return
+		}
+	}
+	writeJSON(w, status, answer)
+}
+
+func (s *Server) nextFault() Fault {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.faults) == 0 {
+		return Fault{}
+	}
+	f := s.faults[0]
+	s.faults = s.faults[1:]
+	return f
+}
+
+func (s *Server) answer(method string, body []byte, now time.Time, fault Fault) (int, any) {
+	if fault.Status >= 400 {
+		return failure(fault.Status, http.StatusText(fault.Status), fault.RetryAfterSeconds)
+	}
+	switch method {
+	case "getMe":
+		return success(map[string]any{"id": 1, "is_bot": true, "first_name": "Fake", "username": "fake_bot"})
+	case "sendMessage":
+		var m struct {
+			ChatID any    `json:"chat_id"`
+			Text   string `json:"text"`
+		}
+		if json.Unmarshal(body, &m) != nil || m.ChatID == nil {
+			return failure(http.StatusBadRequest, "Bad Request: chat_id is empty", 0)
+		}
+		if m.Text == "" {
+			return failure(http.StatusBadRequest, "Bad Request: message text is empty", 0)
+		}
+		s.mu.Lock()
+		s.lastID++
+		id := s.lastID
+		s.mu.Unlock()
+		return success(map[string]any{
+			"message_id": id, "date": now.Unix(), "chat": map[string]any{"id": m.ChatID, "type": "private"}, "text": m.Text,
+		})
+	default:
+		return failure(http.StatusNotFound, "Not Found", 0)
+	}
+}
+
+func success(result any) (int, any) {
+	return http.StatusOK, map[string]any{"ok": true, "result": result}
+}
+
+func failure(status int, description string, retryAfter int) (int, any) {
+	answer := map[string]any{"ok": false, "error_code": status, "description": description}
+	if status == http.StatusTooManyRequests {
+		answer["description"] = fmt.Sprintf("Too Many Requests: retry after %d", retryAfter)
+		answer["parameters"] = map[string]any{"retry_after": retryAfter}
+	}
+	return status, answer
+}
+
+func (s *Server) listRequests(w http.ResponseWriter, _ *http.Request) {
+	requests := s.Requests()
+	if requests == nil {
+		requests = []Request{}
+	}
+	writeJSON(w, http.StatusOK, requests)
+}
+
+func (s *Server) reset(w http.ResponseWriter, _ *http.Request) {
+	s.Reset()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) addFault(w http.ResponseWriter, r *http.Request) {
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	var f Fault
+	if err := decoder.Decode(&f); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if f.Times < 0 || f.Times > 1000 || f.DelayMillis < 0 || f.Status != 0 && (f.Status < 400 || f.Status > 599) {
+		http.Error(w, "times must be 0 to 1000, delay_ms not negative, status 0 or 400 to 599", http.StatusBadRequest)
+		return
+	}
+	s.Inject(f)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value) // the caller may have gone away
+}
