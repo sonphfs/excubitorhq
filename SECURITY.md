@@ -120,7 +120,7 @@ We will not pursue legal action against researchers who:
 
 ## Verifying releases
 
-There is nothing to verify yet. The plan is that every release artifact is signed with Sigstore cosign (keyless) from the GitHub Actions release workflow and ships with an SBOM and build provenance. Verification instructions will be linked here when the first release is published. Details: [supply chain plan](docs/threat-model.md#supply-chain-plan).
+There is no release to verify yet. Every release will be signed with Sigstore cosign (keyless) by the GitHub Actions release workflow and will ship with an SBOM and build provenance. The steps are in [Verify a release](docs/verify-release.md). Details: [supply chain plan](docs/threat-model.md#supply-chain-plan).
 
 ## No bug bounty
 
