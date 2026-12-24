@@ -8,8 +8,8 @@
 # SHA is the tag that pointed to it on 2026-12-24. Dependabot keeps both
 # up to date (.github/dependabot.yml).
 #
-# This workflow has not run yet. Publishing results needs a public
-# repository; on a private repository the publish step is skipped.
+# Publishing results needs a public repository; on a private repository
+# the publish step is skipped.
 name: Scorecard
 
 on:

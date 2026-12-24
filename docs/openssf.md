@@ -2,7 +2,7 @@
 
 This page explains how the project measures whether it is a maintained repository, and what it would take to reach an OpenSSF criticality score of 0.4.
 
-**A score of 0.4 is a target. It has not been reached and may never be.** The project is in the design phase and has no code yet. No score has been measured. Every score on this page is either a published score of another project or a number computed by [tools/criticality/criticality.py](../tools/criticality/criticality.py) from stated assumptions.
+**A score of 0.4 is a target. It has not been reached and may never be.** The project is in the design phase and has no code yet. No criticality score has been measured. Every score on this page is either a published score of another project or a number computed by [tools/criticality/criticality.py](../tools/criticality/criticality.py) from stated assumptions.
 
 Dates, milestones and the short version of the targets are in [ROADMAP.md](../ROADMAP.md#project-health-targets). Task codes such as EXC-070 refer to the [backlog](backlog.md).
 
@@ -81,10 +81,10 @@ The repository was created on 2026-12-24. It holds design documents only.
 | --- | --- |
 | Code | None |
 | Releases and tags | None |
-| Public home (`<org>/<repo>`) | Not decided |
+| Public home (`<org>/<repo>`) | `sonphfs/excubitorhq` for now. The final name is not decided |
 | Maintainers | (to be added) |
 | Criticality score | Not measured |
-| Scorecard result | Not measured. The workflow exists but has not run |
+| Scorecard result | 6.3 out of 10, measured by the workflow on 2026-12-24 at commit `b258edd` with Scorecard v5.7.0 |
 | Best Practices badge | Not registered (EXC-071) |
 
 For orientation, the script gives a brand-new repository with one contributor and a commit today a score of 0.112, or 0.140 when the contributor's Company field is filled in. Almost all of that is the 0.095 that any repository gets for a commit today. This is a computed value for a hypothetical repository, not a measurement of this one.
@@ -297,7 +297,7 @@ The script needs only the Python standard library and makes no network calls. It
 
 ### Scorecard workflow
 
-[.github/workflows/scorecard.yml](../.github/workflows/scorecard.yml) runs Scorecard weekly and on every push to `main`. It has not run yet. Every action in it is pinned to a full commit SHA; the tags were resolved on 2026-12-24:
+[.github/workflows/scorecard.yml](../.github/workflows/scorecard.yml) runs Scorecard weekly and on every push to `main`. It first ran on 2026-12-24. Every action in it is pinned to a full commit SHA; the tags were resolved on 2026-12-24:
 
 | Action | Version | Commit SHA |
 | --- | --- | --- |
@@ -343,7 +343,7 @@ Three results are expected to be low and will be reported as they are:
 
 - **Maintained** is 0 for the first 90 days.
 - **Code-Review** is low with one maintainer and 0 required approvals.
-- **Branch-Protection** is not verified for a ruleset with 0 approvals. By the tier table it may stop at tier 1 (3 points), because tier 2 needs at least 1 reviewer. The first measurement settles this (EXC-145).
+- **Branch-Protection** scored 3 on 2026-12-24 with a ruleset that requires pull requests and 0 approvals. That is tier 1; tier 2 needs at least 1 reviewer.
 
 ### Build provenance
 
