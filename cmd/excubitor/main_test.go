@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -35,6 +36,11 @@ func TestRun(t *testing.T) {
 		{name: "convert help", args: []string{"opsgenie", "convert", "-h"}, wantCode: 0, wantStderr: "no network"},
 		{name: "convert without flags", args: []string{"opsgenie", "convert"}, wantCode: 2, wantStderr: "-in"},
 		{name: "convert without a capture", args: []string{"opsgenie", "convert", "-in", "nowhere", "-out", "x"}, wantCode: 1, wantStderr: "nowhere"},
+		{name: "serve help", args: []string{"serve", "-h"}, wantCode: 0, wantStderr: "cannot receive alerts"},
+		{name: "serve with an unknown role", args: []string{"serve", "--roles", "worker"}, wantCode: 2, wantStderr: `unknown role "worker"`},
+		{name: "serve without a role", args: []string{"serve", "--roles="}, wantCode: 2, wantStderr: "unknown role"},
+		{name: "serve with a stray argument", args: []string{"serve", "api"}, wantCode: 2, wantStderr: "unexpected argument"},
+		{name: "migrate has nothing to run", args: []string{"migrate"}, wantCode: 1, wantStderr: "no database migrations"},
 		{name: "unknown command", args: []string{"nope"}, wantCode: 2, wantStderr: `unknown command "nope"`},
 	}
 
@@ -126,5 +132,28 @@ func TestConvertWritesAPrivateFileAndAReport(t *testing.T) {
 	}
 	if _, err := os.Stat(other); !os.IsNotExist(err) {
 		t.Errorf("the failed run left a report: %v", err)
+	}
+}
+
+func TestServeRunsTheChosenRolesUntilStopped(t *testing.T) {
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	var stderr bytes.Buffer
+	if code := run(ctx, []string{"serve", "--roles", "engine,api"}, nil, nil, &stderr); code != exitOK {
+		t.Fatalf("exit code %d, want 0", code)
+	}
+
+	started := map[string]bool{}
+	for line := range strings.Lines(stderr.String()) {
+		var entry struct{ Msg, Role string }
+		if err := json.Unmarshal([]byte(line), &entry); err != nil {
+			t.Fatalf("not a JSON log line: %s", line)
+		}
+		if entry.Msg == "role started" {
+			started[entry.Role] = true
+		}
+	}
+	if len(started) != 2 || !started["engine"] || !started["api"] {
+		t.Errorf("started roles = %v, want engine and api", started)
 	}
 }

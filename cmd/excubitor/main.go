@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Command excubitor is the single binary of the project. At this stage it
-// holds the Opsgenie export tool; the serve and migrate commands arrive with
-// backlog task EXC-110.
+// holds the Opsgenie export tool and the skeleton of the server.
 package main
 
 import (
@@ -19,6 +18,8 @@ import (
 const usage = `Usage: excubitor <command>
 
 Commands:
+  serve     Run the server (no paging features yet)
+  migrate   Prepare the database (not available yet)
   opsgenie  Save and convert the configuration of an Opsgenie account
   version   Print the version of this binary
   help      Print this help
@@ -46,6 +47,10 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	}
 
 	switch args[0] {
+	case "serve":
+		return runServe(ctx, args[1:], stderr)
+	case "migrate":
+		return runMigrate(stderr)
 	case "opsgenie":
 		return runOpsgenie(ctx, args[1:], getenv, stdout, stderr)
 	case "version", "--version", "-v":

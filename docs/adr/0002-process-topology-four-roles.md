@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-24. Acceptance is tracked by task EXC-090 (milestone M0). The project has no code yet.
+Proposed, 2026-12-24. Acceptance is tracked by task EXC-090 (milestone M0). The skeleton in `internal/app` starts the roles; they do no work yet.
 
 ## Context
 
@@ -29,6 +29,8 @@ Each role has:
 - its own `pgx` connection pool,
 - its own `statement_timeout`,
 - a `recover` boundary, so a panic in one role does not take down the others.
+
+A role that panics, or returns before the server stops, is logged and started again after a wait that doubles from 1 to 30 seconds. This restart rule is proposed; the sources ask only for the boundary.
 
 Connection budgets per role are a separate decision (ADR-0011, planned). The proposal is 24 connections per replica; it will be tuned by benchmark.
 
