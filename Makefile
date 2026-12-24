@@ -45,6 +45,8 @@ lint-test:
 check:
 	python3 tools/check/spdx_test.py
 	python3 tools/check/spdx.py
+	python3 tools/check/links_test.py
+	python3 tools/check/links.py
 
 test:
 	$(GO) test -race -shuffle=on -coverprofile=coverage.out ./...
