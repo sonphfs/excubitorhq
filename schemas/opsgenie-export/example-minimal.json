@@ -1,0 +1,252 @@
+{
+  "schema_version": "1.0",
+  "exported_at": "2027-01-01T00:10:00Z",
+  "source": {
+    "system": "opsgenie",
+    "api_base_url": "https://api.opsgenie.com",
+    "captured_at": "2027-01-01T00:00:00Z",
+    "capture_manifest_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "tool": {
+      "name": "example-export-tool",
+      "version": "0.0.0-example"
+    }
+  },
+  "users": [
+    {
+      "id": "user-1",
+      "login_email": "user-1@example.com",
+      "display_name": "Example User One",
+      "account_role": {
+        "id": "role-1",
+        "name": "Admin"
+      },
+      "time_zone": "Europe/Berlin",
+      "locale": "en_US",
+      "blocked": false,
+      "verified": true,
+      "tags": [
+        "example"
+      ],
+      "created_at": "2026-01-01T00:00:00Z",
+      "contacts": [
+        {
+          "id": "contact-1",
+          "channel": "email",
+          "source_channel": "email",
+          "address": "user-1@example.com",
+          "enabled": true
+        },
+        {
+          "id": "contact-2",
+          "channel": "sms",
+          "source_channel": "sms",
+          "address": "0-0000000000",
+          "enabled": false
+        }
+      ]
+    },
+    {
+      "id": "user-2",
+      "login_email": "user-2@example.com",
+      "display_name": "Example User Two",
+      "contacts": []
+    }
+  ],
+  "teams": [
+    {
+      "id": "team-1",
+      "name": "example-team",
+      "description": "A placeholder team.",
+      "members": [
+        {
+          "user_id": "user-1",
+          "role": "admin",
+          "source_role": "admin"
+        },
+        {
+          "user_id": "user-2",
+          "role": "member",
+          "source_role": "user"
+        }
+      ]
+    }
+  ],
+  "schedules": [
+    {
+      "id": "schedule-1",
+      "name": "example-schedule",
+      "description": "A placeholder schedule with two layers.",
+      "time_zone": "Europe/Berlin",
+      "enabled": true,
+      "owner_team_id": "team-1",
+      "layer_combination": "union",
+      "layers": [
+        {
+          "id": "layer-1",
+          "name": "weekly",
+          "position": 0,
+          "starts_at": "2026-06-01T07:00:00Z",
+          "ends_at": null,
+          "rotation": {
+            "unit": "weekly",
+            "length": 1
+          },
+          "participants": [
+            {
+              "type": "user",
+              "id": "user-1",
+              "name": "user-1@example.com"
+            },
+            {
+              "type": "user",
+              "id": "user-2",
+              "name": "user-2@example.com"
+            }
+          ],
+          "restrictions": []
+        },
+        {
+          "id": "layer-2",
+          "name": "weekday-nights",
+          "position": 1,
+          "starts_at": "2026-06-01T07:00:00Z",
+          "ends_at": "2027-06-01T07:00:00Z",
+          "rotation": {
+            "unit": "daily",
+            "length": 1
+          },
+          "participants": [
+            {
+              "type": "user",
+              "id": "user-2"
+            },
+            {
+              "type": "nobody",
+              "id": null
+            }
+          ],
+          "restrictions": [
+            {
+              "start_weekday": "monday",
+              "start_time": "18:00",
+              "end_weekday": "tuesday",
+              "end_time": "08:00"
+            },
+            {
+              "start_time": "22:00",
+              "end_time": "23:30"
+            }
+          ]
+        }
+      ],
+      "overrides": [
+        {
+          "id": "override-1",
+          "participant": {
+            "type": "user",
+            "id": "user-2"
+          },
+          "starts_at": "2026-12-24T09:00:00Z",
+          "ends_at": "2026-12-25T09:00:00Z",
+          "layer_ids": [
+            "layer-1"
+          ]
+        }
+      ]
+    }
+  ],
+  "escalation_policies": [
+    {
+      "id": "escalation-1",
+      "name": "example-escalation",
+      "owner_team_id": "team-1",
+      "steps": [
+        {
+          "position": 0,
+          "delay_minutes": 0,
+          "condition": "if_not_acknowledged",
+          "target": {
+            "type": "schedule",
+            "id": "schedule-1",
+            "name": "example-schedule"
+          },
+          "target_selection": "on_call"
+        },
+        {
+          "position": 1,
+          "delay_minutes": 10,
+          "condition": "if_not_acknowledged",
+          "target": {
+            "type": "team",
+            "id": "team-1"
+          },
+          "target_selection": "team_admins"
+        }
+      ],
+      "repeat": {
+        "wait_minutes": 5,
+        "count": 2,
+        "reset_recipient_states": false,
+        "close_alert_after_all": false
+      }
+    }
+  ],
+  "integrations": [
+    {
+      "id": "integration-1",
+      "name": "example-integration",
+      "type": "API",
+      "enabled": true,
+      "owner_team_id": "team-1",
+      "global": false,
+      "suppress_notifications": false,
+      "ignore_responders_from_payload": false,
+      "ignore_teams_from_payload": false,
+      "responders": [
+        {
+          "type": "team",
+          "id": "team-1"
+        }
+      ],
+      "has_unconverted_rules": true
+    }
+  ],
+  "on_call_history": [
+    {
+      "schedule_id": "schedule-1",
+      "range_start": "2026-12-21T00:00:00Z",
+      "range_end": "2026-12-28T00:00:00Z",
+      "periods": [
+        {
+          "starts_at": "2026-12-21T07:00:00Z",
+          "ends_at": "2026-12-24T09:00:00Z",
+          "kind": "rotation",
+          "layer_id": "layer-1",
+          "on_call": {
+            "type": "user",
+            "id": "user-1"
+          }
+        },
+        {
+          "starts_at": "2026-12-24T09:00:00Z",
+          "ends_at": "2026-12-25T09:00:00Z",
+          "kind": "override",
+          "layer_id": "layer-1",
+          "on_call": {
+            "type": "user",
+            "id": "user-2"
+          }
+        }
+      ]
+    }
+  ],
+  "skipped": [
+    {
+      "id": "layer-3",
+      "type": "schedule_layer",
+      "reason": "The rotation type \"custom\" is not one of hourly, daily or weekly.",
+      "parent_id": "schedule-1",
+      "source_file": "schedules/schedule-1.json"
+    }
+  ]
+}
