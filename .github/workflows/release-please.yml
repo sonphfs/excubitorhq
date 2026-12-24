@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Keeps one release pull request open. Merging it creates the tag and a draft
+# release, then starts the release workflow on that tag (backlog task
+# EXC-074). See RELEASING.md.
+name: Release pull request
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: Update the release pull request
+    # Off until the owner lets GitHub Actions create pull requests and sets
+    # this repository variable; without that setting every run would fail.
+    if: vars.RELEASE_PLEASE == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # push the release branch, create the tag and the draft
+      pull-requests: write # open and update the release pull request
+      issues: write # create the labels that mark the pull request
+      actions: write # start the release workflow
+    steps:
+      - name: Update the release pull request, or tag a merged one
+        id: release
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+      # A tag created with the workflow token starts no other workflow, but
+      # that token may start one by name.
+      - name: Start the release workflow on the new tag
+        if: steps.release.outputs.release_created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag_name }}
+        run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"

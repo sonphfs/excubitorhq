@@ -2,7 +2,7 @@
 
 This is the step-by-step runbook for cutting a release of Excubitor (working name). It is the document of backlog task EXC-083.
 
-> **The release workflow has never run.** The build configuration (EXC-080) and the workflow that signs and attests (EXC-081) exist, but no tag has been pushed and there is no release. release-please (EXC-074), a separate verification guide (EXC-082) and the rehearsal (EXC-083) are still to come. Every command or file marked **(not yet available)** depends on something that does not exist today. The runbook is corrected against the real workflow during the rehearsal of EXC-083 and is not final before that.
+> **The release workflow has never run.** The build configuration (EXC-080), the workflow that signs and attests (EXC-081) and the release-please setup (EXC-074) exist, but release-please is switched off, no tag has been pushed and there is no release. A separate verification guide (EXC-082) and the rehearsal (EXC-083) are still to come. The runbook is corrected against the real workflow during the rehearsal of EXC-083 and is not final before that.
 
 Related documents: version numbers, maturity labels and the train rules are in [docs/versioning.md](docs/versioning.md). The supply-chain plan is in [docs/openssf.md](docs/openssf.md#build-provenance). Task codes such as EXC-081 refer to the [backlog](docs/backlog.md). In commands, `<org>/<repo>` stands for the repository path and `<version>` for a tag such as `v0.1.0`.
 
@@ -54,7 +54,7 @@ For the repository, set up once:
 | Pull request titles follow Conventional Commits; release-please reads them to build the changelog | EXC-073 | In place: [commit-check.yml](.github/workflows/commit-check.yml) |
 | `go.mod`, Makefile and pinned tool versions | EXC-060 | A first skeleton exists (`go.mod`, `Makefile`); tool pinning is not complete |
 | The `lint`, `test` and `build` checks | EXC-063 | A first version exists: [ci.yml](.github/workflows/ci.yml) |
-| release-please configuration and workflow | EXC-074 | **Not yet available** |
+| release-please configuration and workflow | EXC-074 | Written: [release-please.yml](.github/workflows/release-please.yml), [release-please-config.json](release-please-config.json). Switched off; see [Switch release-please on](#switch-release-please-on) |
 | GoReleaser configuration (`.goreleaser.yaml`) | EXC-080 | In place: [.goreleaser.yaml](.goreleaser.yaml). CI builds a snapshot on every pull request |
 | Release workflow on `v*` tags, with every action pinned to a commit SHA and read-only `permissions` at the top | EXC-081 | Written: [release.yml](.github/workflows/release.yml). It has never run |
 | Verification guide | EXC-082 | This runbook, section "How to verify the artifacts", until the guide has its own page |
@@ -65,6 +65,15 @@ For the person who releases:
 - A clean machine, or a fresh container, for the verification step. "Clean" means it has never built the project and holds no credentials for it.
 - `cosign` and the GitHub CLI `gh` on that machine. The plan pins cosign v3.1.7 and GoReleaser v2.20.7 as the versions found on 2026-12-24 ([docs/implementation-analysis.md](docs/implementation-analysis.md), section 5); the pinned versions in the repository are the ones to use.
 - No secret is needed to release. If a step asks for a personal token or a signing key, stop: that is not the designed process.
+
+### Switch release-please on
+
+The owner does this once, when the first release is near:
+
+1. In the repository settings, under Actions, General, turn on "Allow GitHub Actions to create and approve pull requests". This also lets a workflow approve a pull request, so check first that the ruleset does not count such an approval.
+2. Set the repository variable: `gh variable set RELEASE_PLEASE --body on`.
+
+The next push to `main` opens the release pull request for v0.1.0.
 
 ## Before you start: is there a release at all?
 
@@ -83,25 +92,25 @@ Each step says what to do and what must be true before moving on.
 - No open issue is marked as blocking the release.
 - No known vulnerability of high severity or above is open in the scanners (EXC-067). For a security fix, follow the disclosure steps of [SECURITY.md](SECURITY.md) alongside this runbook.
 
-### 2. Review the release pull request **(not yet available)**
+### 2. Review the release pull request
 
 release-please keeps one release pull request open. It collects the changes since the last tag, proposes the next version and updates `CHANGELOG.md` (EXC-074).
 
-- **Check the version.** A train is the next PATCH. A MINOR is raised only when the train reaches a milestone ([docs/versioning.md](docs/versioning.md#version-numbers)). If the proposed version is wrong, correct it in the pull request by the method EXC-074 documents; do not fix it after tagging.
+- **Check the version.** A train is the next PATCH. A MINOR is raised only when the train reaches a milestone ([docs/versioning.md](docs/versioning.md#version-numbers)). If the proposed version is wrong, merge a commit to `main` whose message has the footer `Release-As: 0.2.0`, with the right number: release-please then updates its pull request. Do not fix the version after tagging.
 - **Check the changelog.** Every entry is in English and describes a change a user can recognize.
 - **Check the "Upgrading" section.** In preview and alpha any train may break compatibility, and a release that does so carries an "Upgrading" section. From beta onward a PATCH must not break; if the changelog shows a breaking change in a PATCH, stop and move the change to the next MINOR.
-- **Check the label sentence.** The release notes carry the sentence of the maturity label ([docs/versioning.md](docs/versioning.md#maturity-labels)).
+- **Start the checks.** A pull request opened with the workflow token does not start the checks. Close it and open it again; the checks then run in your name.
 - The release pull request follows the repository rule like any other: one commit, a Conventional Commits title, the DCO sign-off.
 
-### 3. Merge the release pull request **(not yet available)**
+### 3. Merge the release pull request
 
-- Merge with squash. Merging creates the tag `<version>` and the `CHANGELOG.md` entry (EXC-074).
+- Merge with squash. Merging adds the `CHANGELOG.md` entry; release-please then creates the tag `<version>` and a draft Release, and starts the release workflow on that tag (EXC-074).
 - Do not create or push a release tag by hand. A tag made by hand skips the changelog and the version check.
 - A published tag is never moved or reused. See [When a step fails](#when-a-step-fails).
 
 ### 4. Watch the release workflow
 
-The workflow starts on the `v*` tag (EXC-081) and runs these stages in order:
+The workflow runs on the `v*` tag (EXC-081) and goes through these stages in order:
 
 1. GoReleaser builds the binaries for four platforms, the checksum file and the SPDX SBOM (EXC-080).
 2. Keyless cosign signs the checksum file and writes the bundle `*.sigstore.json`.
@@ -114,6 +123,7 @@ Wait for the workflow to finish green. If it fails, go to [When a step fails](#w
 ### 5. Check the Release page
 
 - The draft Release exists for `<version>` and its notes match the changelog.
+- Add the sentence of the maturity label to the notes ([docs/versioning.md](docs/versioning.md#maturity-labels)). release-please does not write it.
 - The pre-release flag is right; see [Pre-release flag rule](#pre-release-flag-rule).
 - The files are all there: the binaries for the four platforms, the checksum file, the SBOM, `*.sigstore.json`, `*.intoto.jsonl`.
 - No file is attached that the workflow did not produce. Nothing is uploaded to a Release by hand.
@@ -213,9 +223,9 @@ From beta, a second person must be able to cut one release train alone from this
 
 ## Open points
 
-- **Who creates the GitHub Release, and how the tag starts the workflow.** EXC-074 says merging the release pull request creates the tag; EXC-081 says the release workflow runs on `v*` tags. A tag pushed by a workflow with the default repository token does not start another workflow on GitHub. The design must choose between running the build in the same workflow as release-please and using a dedicated token. EXC-074 and EXC-081 decide.
-- **How the version is forced to PATCH or MINOR.** release-please derives the version from commit types by default; here MINOR follows milestones. EXC-074 documents the configuration and the way to set a version for a milestone.
-- **Maintenance status of release-please.** EXC-074 checks and records it, and names the replacement if the tool is no longer maintained. If it is replaced, steps 2 and 3 change.
+- **Who creates the GitHub Release, and how the tag starts the workflow.** Decided in EXC-074: release-please creates the tag and a draft Release, then starts the release workflow by name on that tag. The workflow token is allowed to do that, so no extra token is needed. Not tested yet.
+- **How the version is forced to PATCH or MINOR.** Decided in EXC-074: the setting `always-bump-patch` makes every train a PATCH, and a `Release-As` footer sets the version of a milestone. The first version is 0.1.0. Not tested yet.
+- **Maintenance status of release-please.** Checked on 2026-12-24: maintained. The repository is not archived and v17.13.1 came out on 2026-12-18. Check again if a year passes without a release.
 - **The four platforms.** EXC-080 does not list them. Proposed and configured: Linux on amd64 and arm64, macOS on arm64, Windows on amd64.
 - **File names.** Configured: `excubitor_<number>_<os>_<arch>.tar.gz` (`.zip` for Windows), the same name with `.spdx.json` for its SBOM, `excubitor_<number>_checksums.txt`, its signature `.sigstore.json`, and `excubitor_<number>.intoto.jsonl`. `<number>` is the version without the `v`.
 - **`*.intoto.jsonl` and Scorecard.** Whether Scorecard's Signed-Releases check accepts the provenance exported by `actions/attest-build-provenance` under that name is unverified ([docs/threat-model.md](docs/threat-model.md)).

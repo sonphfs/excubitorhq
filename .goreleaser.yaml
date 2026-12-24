@@ -84,3 +84,7 @@ release:
   prerelease: "true"
   make_latest: "false"
   draft: true
+  # release-please has already created a draft with the changelog as its
+  # notes: add the files to it and leave the notes alone.
+  use_existing_draft: true
+  mode: keep-existing
