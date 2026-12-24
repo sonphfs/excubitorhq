@@ -225,6 +225,7 @@ The project is at the stage where one good comment changes more than a thousand 
 | [Observability](docs/observability.md) | Metric and log conventions |
 | [Test strategy](docs/testing.md) | What is tested, how, and the quality gates |
 | [Versioning](docs/versioning.md) | Version numbers, maturity labels and the release train; the runbook is [RELEASING.md](RELEASING.md) |
+| [Verify a release](docs/verify-release.md) | How to check the signature, checksum and provenance of a download |
 | [Security policy](SECURITY.md) | How to report a vulnerability |
 | [Governance](GOVERNANCE.md) | Who decides what, and how decisions are made |
 

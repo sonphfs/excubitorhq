@@ -2,7 +2,7 @@
 
 This is the step-by-step runbook for cutting a release of Excubitor (working name). It is the document of backlog task EXC-083.
 
-> **There is no release yet.** The build, signing and provenance steps passed a [rehearsal](#rehearsal-on-a-test-tag) on 2026-12-24. The release-please setup (EXC-074) is written but switched off and has not been tried. A separate verification guide (EXC-082) is still to come. The runbook is corrected against the real workflow during the rehearsal of EXC-083 and is not final before that.
+> **There is no release yet.** The build, signing and provenance steps passed a [rehearsal](#rehearsal-on-a-test-tag) on 2026-12-24. The release-please setup (EXC-074) is written but switched off and has not been tried. The runbook is corrected against the real workflow during the rehearsal of EXC-083 and is not final before that.
 
 Related documents: version numbers, maturity labels and the train rules are in [docs/versioning.md](docs/versioning.md). The supply-chain plan is in [docs/openssf.md](docs/openssf.md#build-provenance). Task codes such as EXC-081 refer to the [backlog](docs/backlog.md). In commands, `<org>/<repo>` stands for the repository path and `<version>` for a tag such as `v0.1.0`.
 
@@ -57,7 +57,7 @@ For the repository, set up once:
 | release-please configuration and workflow | EXC-074 | Written: [release-please.yml](.github/workflows/release-please.yml), [release-please-config.json](release-please-config.json). Switched off; see [Switch release-please on](#switch-release-please-on) |
 | GoReleaser configuration (`.goreleaser.yaml`) | EXC-080 | In place: [.goreleaser.yaml](.goreleaser.yaml). CI builds a snapshot on every pull request |
 | Release workflow on `v*` tags, with every action pinned to a commit SHA and read-only `permissions` at the top | EXC-081 | Written: [release.yml](.github/workflows/release.yml). It passed the rehearsal of 2026-12-24 |
-| Verification guide | EXC-082 | This runbook, section "How to verify the artifacts", until the guide has its own page |
+| Verification guide | EXC-082 | In place: [docs/verify-release.md](docs/verify-release.md) |
 
 For the person who releases:
 
@@ -156,40 +156,9 @@ Follow [How to verify the artifacts](#how-to-verify-the-artifacts) from start to
 
 ## How to verify the artifacts
 
-These commands are for anyone who downloads a release, and for step 6 above. They passed in the rehearsal of 2026-12-24. The examples use version 0.1.0 and the Linux archive for amd64: replace them with yours. A maintainer who checks a draft downloads the files with `gh release download <version>`.
+The commands are in the guide for users, [docs/verify-release.md](docs/verify-release.md). Step 6 above follows the same guide, with one difference: a maintainer who checks a draft downloads the files with `gh release download <version>`.
 
-Download the binary archive you need, the checksum file and its `*.sigstore.json` bundle from the Release page into one directory.
-
-**1. Verify the signature of the checksum file.** This proves the checksum file was signed by the project's release workflow on GitHub Actions, for a `v*` tag.
-
-```sh
-cosign verify-blob \
-  --bundle excubitor_0.1.0_checksums.txt.sigstore.json \
-  --certificate-identity-regexp '^https://github\.com/sonphfs/excubitorhq/\.github/workflows/release\.yml@refs/tags/v' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  excubitor_0.1.0_checksums.txt
-```
-
-**2. Check the archive against the checksum file.** This ties the file you downloaded to the signed list.
-
-```sh
-sha256sum --check --ignore-missing excubitor_0.1.0_checksums.txt
-```
-
-**3. Verify the build provenance.** This proves the archive was built by the release workflow of the project's repository. `gh` has to be signed in to a GitHub account; any account will do.
-
-```sh
-gh attestation verify excubitor_0.1.0_linux_amd64.tar.gz \
-  --repo sonphfs/excubitorhq \
-  --signer-workflow sonphfs/excubitorhq/.github/workflows/release.yml
-```
-
-What a pass means, and what it does not:
-
-- All three commands exit with status 0. Any other result is a failure; do not run the binary.
-- A pass shows where and how the artifact was built. It does not show that the code is free of defects.
-- The backlog rows name the check `cosign verify`. For a file, the cosign command is `cosign verify-blob`; `cosign verify` is the form for container images and applies from M1a.
-- If a command fails on an official release, report it through the channel in [SECURITY.md](SECURITY.md).
+The backlog rows name the check `cosign verify`. For a file, the cosign command is `cosign verify-blob`; `cosign verify` is the form for container images and applies from M1a.
 
 ## When a step fails
 
