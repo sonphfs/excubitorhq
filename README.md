@@ -222,6 +222,7 @@ The project is at the stage where one good comment changes more than a thousand 
 | [Opsgenie conversion](docs/opsgenie/convert.md) | How to convert a raw capture to neutral JSON, the report, and the acceptance criteria |
 | [Opsgenie export format](docs/opsgenie/neutral-schema.md) | The neutral export schema and the [threat model of the export tool](docs/opsgenie/export-threat-model.md) |
 | [Write-load spike](docs/spikes/exc-091-postgres-write-load.md) | A preliminary comparison of two hot path queue designs on PostgreSQL, with the code to rerun it |
+| [Queries and transactions](docs/store.md) | How to add a query, and the rules that CI checks |
 | [Observability](docs/observability.md) | Metric and log conventions |
 | [Test strategy](docs/testing.md) | What is tested, how, and the quality gates |
 | [Versioning](docs/versioning.md) | Version numbers, maturity labels and the release train; the runbook is [RELEASING.md](RELEASING.md) |

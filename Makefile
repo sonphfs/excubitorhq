@@ -19,6 +19,8 @@ OSV_SCANNER ?= osv-scanner
 # The same holds for golangci-lint, whose authors advise against building it
 # this way. The CI workflow pins the version and checksum.
 GOLANGCI_LINT ?= golangci-lint
+# sqlc compiles the parser of PostgreSQL, which takes minutes.
+SQLC ?= sqlc
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
@@ -29,13 +31,21 @@ LDFLAGS := -s -w \
 	-X $(PKG)/internal/version.Commit=$(COMMIT) \
 	-X $(PKG)/internal/version.Date=$(DATE)
 
-.PHONY: all lint lint-test check test build actionlint govulncheck osv-scan secret-scan release-snapshot
+.PHONY: all generate generate-check lint lint-test check test build actionlint govulncheck osv-scan secret-scan release-snapshot
 
 all: lint test build
 
 # Formatting, go vet, bug patterns and the import rules of ADR-0015.
 lint:
 	$(GOLANGCI_LINT) run ./...
+
+# Write the generated code again. Needs sqlc.
+generate:
+	$(SQLC) generate
+
+# Fail if the generated code does not match its sources.
+generate-check:
+	$(SQLC) diff
 
 # Prove on wrong samples that the lint rules still catch their case.
 lint-test:
@@ -49,6 +59,8 @@ check:
 	python3 tools/check/links.py
 	python3 tools/check/sqlclock_test.py
 	python3 tools/check/sqlclock.py
+	python3 tools/check/orgquery_test.py
+	python3 tools/check/orgquery.py
 
 test:
 	$(GO) test -race -shuffle=on -coverprofile=coverage.out ./...

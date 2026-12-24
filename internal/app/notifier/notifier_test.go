@@ -30,10 +30,10 @@ type fakeOutbox struct {
 	lost    bool
 }
 
-func (o *fakeOutbox) ClaimNotifications(_ context.Context, _ string, _ time.Time, _ time.Duration, limit int) ([]store.Notification, error) {
+func (o *fakeOutbox) ClaimNotifications(_ context.Context, _ string, _ time.Time, _ time.Duration, limit int32) ([]store.Notification, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	n := min(limit, len(o.waiting))
+	n := min(int(limit), len(o.waiting))
 	claimed := o.waiting[:n]
 	o.waiting = o.waiting[n:]
 	return claimed, nil

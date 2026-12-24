@@ -31,7 +31,7 @@ const (
 
 // Outbox is the part of the store that the notifier uses.
 type Outbox interface {
-	ClaimNotifications(ctx context.Context, organizationID string, now time.Time, lease time.Duration, limit int) ([]store.Notification, error)
+	ClaimNotifications(ctx context.Context, organizationID string, now time.Time, lease time.Duration, limit int32) ([]store.Notification, error)
 	MarkSent(ctx context.Context, organizationID string, n store.Notification, now time.Time, providerMessageID string) error
 	MarkRetry(ctx context.Context, organizationID string, n store.Notification, nextAttempt time.Time, reason string) error
 	MarkFailed(ctx context.Context, organizationID string, n store.Notification, now time.Time, reason string) error

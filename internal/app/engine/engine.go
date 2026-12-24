@@ -25,7 +25,7 @@ const (
 
 // Inbox is the part of the store that the engine uses.
 type Inbox interface {
-	ProcessInbox(ctx context.Context, organizationID string, now time.Time, limit int, decide func(store.Event) store.Decision) (int, error)
+	ProcessInbox(ctx context.Context, organizationID string, now time.Time, limit int32, decide func(store.Event) store.Decision) (int, error)
 }
 
 // Engine is the work of the engine role.

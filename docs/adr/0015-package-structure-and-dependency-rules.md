@@ -58,6 +58,8 @@ internal/
     gen/
   apiclient/
   store/
+    queries/
+    gen/
   clock/
   platform/
     db/

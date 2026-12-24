@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-24. This ADR prepares backlog task EXC-095 (milestone M0). Acceptance needs the project owner's approval of decision Q7, due 2027-01-15, because "one organization per installation until 1.0" is part of that package. The checks are built in EXC-114 (M0) and EXC-377 (M1b). The project has no code.
+Proposed, 2026-12-24. This ADR prepares backlog task EXC-095 (milestone M0). Acceptance needs the project owner's approval of decision Q7, due 2027-01-15, because "one organization per installation until 1.0" is part of that package. The checks are built in EXC-114 (M0) and EXC-377 (M1b). The query check and the schema check for S1, S2 and S4 exist; [store.md](../store.md) describes them.
 
 ## Context
 

@@ -1,0 +1,43 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+-- name: InsertNotification :exec
+INSERT INTO notification
+    (organization_id, id, alert_event_id, alert_event_received_at, channel, recipient, message, next_attempt_at, created_at)
+VALUES
+    (@organization_id, @id, @alert_event_id, @alert_event_received_at, @channel, @recipient, @message, @created_at, @created_at)
+ON CONFLICT ON CONSTRAINT notification_once_key DO NOTHING;
+
+-- Takes the notifications that are due, and those whose sender disappeared:
+-- a lease that ran out counts as due (ADR-0006). $2 is the present time.
+-- name: ClaimNotifications :many
+WITH due AS (
+    SELECT p.id
+    FROM notification AS p
+    WHERE p.organization_id = $1
+      AND (p.status = 'pending' AND p.next_attempt_at <= $2 OR p.status = 'sending' AND p.lease_expires_at <= $2)
+    ORDER BY p.next_attempt_at, p.id
+    LIMIT $5
+    FOR UPDATE SKIP LOCKED
+)
+UPDATE notification AS n
+SET status = 'sending', attempt_count = n.attempt_count + 1,
+    lease_owner = $3, lease_expires_at = $4
+FROM due
+WHERE n.organization_id = $1 AND n.id = due.id
+RETURNING n.id, n.channel, n.recipient, n.message, n.attempt_count;
+
+-- The caller must hold the lease. This is true for the next two as well.
+-- name: MarkNotificationSent :execrows
+UPDATE notification
+SET status = 'sent', sent_at = $4, provider_message_id = $5, last_error = NULL, lease_owner = NULL, lease_expires_at = NULL
+WHERE organization_id = $1 AND id = $2 AND lease_owner = $3 AND status = 'sending';
+
+-- name: MarkNotificationPending :execrows
+UPDATE notification
+SET status = 'pending', next_attempt_at = $4, last_error = $5, lease_owner = NULL, lease_expires_at = NULL
+WHERE organization_id = $1 AND id = $2 AND lease_owner = $3 AND status = 'sending';
+
+-- name: MarkNotificationFailed :execrows
+UPDATE notification
+SET status = 'failed', failed_at = $4, last_error = $5, lease_owner = NULL, lease_expires_at = NULL
+WHERE organization_id = $1 AND id = $2 AND lease_owner = $3 AND status = 'sending';
