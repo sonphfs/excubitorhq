@@ -74,9 +74,9 @@ The largest weakness is not in the architecture. It is the distance between the 
 
 | ID | Weakness | Consequence | Already planned | Gap | Severity |
 | --- | --- | --- | --- | --- | --- |
-| W15 | There is more documentation than evidence. Every ADR has status Proposed and no spike has run | Readers may take design targets for results | Every page states its status; figures are labelled as design targets | The volume of documents itself can hide how little is proven | Medium |
+| W15 | There is more documentation than evidence. Every ADR except the license has status Proposed, and the only spike run so far (EXC-091, on a laptop, one run per configuration) is preliminary | Readers may take design targets for results | Every page states its status; figures are labelled as design targets | The volume of documents itself can hide how little is proven | Medium |
 | W16 | The Vietnamese versions exist on one machine only and are not in the repository | Nobody else can keep the two versions in step; they drift | The project rules require both versions in the same piece of work | No check compares the two versions | Medium |
-| W17 | Known inconsistencies remain: ADR-0029 reads Proposed although the license is decided; the requirement tables in the system analysis keep the old phase column | Small contradictions reduce trust in the larger claims | Listed in earlier review notes | No task tracks them | Low |
+| W17 | Small inconsistencies between documents. Two known ones were fixed on 2026-12-24: ADR-0029 now reads Accepted, and the requirement tables in the system analysis carry the current milestone | Small contradictions reduce trust in the larger claims | The two known cases are fixed | No check finds new ones | Low |
 | W18 | The `.drawio` files were generated and checked as valid XML but have not been opened in draw.io | An editable source that does not open is not editable | The SVG images were viewed | No one has opened the sources | Low |
 
 ## What to address first
