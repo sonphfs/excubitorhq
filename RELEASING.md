@@ -27,6 +27,7 @@ Every release, from the first one, has the same parts (EXC-080, EXC-081, EXC-084
 | --- | --- | --- |
 | A tag `v*` and a `CHANGELOG.md` entry | Merging the release pull request of release-please | EXC-074 |
 | Binaries for four platforms | GoReleaser | EXC-080 |
+| `THIRD_PARTY_LICENSES` in every archive | `make third-party-licenses`, run by GoReleaser | EXC-068 |
 | A checksum file | GoReleaser | EXC-080 |
 | An SBOM in SPDX format | GoReleaser | EXC-080 |
 | A signature of the checksum file, as `*.sigstore.json` | Keyless cosign in the release workflow | EXC-081 |

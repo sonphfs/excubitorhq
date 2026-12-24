@@ -24,6 +24,7 @@ Thumbs.db
 # Build output
 /bin/
 /dist/
+/THIRD_PARTY_LICENSES
 coverage.out
 
 # Raw captures hold personal data

@@ -64,6 +64,8 @@ jobs:
         run: make generate-check SQLC="$RUNNER_TEMP/sqlc"
       - name: Check the rules for files
         run: make check
+      - name: Check the checksums and licenses of the dependencies
+        run: make deps-check
 
   test:
     name: Test
