@@ -1,0 +1,58 @@
+# ADR-0031: Database migrations
+
+## Status
+
+Proposed, 2026-12-24. The plan has no separate ADR task for this decision; the work is in tasks EXC-111 (M0), EXC-252, EXC-253 and EXC-271 (M1a) and EXC-411 (M1b). The project has no code yet.
+
+## Context
+
+The original design said migrations run automatically at startup. It also described 2 replicas and a 99.95% availability target. Together these fail in three ways:
+
+- **Race.** Two replicas starting at once both try to migrate.
+- **Version skew.** During a rolling upgrade an old binary runs against a new schema.
+- **Locking.** A DDL statement that waits for a lock on `alert_event` blocks ingest behind it.
+
+The original design also named no migration tool. The stack review compared four on 2026-12-24:
+
+| Tool | Latest | License | Note |
+| --- | --- | --- | --- |
+| goose | v3.30.2 (2026-11-25) | MIT | Usable as a Go library; SQL files embedded in the binary; Go migrations possible |
+| golang-migrate | v4.20.1 (2026-09-09) | MIT | Most widely used; a failed migration leaves a "dirty" state to fix by hand |
+| atlas | v1.4.0 (2026-11-17) | Apache-2.0 (repository) | Declarative; an extra external tool; terms of the released binary are not verified |
+| tern | v2.4.3 (2026-08-23) | MIT | Small; smaller community |
+
+River has its own migrations (`rivermigrate`) that must run alongside the project's.
+
+## Decision
+
+- **Tool.** goose, embedded in the binary, together with `rivermigrate`.
+- **Separate command.** Migrations run with an explicit `migrate` command. `serve` does not migrate.
+- **Auto-run only for single-process installations.** It is off whenever more than one process runs.
+- **Lock.** `migrate` takes an advisory lock, so two processes starting together migrate exactly once.
+- **Short `lock_timeout`.** A DDL statement fails fast instead of queueing ingest behind it.
+- **Expand and contract.** A release may add; removal comes in a later release. Binary N-1 must run correctly on schema N.
+- **Schema version check.** The binary refuses to start when the schema is too new or too old, with a clear message.
+- **DDL lint.** CI blocks a pull request with `DROP COLUMN` in the same release as its last use, or an index created without `CONCURRENTLY`. The lint tool is not yet chosen.
+
+Delivery by milestone: M0 has only a thin `migrate` command over goose (EXC-111). The lock, the version check and a minimal upgrade test land in M1a (EXC-252, EXC-271). The full upgrade test lands in M1b (EXC-411).
+
+## Consequences
+
+- Upgrading a multi-replica installation is two steps: run `migrate`, then roll the binaries.
+- Rolling upgrades are possible because N-1 runs on schema N.
+- A schema change that removes something takes two releases.
+- From the alpha release candidate on, every pull request with a migration runs an upgrade test from the previous release.
+- The M1b test starts two replicas together 50 times and sends alerts during the upgrade; none may be lost.
+- Tests run migrations once into a template database, and each test gets its own database from that template.
+
+## Alternatives considered
+
+| Alternative | Why it was not chosen |
+| --- | --- |
+| Auto-migrate at every startup | Races between replicas; old binaries on a new schema |
+| golang-migrate | The "dirty" state after a failed migration needs manual repair |
+| atlas | Adds an external tool and a commercial model to the release path |
+| tern | Smaller community; no advantage over goose here |
+| No expand and contract rule | Rolling upgrades would break whenever a column is dropped |
+
+Sources: [goose](https://github.com/pressly/goose), [golang-migrate](https://github.com/golang-migrate/migrate), [atlas](https://github.com/ariga/atlas), [tern](https://github.com/jackc/tern).

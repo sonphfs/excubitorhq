@@ -1,0 +1,65 @@
+# ADR-0018: Chat model: Telegram and Slack
+
+## Status
+
+Proposed, 2026-12-24. The Telegram spike and acceptance are task EXC-210 (milestone M1a). The Slack part is confirmed in M1b. Telegram rate limits are not verified yet.
+
+## Context
+
+Telegram is the first chat channel (alpha, M1a). Slack follows at beta (M1b), where both channels must support the same operations. The original design said "Telegram Bot API" without choosing a library and left out five real constraints:
+
+1. `callback_data` on a button is at most 64 bytes.
+2. `getUpdates` allows one consumer. Two replicas need to coordinate. A webhook does not reach an installation behind NAT.
+3. Anyone in a group chat can press the acknowledge button.
+4. A bot cannot message a person who has not pressed Start.
+5. Per-group rate limits (about 20 messages per minute, not re-verified) cause congestion during an alert storm.
+
+The stack review compared four Go libraries on 2026-12-24:
+
+| Library | Latest | Maintained | Forum topics | Dependencies | Note |
+| --- | --- | --- | --- | --- | --- |
+| `go-telegram/bot` | v1.32.0 (2026-12-14) | Yes | Yes | None | Bot API 10.5; one main maintainer |
+| `mymmrac/telego` | v1.14.0 (2026-11-22) | Yes | Yes | fasthttp, sonic and others | Heavier dependency tree |
+| `PaulSonOfLars/gotgbot` | v2.0.0-rc.37 | Yes | Yes | Not checked | Still a release candidate |
+| `go-telegram-bot-api/telegram-bot-api` | v5.5.1 (2021-12-13) | No, last commit 2022-10-20 | No | | Cannot meet the forum topic requirement |
+
+## Decision
+
+**Telegram.**
+
+- Library: `go-telegram/bot`, pinned.
+- Long polling is the default. One consumer holds a lease stored in the database, so two replicas never call `getUpdates` at the same time.
+- Webhook mode is optional and requires `secret_token`. Without it the process refuses to start.
+- `callback_data` carries only an opaque 16-byte token that is looked up in the database.
+- Account linking uses a one-time code or a deep link and is recorded in `chat_identity`. Every callback checks that `from.id` is linked and has permission.
+- Sending uses a queue per chat and honours `retry_after`.
+
+**Slack.**
+
+- Library: `slack-go/slack`, pinned. Slack has no official Go SDK.
+- Socket Mode is the default; the Events API is optional.
+
+**Limits stated to users.** Telegram does not override a phone's silent mode. It does not replace an urgent channel; ntfy (M1b) and voice calls (M1c) cover that.
+
+## Consequences
+
+- Works behind NAT with no inbound port, which suits self-hosted installations.
+- Safe with two replicas: no `getUpdates` conflict and no update handled twice (EXC-213).
+- An acknowledgement by a linked user cancels pending steps and records the right person; an unlinked user is refused and the state does not change (EXC-215).
+- A person must press Start and link an account before the bot can page them directly. The on-call API warns when someone with a shift in the next 24 hours has no verified paging channel.
+- `go-telegram/bot` has one main maintainer. The adapter stays behind the notifier interface so the library can be replaced.
+- `slack-go/slack` is 0.x and has breaking changes between minor versions; upgrades are deliberate.
+- Per-chat queues add delay during a storm. The rate limit is measured in the spike and written down.
+
+## Alternatives considered
+
+| Alternative | Why it was not chosen |
+| --- | --- |
+| `go-telegram-bot-api/telegram-bot-api` | Unmaintained since 2022; no forum topics |
+| `mymmrac/telego` | Heavier dependencies, against the goal of a small binary |
+| `PaulSonOfLars/gotgbot` | Release candidate only |
+| Webhook as the only Telegram mode | Installations behind NAT cannot receive it |
+| Putting identifiers in `callback_data` | 64-byte limit; exposes internal identifiers |
+| Slack Events API only | Self-hosted installations often have no inbound port |
+
+Sources: [go-telegram/bot](https://github.com/go-telegram/bot), [mymmrac/telego](https://github.com/mymmrac/telego), [PaulSonOfLars/gotgbot](https://github.com/PaulSonOfLars/gotgbot), [go-telegram-bot-api](https://github.com/go-telegram-bot-api/telegram-bot-api), [slack-go/slack](https://github.com/slack-go/slack).
