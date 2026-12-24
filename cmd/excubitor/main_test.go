@@ -40,7 +40,9 @@ func TestRun(t *testing.T) {
 		{name: "serve with an unknown role", args: []string{"serve", "--roles", "worker"}, wantCode: 2, wantStderr: `unknown role "worker"`},
 		{name: "serve without a role", args: []string{"serve", "--roles="}, wantCode: 2, wantStderr: "unknown role"},
 		{name: "serve with a stray argument", args: []string{"serve", "api"}, wantCode: 2, wantStderr: "unexpected argument"},
-		{name: "migrate has nothing to run", args: []string{"migrate"}, wantCode: 1, wantStderr: "no database migrations"},
+		{name: "migrate help", args: []string{"migrate", "-h"}, wantCode: 0, wantStderr: "EXCUBITOR_DATABASE_URL"},
+		{name: "migrate without a database", args: []string{"migrate"}, wantCode: 2, wantStderr: "EXCUBITOR_DATABASE_URL"},
+		{name: "migrate with a stray argument", args: []string{"migrate", "down"}, wantCode: 2, wantStderr: "unexpected argument"},
 		{name: "unknown command", args: []string{"nope"}, wantCode: 2, wantStderr: `unknown command "nope"`},
 	}
 

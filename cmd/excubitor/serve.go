@@ -63,10 +63,3 @@ func idle(ctx context.Context) error {
 	<-ctx.Done()
 	return ctx.Err()
 }
-
-// runMigrate will apply the database migrations (ADR-0031). It fails instead
-// of doing nothing, so that a deployment does not go on without a schema.
-func runMigrate(stderr io.Writer) int {
-	fmt.Fprintln(stderr, "excubitor migrate: this version has no database migrations yet")
-	return exitFailure
-}

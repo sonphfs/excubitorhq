@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-24. The plan has no separate ADR task for this decision; the work is in tasks EXC-111 (M0), EXC-252, EXC-253 and EXC-271 (M1a) and EXC-411 (M1b). The project has no code yet.
+Proposed, 2026-12-24. The plan has no separate ADR task for this decision; the work is in tasks EXC-111 (M0), EXC-252, EXC-253 and EXC-271 (M1a) and EXC-411 (M1b). The `migrate` command and the first migration exist (EXC-111).
 
 ## Context
 

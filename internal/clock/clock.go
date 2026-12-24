@@ -36,6 +36,10 @@ type Ticker interface {
 // Source reads the authoritative time, for example the PostgreSQL clock.
 type Source func(ctx context.Context) (time.Time, error)
 
+// PostgresQuery is the only statement that reads the clock of the database.
+// Every other query receives the time as an argument.
+const PostgresQuery = "SELECT clock_timestamp()"
+
 // Real is a Clock that follows a Source.
 type Real struct {
 	source Source

@@ -131,6 +131,7 @@ linters:
     gosec:
       excludes:
         - G104 # unhandled errors: errcheck does this, with the list above
+        - G602 # slice bounds: also reports a slice whose length was checked
     nolintlint:
       require-explanation: true
       require-specific: true

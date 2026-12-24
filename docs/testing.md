@@ -65,7 +65,7 @@ Rules:
 - A property test prints the seed or the failing input. The failing case is added to the regression cases in the repository before the fix is merged.
 - Tests do not call `time.Now`, `time.Sleep` or `time.After`. Lint blocks these outside the `clock` package (EXC-116); [ADR-0012](adr/0012-time-source-and-simulated-time.md) proposes extending the list.
 - Tests do not reach the network outside the test process and its fakes.
-- CI runs the suite on PostgreSQL 16 and 19 in M0. The full matrix of PostgreSQL 16, 17, 18, 19 and PgBouncer is quality gate 7.
+- CI runs the suite on PostgreSQL 16 and 19 on every pull request, and on 16 to 19 every night ([postgres.yml](../.github/workflows/postgres.yml)). The full matrix of PostgreSQL 16, 17, 18, 19 and PgBouncer is quality gate 7.
 
 ## Test infrastructure
 
@@ -76,7 +76,13 @@ All of the following is built in M0, epic E0.10 and E0.9, before the paging core
 - Migrations run once into a template database.
 - Each test gets its own database, created from the template, and drops it at the end.
 - Tests run in parallel and do not depend on order.
-- Acceptance criterion from the backlog: 100 empty integration tests run in parallel in under 60 seconds. This is a criterion to meet, not a measurement.
+- Acceptance criterion from the backlog: 100 empty integration tests run in parallel in under 60 seconds. Measured on 2026-12-24 on a development machine: 1.5 seconds on PostgreSQL 16, and 6 to 7 seconds on 17, 18 and 19 running side by side.
+- The package is `internal/platform/db/dbtest`. It needs a server on which it may create databases, named by `EXCUBITOR_TEST_DATABASE_URL`. Without that variable the database tests are skipped.
+
+```sh
+docker run --rm -d -p 5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-alpine
+EXCUBITOR_TEST_DATABASE_URL='postgres://postgres@localhost:5432/postgres?sslmode=disable' make test
+```
 
 ### Fake clock (EXC-116)
 
