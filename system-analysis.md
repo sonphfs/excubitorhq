@@ -525,6 +525,10 @@ flowchart TD
 
 States of an `alert_group`: firing → acknowledged → resolved. Snoozed returns to firing when the snooze expires. Acknowledged returns to firing if the auto-unacknowledge timeout passes without a resolve.
 
+![Alert group state machine](docs/diagrams/alert-group-states.svg)
+
+Editable source: [alert-group-states.drawio](docs/diagrams/alert-group-states.drawio).
+
 ```mermaid
 stateDiagram-v2
     [*] --> firing : first event with a new fingerprint
@@ -550,6 +554,10 @@ stateDiagram-v2
 ```
 
 Each notification has its own small state machine, which is what makes a retry after a crash safe.
+
+![Notification state machine](docs/diagrams/notification-states.svg)
+
+Editable source: [notification-states.drawio](docs/diagrams/notification-states.drawio).
 
 ```mermaid
 stateDiagram-v2

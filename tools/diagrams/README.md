@@ -13,6 +13,10 @@
 | `deployment-profiles` | [system-analysis.md](../../system-analysis.md), [design-highlights.md](../../docs/design-highlights.md) |
 | `trust-boundaries` | [threat-model.md](../../docs/threat-model.md) |
 | `documentation-map` | [README.md](../../README.md) |
+| `alert-group-states`, `notification-states` | [system-analysis.md](../../system-analysis.md) |
+| `escalation-flow` | [escalation-decision-table.md](../../docs/specs/escalation-decision-table.md) |
+| `secret-storage` | [ADR-0020](../../docs/adr/0020-secret-and-token-management.md) |
+| `package-dependencies` | [ADR-0015](../../docs/adr/0015-package-structure-and-dependency-rules.md) |
 | `schema-overview`, `schema-identity`, `schema-oncall`, `schema-alerting`, `schema-notification` | [schema-v0.md](../../docs/design/schema-v0.md) |
 
 Each diagram is written in two formats from the same geometry:
