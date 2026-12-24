@@ -31,7 +31,7 @@ LDFLAGS := -s -w \
 	-X $(PKG)/internal/version.Commit=$(COMMIT) \
 	-X $(PKG)/internal/version.Date=$(DATE)
 
-.PHONY: all generate generate-check lint lint-test check test build actionlint govulncheck osv-scan secret-scan release-snapshot
+.PHONY: all generate generate-check lint lint-test check deps-check third-party-licenses test build actionlint govulncheck osv-scan secret-scan release-snapshot
 
 all: lint test build
 
@@ -61,6 +61,18 @@ check:
 	python3 tools/check/sqlclock.py
 	python3 tools/check/orgquery_test.py
 	python3 tools/check/orgquery.py
+
+# The dependencies match go.sum and have an allowed license
+# (docs/dependencies.md).
+deps-check:
+	$(GO) mod download
+	$(GO) mod verify
+	python3 tools/check/licenses_test.py
+	python3 tools/check/licenses.py
+
+# The license texts that go into every release archive.
+third-party-licenses:
+	python3 tools/check/licenses.py --write THIRD_PARTY_LICENSES
 
 test:
 	$(GO) test -race -shuffle=on -coverprofile=coverage.out ./...

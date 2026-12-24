@@ -91,8 +91,10 @@ The Go code is a build skeleton for now. With the Go toolchain named in `go.mod`
 - `make lint` runs golangci-lint: formatting with gofumpt, `go vet`, bug patterns and the import rules of [ADR-0015](docs/adr/0015-package-structure-and-dependency-rules.md). It needs [golangci-lint](https://golangci-lint.run/docs/welcome/install/) in the version that [ci.yml](.github/workflows/ci.yml) pins.
 - `make test` runs the tests with the race detector and a shuffled order.
 - `make build` writes the binary to `bin/excubitor`.
+- `make check` checks license lines, links between documents and the SQL rules of [docs/store.md](docs/store.md). It needs Python 3.
+- `make deps-check` checks the checksums and licenses of the dependencies. Read [docs/dependencies.md](docs/dependencies.md) before you add one.
 
-The CI workflow runs the same three targets on every pull request.
+The CI workflow runs the same targets on every pull request.
 
 ## Review
 
