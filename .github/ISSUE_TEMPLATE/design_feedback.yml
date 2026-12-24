@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 name: Design feedback
 description: Point out what is wrong, missing or unclear in the design documents.
 title: "design: "

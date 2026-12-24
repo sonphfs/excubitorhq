@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 \pset format unaligned
 \pset tuples_only on
 SELECT 'events_received=' || count(*) FROM spike_event;

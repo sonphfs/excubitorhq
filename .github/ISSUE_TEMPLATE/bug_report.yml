@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 name: Bug report
 description: Report something that is wrong in the repository or, once it exists, in the software.
 title: "bug: "
