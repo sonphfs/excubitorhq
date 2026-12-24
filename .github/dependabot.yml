@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Dependabot configuration (backlog task EXC-072).
+#
+# Only the github-actions ecosystem is enabled, because the repository has
+# no Go module, Dockerfile or web directory yet. Add gomod and docker when
+# those files exist, and npm when the web directory exists.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    # Wait 7 days after a new version is published before proposing it.
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "ci"
+    open-pull-requests-limit: 5
