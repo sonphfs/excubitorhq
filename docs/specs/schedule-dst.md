@@ -2,7 +2,7 @@
 
 This page specifies how a single-layer on-call schedule and its overrides are computed, and what happens when a clock change makes a local time nonexistent or repeated. It prepares backlog tasks EXC-175 (schedule and override specification, milestone M1a) and EXC-129 (DST semantics specification, milestone M0).
 
-> **Status: design phase, Proposed, 2026-12-24.** The types and their validation are in `internal/schedule`; no code computes a shift yet. The three DST rules come from the sources (design correction D11 in the [implementation analysis](../implementation-analysis.md), and tasks EXC-129 and EXC-177 in the [backlog](../backlog.md)). Field names, defaults and limits that the sources do not give are marked "Proposed". EXC-129 requires approval of this specification; that approval has not happened.
+> **Status: design phase, Proposed, 2026-12-24.** The types and their validation are in `internal/schedule`; only the test oracle computes shifts so far. The three DST rules come from the sources (design correction D11 in the [implementation analysis](../implementation-analysis.md), and tasks EXC-129 and EXC-177 in the [backlog](../backlog.md)). Field names, defaults and limits that the sources do not give are marked "Proposed". EXC-129 requires approval of this specification; that approval has not happened.
 
 The schedule algorithm and the shift log are the subject of [ADR-0013](../adr/0013-on-call-schedule-algorithm-and-shift-log.md) (Proposed, EXC-096), which carries its own table of 20 DST cases. This page does not repeat that table. If the two documents ever disagree on a rule, ADR-0013 applies and this page is corrected.
 
@@ -119,7 +119,7 @@ EXC-175 requires a test case for every branch, pointing to EXC-179. The table of
 
 ## Worked examples
 
-The examples are hand-computed from the published clock-change rules, and were compared once while writing against the time zone database of the authoring machine (release 2026f). No project code has produced them. They are checked again by the 40-case table of EXC-179, which requires two independent checks, and by the minute-by-minute oracle of EXC-128. Clock-change rules for future years can be changed by governments; if the time zone database changes a rule used here, the affected rows are recomputed.
+The examples are hand-computed from the published clock-change rules, and were compared once while writing against the time zone database of the authoring machine (release 2026f). No project code has produced them. The minute-by-minute oracle of EXC-128 agrees with all of them; its test reads D01 to D33 from this table, so a changed row changes the test. They are checked again by the 40-case table of EXC-179, which requires two independent checks. Clock-change rules for future years can be changed by governments; if the time zone database changes a rule used here, the affected rows are recomputed.
 
 Clock changes used:
 

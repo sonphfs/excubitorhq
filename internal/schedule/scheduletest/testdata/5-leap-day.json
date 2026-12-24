@@ -1,0 +1,19 @@
+{
+  "about": "Handovers at midnight in Kathmandu around a leap day, two turns in a row, and an override before the rotation begins",
+  "schedule": {
+    "time_zone": "Asia/Kathmandu",
+    "layers": [{"frequency": "daily", "interval": 1, "starts_on": "2028-02-28", "handover_time": "00:00", "participants": ["ann", "ann", "bob"]}],
+    "overrides": [{"participant": "eve", "start": "2028-02-27T12:00:00+05:45", "end": "2028-02-27T18:00:00+05:45"}]
+  },
+  "from": "2028-02-27T00:00:00+05:45",
+  "to": "2028-03-02T12:00:00+05:45",
+  "want": [
+    "2028-02-27T00:00:00+05:45 nobody",
+    "2028-02-27T12:00:00+05:45 eve",
+    "2028-02-27T18:00:00+05:45 nobody",
+    "2028-02-28T00:00:00+05:45 ann",
+    "2028-02-29T00:00:00+05:45 ann",
+    "2028-03-01T00:00:00+05:45 bob",
+    "2028-03-02T00:00:00+05:45 ann"
+  ]
+}

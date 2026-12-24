@@ -131,8 +131,8 @@ docker run --rm -p 8081:8081 excubitor-fake-telegram
 | --- | --- | --- |
 | Property test library | EXC-127 | None. [rapid](https://github.com/flyingmutant/rapid) v1.3.0 was evaluated on 2026-12-24: it is maintained (last push 2026-09-04) and does what is needed, but its license is MPL-2.0, which the [dependency policy](dependencies.md) allows for River only. The part of it that schedules need, repeatable random values and shrinking, is about 150 lines on `math/rand/v2` |
 | Random schedule generator | EXC-127 | `internal/schedule/scheduletest`. Schedules with layers, rotations, time zones and overrides, mostly around a clock change. A test checks that the difficult cases really occur, such as a handover in a skipped hour |
-| Minute-by-minute oracle | EXC-128 | A naive reference calculator that walks every minute. It is slow and simple on purpose, and shares no code with the real calculator |
-| Regression cases | EXC-128 | The oracle runs on 5 hand-written sample schedules; the results are checked by eye and saved |
+| Minute-by-minute oracle | EXC-128 | `scheduletest.Walk`, a naive reference calculator that walks every minute. It is slow and simple on purpose, and shares no code with the real calculator |
+| Regression cases | EXC-128 | 5 sample schedules in `internal/schedule/scheduletest/testdata`. The expected shifts were written by hand before the oracle ran on them. `scheduletest.CheckTables` compares a calculator with these and with the tables of [ADR-0013](adr/0013-on-call-schedule-algorithm-and-shift-log.md) and the [DST specification](specs/schedule-dst.md), which it reads from the documents |
 | DST semantics | EXC-129 | Local time with an IANA time zone; a nonexistent time moves to the next valid instant; a repeated time takes the first occurrence |
 
 `scheduletest.Check` runs a property on random cases and prints the smallest failing one with its seed. The seeds are the same on every run, so that a pull request does not fail by chance; `EXCUBITOR_SCHEDULE_SEED` moves them.

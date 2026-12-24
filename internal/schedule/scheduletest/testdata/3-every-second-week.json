@@ -1,0 +1,17 @@
+{
+  "about": "Monday and Friday at 18:00 in every second week, across the change to summer time in Berlin on 28 March",
+  "schedule": {
+    "time_zone": "Europe/Berlin",
+    "layers": [{"frequency": "weekly", "interval": 2, "by_day": [1, 5], "starts_on": "2027-03-15", "handover_time": "18:00", "participants": ["ann", "bob", "cho"]}]
+  },
+  "from": "2027-03-15T00:00:00+01:00",
+  "to": "2027-04-13T00:00:00+02:00",
+  "want": [
+    "2027-03-15T00:00:00+01:00 nobody",
+    "2027-03-15T18:00:00+01:00 ann",
+    "2027-03-19T18:00:00+01:00 bob",
+    "2027-03-29T18:00:00+02:00 cho",
+    "2027-04-02T18:00:00+02:00 ann",
+    "2027-04-12T18:00:00+02:00 bob"
+  ]
+}
