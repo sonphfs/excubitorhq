@@ -71,93 +71,93 @@ Editable source: [system-context.drawio](docs/diagrams/system-context.drawio). G
 
 ## Functional requirements
 
-The system has 6 modules with 42 requirements, plus 7 additional requirements (group N) proposed after surveying existing systems; P0 is required for the module to be usable, P1 is needed for serious production use, and P2 is an extension. The priority and phase columns below are the original ones: [docs/implementation-analysis.md](docs/implementation-analysis.md) (section 3) proposes MoSCoW per release in their place, and the current milestones are in [ROADMAP.md](ROADMAP.md).
+The system has 6 modules with 42 requirements, plus 7 additional requirements (group N) proposed after surveying existing systems; P0 is required for the module to be usable, P1 is needed for serious production use, and P2 is an extension. The priority and original phase columns are kept for reference only. The last column gives the current plan: the milestone of each requirement, taken from the MoSCoW table in [docs/implementation-analysis.md](docs/implementation-analysis.md) (section 3). A milestone with no word after it is a Must; a narrowed scope is in parentheses. The schedule is in [ROADMAP.md](ROADMAP.md).
 
 ### A. Signals
 
-| ID | Function | Priority | Phase |
-| --- | --- | --- | --- |
-| A1 | Receive alerts over webhook: generic, Alertmanager, Grafana | P0 | 1 |
-| A2 | Templates that map any payload to a standard alert | P0 | 1 |
-| A3 | Dedup by fingerprint; grouping by label and time window | P0 | 1 |
-| A4 | Silences and maintenance windows | P1 | 1 |
-| A5 | Heartbeats: raise an alert when a job does not send its signal on time | P1 | 1 |
-| A6 | Alert storm protection: per-service limits, collapsed into a single page | P1 | 2 |
-| A7 | Receive alerts by email | P2 | 3 |
-| A8 | Synthetic checks: HTTP, TCP, TLS certificate expiry | P2 | 6 |
+| ID | Function | Priority | Original phase | Milestone (MoSCoW) |
+| --- | --- | --- | --- | --- |
+| A1 | Receive alerts over webhook: generic, Alertmanager, Grafana | P0 | 1 | M1a |
+| A2 | Templates that map any payload to a standard alert | P0 | 1 | M1a |
+| A3 | Dedup by fingerprint; grouping by label and time window | P0 | 1 | M1a (dedup); M1b (grouping) |
+| A4 | Silences and maintenance windows | P1 | 1 | M1b |
+| A5 | Heartbeats: raise an alert when a job does not send its signal on time | P1 | 1 | M1c |
+| A6 | Alert storm protection: per-service limits, collapsed into a single page | P1 | 2 | M1c Could; M2 |
+| A7 | Receive alerts by email | P2 | 3 | M3 Could; M4 Could |
+| A8 | Synthetic checks: HTTP, TCP, TLS certificate expiry | P2 | 6 | M6 Could |
 
 ### B. Dispatch
 
-| ID | Function | Priority | Phase |
-| --- | --- | --- | --- |
-| B1 | Service catalog: services, teams, owners, tiers | P0 | 1 |
-| B2 | Multi-layer rotating on-call schedules, time zones, handoff times | P0 | 1 |
-| B3 | Overrides and shift swaps | P0 | 1 |
-| B4 | Multi-step escalation policies with repeats | P0 | 1 |
-| B5 | Routing by label, severity, and working hours | P0 | 1 |
-| B6 | Slack, Telegram, and email channels | P0 | 1 |
-| B7 | Personal notification rules by urgency | P1 | 1 |
-| B8 | SMS and voice calls through Twilio | P1 | 1 |
-| B9 | Export on-call schedules as iCal | P1 | 1 |
-| B10 | Microsoft Teams | P2 | 3 |
-| B11 | Mobile app with push that overrides silent mode | P1 | 4 |
+| ID | Function | Priority | Original phase | Milestone (MoSCoW) |
+| --- | --- | --- | --- | --- |
+| B1 | Service catalog: services, teams, owners, tiers | P0 | 1 | M1a (minimal); M1b |
+| B2 | Multi-layer rotating on-call schedules, time zones, handoff times | P0 | 1 | M1a (one layer); M1b (multiple layers) |
+| B3 | Overrides and shift swaps | P0 | 1 | M1a (override); M1c (shift swap) |
+| B4 | Multi-step escalation policies with repeats | P0 | 1 | M1a |
+| B5 | Routing by label, severity, and working hours | P0 | 1 | M1a (default route per integration); M1b (full routing) |
+| B6 | Slack, Telegram, and email channels | P0 | 1 | M1a (Telegram, email); M1b (Slack) |
+| B7 | Personal notification rules by urgency | P1 | 1 | M1b Should; M1c |
+| B8 | SMS and voice calls through Twilio | P1 | 1 | M1c (voice); M1c Should (SMS) |
+| B9 | Export on-call schedules as iCal | P1 | 1 | M1c Should; M2 Should |
+| B10 | Microsoft Teams | P2 | 3 | M3 Could; M4 Could |
+| B11 | Mobile app with push that overrides silent mode | P1 | 4 | M4 |
 
 ### C. Incident coordination
 
-| ID | Function | Priority | Phase |
-| --- | --- | --- | --- |
-| C1 | Declare an incident from an alert, chat, or the web; severity and status | P0 | 2 |
-| C2 | Roles: incident commander, comms lead, scribe | P0 | 2 |
-| C3 | Automatic chat channel creation; automatically recorded timeline | P0 | 2 |
-| C4 | Runbooks attached to services | P1 | 2 |
-| C5 | Workflows: when event X happens, perform action Y | P1 | 2 |
-| C6 | Periodic reminders for the incident commander to post updates | P2 | 2 |
-| C7 | Public and internal status pages with subscribers | P1 | 5 |
+| ID | Function | Priority | Original phase | Milestone (MoSCoW) |
+| --- | --- | --- | --- | --- |
+| C1 | Declare an incident from an alert, chat, or the web; severity and status | P0 | 2 | M2 |
+| C2 | Roles: incident commander, comms lead, scribe | P0 | 2 | M2 |
+| C3 | Automatic chat channel creation; automatically recorded timeline | P0 | 2 | M2 |
+| C4 | Runbooks attached to services | P1 | 2 | M2 Should |
+| C5 | Workflows: when event X happens, perform action Y | P1 | 2 | M2 (engine); M2 Should (remaining actions); M3 |
+| C6 | Periodic reminders for the incident commander to post updates | P2 | 2 | M2 Could; M3 Could |
+| C7 | Public and internal status pages with subscribers | P1 | 5 | M5 |
 
 ### D. Learning
 
-| ID | Function | Priority | Phase |
-| --- | --- | --- | --- |
-| D1 | Postmortems generated from the timeline, with templates and a review step | P1 | 5 |
-| D2 | Action items synced two-way with Jira, GitHub, and Linear | P1 | 5 |
-| D3 | Analytics: MTTA, MTTR, frequency by service, on-call load per person | P1 | 5 |
-| D4 | On-call compensation report | P2 | 5 |
-| D5 | SLOs, error budgets, burn-rate alerts | P2 | 6 |
+| ID | Function | Priority | Original phase | Milestone (MoSCoW) |
+| --- | --- | --- | --- | --- |
+| D1 | Postmortems generated from the timeline, with templates and a review step | P1 | 5 | M5 |
+| D2 | Action items synced two-way with Jira, GitHub, and Linear | P1 | 5 | M5 (GitHub); M5 Should (Jira); M5 Could (Linear) |
+| D3 | Analytics: MTTA, MTTR, frequency by service, on-call load per person | P1 | 5 | M5 |
+| D4 | On-call compensation report | P2 | 5 | M5 Could |
+| D5 | SLOs, error budgets, burn-rate alerts | P2 | 6 | M6 Should |
 
 ### E. AI
 
-| ID | Function | Priority | Phase |
-| --- | --- | --- | --- |
-| E1 | Incident summary for people who have just joined the channel | P2 | 6 |
-| E2 | Suggestions of similar incidents and related runbooks | P2 | 6 |
-| E3 | Postmortem draft from the timeline | P2 | 6 |
+| ID | Function | Priority | Original phase | Milestone (MoSCoW) |
+| --- | --- | --- | --- | --- |
+| E1 | Incident summary for people who have just joined the channel | P2 | 6 | M6 Could |
+| E2 | Suggestions of similar incidents and related runbooks | P2 | 6 | M6 Could |
+| E3 | Postmortem draft from the timeline | P2 | 6 | M6 Could |
 
 ### F. Platform
 
-| ID | Function | Priority | Phase |
-| --- | --- | --- | --- |
-| F1 | Complete REST API, described with OpenAPI | P0 | 1 |
-| F2 | Every table has `organization_id` from the start | P0 | 1 |
-| F3 | Outgoing webhooks, HMAC-signed | P1 | 2 |
-| F4 | OIDC login | P0 | 3 |
-| F5 | Team-scoped RBAC | P0 | 3 |
-| F6 | Audit log | P1 | 3 |
-| F7 | Terraform provider | P1 | 3 |
-| F8 | Migration tool from PagerDuty, Opsgenie, and Grafana OnCall | P1 | 3 |
+| ID | Function | Priority | Original phase | Milestone (MoSCoW) |
+| --- | --- | --- | --- | --- |
+| F1 | Complete REST API, described with OpenAPI | P0 | 1 | M0 (skeleton); M1a (subset); M1b |
+| F2 | Every table has `organization_id` from the start | P0 | 1 | M0 |
+| F3 | Outgoing webhooks, HMAC-signed | P1 | 2 | M1c Could; M2 |
+| F4 | OIDC login | P0 | 3 | M1c (login, linked by `iss` and `sub`); M3 (group mapping) |
+| F5 | Team-scoped RBAC | P0 | 3 | M1a (2 roles); M3 (4 roles) |
+| F6 | Audit log | P1 | 3 | M1b (writes, N25); M3 (full) |
+| F7 | Terraform provider | P1 | 3 | M3 |
+| F8 | Migration tool from PagerDuty, Opsgenie, and Grafana OnCall | P1 | 3 | M2 Could; M3 Should |
 
 ### N. Additional requirements after the survey
 
 These seven requirements are proposals; they have not been approved and are not included in the effort estimate.
 
-| ID | Function | Priority | Proposed phase |
-| --- | --- | --- | --- |
-| N1 | Alert ingestion endpoint compatible with PagerDuty Events API v2 | P1 | 1 |
-| N2 | Configuration importer for Opsgenie and Grafana OnCall, split out of F8 so it can be done early | P1 | 1 |
-| N3 | ChatOps parity between Slack and Telegram as a release criterion | P0 | 1 and 2 |
-| N4 | Push through ntfy or Gotify as a notifier, with no need for the project's relay | P1 | 1 |
-| N5 | Provider interface for SMS and voice calls, not hard-wired to Twilio | P1 | 1 (interface), 3 (second provider) |
-| N6 | Written commitment: SSO, RBAC, audit log, and Terraform always stay in the open-source edition | P0 | Before any code is written |
-| N7 | Public, reproducible benchmark: minimum resources, p99 latency, ingest throughput | P1 | 1 |
+| ID | Function | Priority | Original proposed phase | Milestone (MoSCoW) |
+| --- | --- | --- | --- | --- |
+| N1 | Alert ingestion endpoint compatible with PagerDuty Events API v2 | P1 | 1 | M1c Should; M2 Should |
+| N2 | Configuration importer for Opsgenie and Grafana OnCall, split out of F8 so it can be done early | P1 | 1 | M1b (Grafana OnCall importer); M1b Should (Opsgenie JSON importer) |
+| N3 | ChatOps parity between Slack and Telegram as a release criterion | P0 | 1 and 2 | M1b |
+| N4 | Push through ntfy or Gotify as a notifier, with no need for the project's relay | P1 | 1 | M1b (ntfy); M1b Could (Gotify) |
+| N5 | Provider interface for SMS and voice calls, not hard-wired to Twilio | P1 | 1 (interface), 3 (second provider) | M1c; M3 Should (second provider) |
+| N6 | Written commitment: SSO, RBAC, audit log, and Terraform always stay in the open-source edition | P0 | Before any code is written | M0 |
+| N7 | Public, reproducible benchmark: minimum resources, p99 latency, ingest throughput | P1 | 1 | M1b Should (specification); M1c |
 
 ## Detailed feature descriptions
 
