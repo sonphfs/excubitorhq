@@ -29,7 +29,7 @@ LDFLAGS := -s -w \
 	-X $(PKG)/internal/version.Commit=$(COMMIT) \
 	-X $(PKG)/internal/version.Date=$(DATE)
 
-.PHONY: all lint lint-test test build actionlint govulncheck osv-scan secret-scan release-snapshot
+.PHONY: all lint lint-test check test build actionlint govulncheck osv-scan secret-scan release-snapshot
 
 all: lint test build
 
@@ -40,6 +40,11 @@ lint:
 # Prove on wrong samples that the lint rules still catch their case.
 lint-test:
 	python3 tools/lint/selftest.py $(GOLANGCI_LINT)
+
+# Rules for files that no compiler looks at.
+check:
+	python3 tools/check/spdx_test.py
+	python3 tools/check/spdx.py
 
 test:
 	$(GO) test -race -shuffle=on -coverprofile=coverage.out ./...

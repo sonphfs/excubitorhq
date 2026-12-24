@@ -50,6 +50,8 @@ jobs:
         run: make lint
       - name: Check that the lint rules catch wrong code
         run: make lint-test
+      - name: Check the rules for files
+        run: make check
 
   test:
     name: Test

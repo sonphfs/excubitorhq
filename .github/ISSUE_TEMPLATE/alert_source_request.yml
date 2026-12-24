@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 name: Alert source request
 description: Ask for a preset for a monitoring tool, and share a sample alert payload from it.
 title: "source: "

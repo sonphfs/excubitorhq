@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+#
 # commit-msg hook: checks a commit message against the rules in CONTRIBUTING.md.
 #
 #   1. The first line is a Conventional Commits header:
