@@ -2,6 +2,8 @@
 
 Dec 23, 2026 · @Iam SonPH
 
+**Note (2026-12-24).** Estimates and several design points in this document were revised in [docs/implementation-analysis.md](docs/implementation-analysis.md); where the two differ, that document and [ROADMAP.md](ROADMAP.md) apply. The revised design and technology points follow the implementation analysis and are proposals: the matching [architecture decision records](docs/adr/README.md) have status Proposed and wait for the project owner's confirmation. Only the license terms are decided: Apache-2.0 for code, CC BY 4.0 for documentation, DCO 1.1 for contributions, no CLA. Every date is a target date, not a commitment.
+
 ## Summary
 
 Excubitor is an open-source platform that covers the full lifecycle of a production incident: detection, dispatching the on-call responder, coordinating the response, and learning from it. The name Excubitor is a working name and is not final.
@@ -13,7 +15,7 @@ Four decisions shape the entire design:
 - **One Go binary, and one required dependency: PostgreSQL.** No Redis and no message broker in the default configuration.
 - **The alert → page hot path is isolated.** If analytics, AI, or the status page fail, paging keeps running.
 - **Reuse first, build second.** Only the parts that are the product's own value are written from scratch: routing, on-call schedules, escalation, and the incident lifecycle.
-- **Six phases, each shipping a release that is usable in production.** The paging core is estimated at 10–12 weeks for one full-time engineer.
+- **Milestones M0 to M6, each release carrying a maturity label (preview, alpha, beta, stable).** M0 and M1 are estimated at 535.5 person-days.
 
 Compared with existing systems, Excubitor differs in one combination: full-lifecycle scope like OneUptime, a footprint as light as GoAlert, and Telegram on equal footing with Slack. The survey of 16 systems, the acceptance criteria for each requirement, and the sources are in [Excubitor: clarified requirements and differentiators](requirements-and-differentiators.md); the case for investors and contributors is in [Why Excubitor](why-excubitor.md).
 
@@ -31,7 +33,7 @@ Six principles that cut effort without cutting scope:
 2. **Open standards instead of proprietary formats.** Alertmanager-style webhooks for alerts, iCal for schedules, OIDC for login, OpenAPI for the API.
 3. **Integrations are data, not code.** Each alert source is a payload-mapping template; adding a new source does not require a rebuild.
 4. **ChatOps first, web second.** Slack and Telegram are the primary interface during incident response, so in the early phases the web UI only needs the configuration part.
-5. **API-first, with code generated from the spec.** The server stubs, web client, CLI, and Terraform provider are all generated from a single OpenAPI file.
+5. **API-first, with code generated from the spec.** The server stubs and web client are generated from a single OpenAPI file; the CLI and Terraform provider are hand-written, calling a Go client generated from the spec.
 6. **Deliberate deferral.** The mobile app, SAML, multi-region, and AI have extension points in the design but are not built until their phase.
 
 ## Users and use cases
@@ -63,7 +65,7 @@ Main use cases:
 
 ## Functional requirements
 
-The system has 6 modules with 42 requirements, plus 7 additional requirements (group N) proposed after surveying existing systems; P0 is required for the module to be usable, P1 is needed for serious production use, and P2 is an extension. The phase column matches the roadmap at the end of this document.
+The system has 6 modules with 42 requirements, plus 7 additional requirements (group N) proposed after surveying existing systems; P0 is required for the module to be usable, P1 is needed for serious production use, and P2 is an extension. The priority and phase columns below are the original ones: [docs/implementation-analysis.md](docs/implementation-analysis.md) (section 3) proposes MoSCoW per release in their place, and the current milestones are in [ROADMAP.md](ROADMAP.md).
 
 ### A. Signals
 
@@ -222,13 +224,13 @@ All three are off by default. The operator chooses the model, using an API key o
 
 | ID | Description |
 | --- | --- |
-| F1 | Everything that can be done in the UI can be done through the REST API, which is described with OpenAPI 3.1. The web client, CLI, and Terraform provider are generated from this same spec. |
-| F2 | Every table carries `organization_id` from the start. The first release runs one organization per deployment; adding multi-tenancy later will not require a migration. |
+| F1 | Everything that can be done in the UI can be done through the REST API, which is described with OpenAPI 3.1. The web client is generated from this same spec; the CLI and Terraform provider are hand-written, calling a Go client generated from the spec. |
+| F2 | Every table carries `organization_id` from the start. One organization per installation until 1.0; `organization_id` is in every unique key and composite foreign key. |
 | F3 | Outgoing webhooks for alert and incident events, HMAC-signed, with retries and backoff. This is also how notification channels are added outside the core. |
 | F4 | OIDC login. SAML and LDAP go through Dex or Keycloak placed in front. |
 | F5 | Four roles assigned per team: admin, team manager, on-call responder, viewer. People outside a team cannot edit that team's schedules and policies. GoAlert has only two roles, user and admin. |
 | F6 | Records who changed what and when, for every configuration change. Part of the open-source edition; OneUptime keeps its audit log in the Enterprise edition. |
-| F7 | An official Terraform provider generated from the OpenAPI spec that manages the entire configuration. GoAlert has only a community provider; Keep has none. |
+| F7 | An official Terraform provider, hand-written and calling a Go client generated from the OpenAPI spec, that manages the entire configuration. GoAlert has only a community provider; Keep has none. |
 | F8 | Imports users, teams, schedules, escalation policies, services, and integrations from PagerDuty, Opsgenie, and Grafana OnCall. History is not carried over; the tool prints a table mapping old webhook URLs to new ones. |
 
 ### N. Additional requirements
@@ -236,7 +238,7 @@ All three are off by default. The operator chooses the model, using an API key o
 | ID | Description |
 | --- | --- |
 | N1 | A source that currently sends to PagerDuty only needs its URL and key changed to send to Excubitor, with no other changes to the configuration on the source side. |
-| N2 | The Opsgenie and Grafana OnCall importers are available in phase 1, because Opsgenie shuts down on 5 April 2027 while F8 sits in phase 3. |
+| N2 | A standalone Opsgenie capture tool ships in M0 (v0.1.0); the Grafana OnCall importer is a Must at beta; the importer for saved Opsgenie JSON is a Should at beta. |
 | N3 | A release passes only when every ChatOps action available in Slack is also available in Telegram. |
 | N4 | Push to phones through self-hosted ntfy or Gotify, with no dependency on the project's relay. Grafana OnCall OSS users lost push when Grafana's relay was cut off. |
 | N5 | SMS and voice calls go through a provider interface, so that providers other than Twilio can be added in markets where Twilio's coverage is poor. |
@@ -245,26 +247,26 @@ All three are off by default. The operator chooses the model, using an API key o
 
 ## Non-functional requirements
 
-The most important requirement is to never lose an alert and never go silent when the system itself fails. The numbers below are design targets and need benchmarks to confirm them.
+The most important requirement is to not lose an alert as long as PostgreSQL does not lose committed data, and never go silent when the system itself fails. The numbers below are design targets and need benchmarks to confirm them.
 
 | Category | Target |
 | --- | --- |
 | No lost alerts | Write to the DB before returning 2xx; at-least-once processing |
 | Latency from alert to first notification | p99 under 10 seconds, excluding the channel provider |
-| Hot path availability | 99.95% per month with 2 or more replicas |
+| Hot path availability | Reference SLO: Single profile 99.5% per month (not a commitment); HA profile 99.95% per month |
 | Ingest throughput | 500 alerts/second on one 2 vCPU node |
-| Notification delivery | Retries with backoff, automatic switch to a fallback channel, no duplicate sends |
-| HA | Stateless replicas; the scheduler elects a leader with a Postgres advisory lock |
+| Notification delivery | Retries with backoff, automatic switch to a fallback channel; each notification created exactly once, sent at least once |
+| HA | Stateless replicas; no leader for correctness; timer table scanned every second |
 | Recovery | RPO under 1 minute, RTO under 5 minutes with a Postgres standby |
 | Self-monitoring | Exposes `/metrics`; sends a heartbeat to an external check |
 | Security | Secrets encrypted at rest; scoped tokens; rate limiting; every configuration change audited |
 | Privacy | Phone numbers are visible only to the account owner and admins |
-| Installation | One Docker Compose command; Helm chart; migrations run automatically at startup |
+| Installation | Two commands, `init` then `up`; a separate `migrate` command; Helm chart at M2 |
 | Minimum resources | The all-in-one deployment runs on 1 vCPU and 512 MB of RAM |
 | UI languages | English and Vietnamese |
 | Data retention | Raw alert payloads are kept for 90 days; incidents, timelines, and audit logs are kept indefinitely; both are configurable |
 
-How these targets are measured: p99 latency is measured from the 202 response to the request being sent to the channel provider, at a background load of 50 alerts/second. Availability is measured with one synthetic alert per minute that travels the full hot path. The 500 alerts/second throughput is sustained for 10 minutes with ingest p99 under 200 ms. "No duplicate sends" means one notification per tuple (alert group, step, person, channel).
+How these targets are measured: p99 latency is measured from `received_at` to the request being sent to the channel provider, at a background load of 50 alerts/second. Availability is measured with one synthetic alert every 30 seconds that travels the full hot path. The 500 alerts/second throughput is sustained for 10 minutes with ingest p99 under 200 ms. "Created exactly once" means one notification per 7-part idempotency key (alert group, escalation run, loop number, step, person, channel, position in the personal rule).
 
 ## Overall architecture
 
@@ -273,33 +275,33 @@ Excubitor is a single Go binary that is started by role. A small deployment runs
 *Diagram: The alert → page hot path needs only PostgreSQL (architecture · 4 roles in one binary, 1 database)*
 
 + Excubitor: one binary, four roles
-  + api / ingest · receive webhooks · write to the DB before · returning 202
-  + worker · normalize, dedup · silence, routing · open alert group
-  + scheduler · compute who is on call · time escalations · one leader
-  + notifier · send, retry · switch to fallback channel · prevent duplicate sends
+  + ingest · receive webhooks · write to the DB before · returning 202
+  + engine · normalize, dedup · alert group state, routing · escalation, timers
+  + notifier · send from the outbox, retry · switch to fallback channel · lease on `sending`
+  + api · REST API, web UI · inbound chat gateway
 + Alert sources · Alertmanager, Grafana, webhook
 + Notification channels · Slack, Telegram, email, SMS, push
-+ PostgreSQL · data, job queue, leader-election lock
-+ Off the hot path · web UI, analytics, status page, AI
-+ Alert sources → api / ingest
-+ api / ingest → worker
-+ worker → scheduler
-+ scheduler → notifier
++ PostgreSQL · data, hot path queues (inbox, timer, outbox)
++ Off the hot path · background jobs on River, analytics, status page, AI
++ Alert sources → ingest
++ ingest → engine
++ engine → notifier
 + notifier → Notification channels
++ Notification channels → api
 + Excubitor: one binary, four roles ↔ PostgreSQL
 + PostgreSQL → Off the hot path
 
-An alert travels left to right through the four roles; all state lives in PostgreSQL, so if any replica dies, another replica picks up exactly where it left off.
+An alert travels left to right through `ingest`, `engine` and `notifier`, and `api` serves the REST API, the web UI and inbound chat actions; all state lives in PostgreSQL, so if any replica dies, another replica picks up exactly where it left off.
 
 - **Write first, process later.** Ingest only authenticates and writes, so it keeps up during an alert storm.
-- **The queue lives in Postgres.** Jobs are enqueued in the same transaction as the data and are not lost when the process crashes.
-- **The scheduler has only one leader.** The leader holds an advisory lock; another replica takes over within seconds if the leader is lost.
-- **Everything off the hot path is read-only.** The web UI, analytics, status page, and AI share the database, but their failure does not block paging.
-- **A path to scale under heavy load.** Split the roles into separate processes, add read replicas for reporting, and optionally use NATS JetStream when the queue outgrows Postgres.
+- **The queue lives in Postgres.** The hot path queues are domain tables in PostgreSQL (inbox, timer, outbox); River handles background work only.
+- **No leader is needed for correctness.** A timer table is scanned every second and rows are claimed with `FOR UPDATE SKIP LOCKED`.
+- **Everything off the hot path is kept away from paging.** Background jobs, analytics, the status page, and AI share the database, but each role has its own connection pool and statement timeout, so a slow query or a failure there does not block paging.
+- **A path to scale under heavy load.** Split the roles into separate processes and add read replicas for reporting.
 
 ## Core data model
 
-The model revolves around four clusters: organization and people, signals, dispatch, and incidents. Every table carries `organization_id` so that multi-tenancy will not require a migration later.
+The model revolves around four clusters: organization and people, signals, dispatch, and incidents. Every table carries `organization_id`, which is in every unique key and composite foreign key; one organization per installation until 1.0.
 
 | Cluster | Entities | Main contents |
 | --- | --- | --- |
@@ -323,7 +325,7 @@ Four modeling choices that reduce effort later on:
 - **Page per `alert_group`, not per `alert_event`.** A thousand alerts with the same fingerprint result in only one page.
 - **On-call schedules store rules, not individual shifts.** Who is on call is computed at query time from `rotation` and `override`, so editing a schedule does not require regenerating data.
 - **`timeline_event` is the single source for postmortems and analytics.** No separate data pipeline is needed; MTTA and MTTR are queries on this table.
-- **`notification` has a unique key on `idempotency_key`.** Even if two replicas process the same escalation step, it is sent only once.
+- **`notification` has a unique key on a 7-part `idempotency_key`.** Even if two replicas process the same escalation step, the notification is created only once.
 
 ## Main processing flows
 
@@ -332,10 +334,10 @@ Two flows determine the product's value: alert to page, and the incident lifecyc
 ### Alert to page
 
 1. The source sends a webhook to `/v1/integrations/{token}/alerts`.
-2. Ingest authenticates the token, writes the `alert_event` and a job in the same transaction, and returns 202.
-3. The worker normalizes the payload with the integration's template and computes the fingerprint.
+2. Ingest authenticates the token, writes the `alert_event` (the inbox row), and returns 202 after the commit.
+3. The engine normalizes the payload with the integration's template and computes the fingerprint.
 4. If the fingerprint matches an open `alert_group`: increment the counter and stop.
-5. If it matches a silence or maintenance window: mark it suppressed and stop.
+5. If it matches a silence or maintenance window: the alert group is still always created (step 7); suppressed is a flag evaluated when a notification is created.
 6. Routing selects the service and escalation policy.
 7. Create an `alert_group` in the firing state and schedule the first escalation step.
 8. When a step comes due: compute who is on call from the schedule, apply personal notification rules, and create the `notification` records.
@@ -363,7 +365,7 @@ The core knows only two interfaces: an alert source is a template, and a notific
 
 | Direction | Integration | Approach |
 | --- | --- | --- |
-| Inbound | Alertmanager, Grafana, generic webhook | Built-in templates, phase 1 |
+| Inbound | Alertmanager, Grafana, generic webhook | Built-in templates, M1a |
 | Inbound | CloudWatch, Datadog, Zabbix, Sentry, email | Additional templates, open to community contributions |
 | Outbound | Slack, Telegram, email | Notifiers in the core |
 | Outbound | SMS, voice calls | Twilio; users bring their own account |
@@ -372,7 +374,7 @@ The core knows only two interfaces: an alert source is a template, and a notific
 | Two-way | Slack, Telegram | ChatOps: ack, resolve, declare an incident, shift swap |
 | Two-way | Jira, GitHub Issues, Linear | Action item sync |
 | Identity | OIDC | SAML and LDAP go through Dex or Keycloak placed in front |
-| Configuration | Terraform provider, CLI | Generated from the OpenAPI spec |
+| Configuration | Terraform provider, CLI | Hand-written, calling a Go client generated from the OpenAPI spec |
 
 API conventions:
 
@@ -390,42 +392,33 @@ Only five components need to be written from scratch; the rest are existing libr
 | Component | Choice | Reason |
 | --- | --- | --- |
 | Backend | Go | One static binary, good concurrency, familiar to the infrastructure community |
-| Database | PostgreSQL 15 or later | Data, queue, and leader lock in one place |
-| Job queue | River | Runs on Postgres; enqueues in the same transaction as the data |
+| Database | PostgreSQL 16 or later | Data and queues in one place |
+| Job queue | River for background work only; hot path on domain tables | Runs on Postgres; no job per event on the hot path |
 | DB access | pgx and sqlc | Hand-written SQL, generated Go code, no ORM |
 | API | chi and oapi-codegen | Spec first; server stubs and clients are generated |
 | Mapping templates | CEL (cel-go) | Safe expressions, no arbitrary code execution |
-| Schedule recurrence | rrule-go | The iCal RRULE standard for recurrence; rotation logic written in-house |
+| Schedule recurrence | Recurrence written in-house; an RRULE library only for iCal | Rules in local time with an IANA time zone; `rrule-go` is no longer maintained |
 | Login | go-oidc | One protocol; SAML and LDAP are delegated to Dex |
 | Web | React, TypeScript, Vite, TanStack Query, shadcn/ui | API client generated from the spec; ready-made components |
 | Mobile | Flutter | One codebase for iOS and Android |
 | Chat | slack-go, Telegram Bot API | The official or most widely used SDK |
 | Observability | Prometheus client, OpenTelemetry SDK | Industry standards |
 | Similar-incident search | pgvector | No new database added for AI |
-| Packaging | Docker image, Compose, Helm chart | The three most common ways to install |
+| Packaging | Docker image and Compose; Helm chart at M2 | The three most common ways to install |
 
 ## Roadmap and effort estimate
 
-The full scope is estimated at 46–58 person-weeks, split into six phases; the paging core alone is usable in production after 10–12 weeks. The estimate assumes one experienced engineer working full-time, with a margin of error of about ±30%.
-
-| Phase | Scope | Effort (person-weeks) | Completion criteria |
-| --- | --- | --- | --- |
-| 1. Paging core | A1–A5, B1–B9, F1–F2; minimal configuration web UI; Docker Compose | 10–12 | An alert goes from Alertmanager to Slack or Telegram in under 10 seconds; escalation is correct in simulated-time tests; two replicas do not send duplicates |
-| 2. Incident coordination | A6, C1–C6, F3; full ChatOps | 8–10 | Run a simulated incident end to end without leaving Slack |
-| 3. Platform | A7, B10, F4–F8 | 6–8 | Rebuild the entire configuration with Terraform; import a sample PagerDuty export |
-| 4. Mobile | B11; push relay | 8–10 | Urgent push overrides silent mode on iOS and Android |
-| 5. Learning | C7, D1–D4 | 6–8 | Postmortems are generated from the timeline with no manual entry; the status page updates itself from incidents |
-| 6. Extensions | A8, D5, E1–E3 | 8–10 | Burn-rate alerts run on a real SLO; AI incident summaries in the chat channel |
+This section used to hold a six-phase plan estimated at 46–58 person-weeks. That estimate is withdrawn: the schedule is in [ROADMAP.md](ROADMAP.md) and the task list in [docs/backlog.md](docs/backlog.md). The backlog holds 407 tasks and 1,144.5 person-days across milestones M0 to M6: M0 129.5, M1 406 (535.5 together) and M2 to M6 609, the last a lower bound with no independent estimate. With 1 full-time engineer from 2027-01-04 the target dates are v0.1.0 (the Opsgenie raw capture tool, with no paging feature) on 2027-03-03 with medium confidence, alpha (v0.2.0) on 2028-08-15 and beta (v0.3.0) on 2029-10-09, both with low confidence. These are target dates, not commitments. Phase numbers that remain elsewhere in this document refer to the original plan (1 paging core, 2 incident coordination, 3 platform, 4 mobile, 5 learning, 6 extensions); milestones M0 to M6 replace them.
 
 The three choices that save the most effort:
 
-- **ChatOps first** lets most of the incident-response web UI be deferred until after phase 2.
+- **ChatOps first** lets most of the incident-response web UI be deferred until after M2.
 - **Template-based integrations** turn each new alert source from a few days of coding into a few hours of configuration.
-- **Code generation from OpenAPI** folds writing the web client, CLI, and Terraform provider into maintaining one spec file.
+- **Code generation from OpenAPI** produces the server stubs, the web client and the Go client that the hand-written CLI and Terraform provider call.
 
-Phases 3 and 4 can be swapped: a team targeting enterprises does the platform first; a team targeting small teams does mobile first.
+M3 comes before M4: M4 starts only when there are at least 2 maintainers and a named owner for the Apple and Google accounts and the push relay.
 
-The estimate above does not include group N. If N1, N2, N4, N5, and N7 are accepted into phase 1, the 10–12 week figure will grow and needs to be re-estimated. The Opsgenie shutdown date of 5 April 2027 is about 15 weeks from 24 December 2026.
+Group N is placed in the milestones by the MoSCoW table in [docs/implementation-analysis.md](docs/implementation-analysis.md) (section 3). The Opsgenie shutdown date of 2027-04-05 is 13 weeks and 60 working days from the start date 2027-01-04, and M0 alone needs 129.5 person-days, so no paging release fits before that date. The implementation analysis proposes, pending the project owner's confirmation, to target only the raw capture tool (v0.1.0) before the deadline.
 
 ## Risks and open decisions
 
@@ -433,10 +426,10 @@ The biggest risk is scope: this is the workload of a commercial product, so the 
 
 | Risk | Consequence | Mitigation |
 | --- | --- | --- |
-| Scope exceeds what a small team can deliver | The project is left unfinished, with no usable release | Each phase ships a production release; integrations are open to the community |
+| Scope exceeds what a small team can deliver | The project is left unfinished, with no usable release | Each milestone ships a release with a maturity label; integrations are open to the community |
 | The paging system itself fails | An incident happens and nobody is paged | Run multiple replicas; heartbeat to an external check; fallback channels |
-| Duplicate or missed sends when running multiple replicas | On-call responders lose trust | Unique key on `idempotency_key`; advisory lock; testing with two replicas from phase 1 |
-| Shifts computed incorrectly because of time zones and daylight saving time | The wrong person is paged | Store and compute in UTC; property-based tests for the schedule calculator |
+| Duplicate or missed sends when running multiple replicas | On-call responders lose trust | 7-part idempotency key; lease on `sending`; testing with two replicas from M0 |
+| Shifts computed incorrectly because of time zones and daylight saving time | The wrong person is paged | Rules stored in local time with an IANA time zone; instants in UTC; property-based tests for the schedule calculator |
 | The push relay becomes a central point of dependency | Self-hosted users lose push if the relay stops | Open-source relay that can be self-hosted; Telegram as an alternative channel |
 | SMS and voice call costs and regulations vary by country | Unusable in some markets | Users bring their own provider account; an interface for adding providers |
 | Slack changes its API or tightens limits | ChatOps is disrupted | A chat abstraction layer; Telegram on equal footing from the start |
@@ -444,12 +437,12 @@ The biggest risk is scope: this is the workload of a commercial product, so the 
 Decisions to settle before any code is written:
 
 - [ ] Project name and GitHub organization name (Excubitor, `excubitorhq` or `excubitor-ops`)
-- [ ] License: Apache-2.0 or AGPL-3.0
-- [ ] True multi-tenancy, or one organization per deployment
+- [x] License: Apache-2.0 for code, CC BY 4.0 for documentation, DCO 1.1 for contributions, no CLA (decided)
+- [ ] True multi-tenancy, or one organization per deployment. Proposed in [docs/implementation-analysis.md](docs/implementation-analysis.md), pending the project owner's confirmation: one organization per installation until 1.0
 - [ ] CEL or Go templates for payload mapping
 - [ ] Flutter or React Native for mobile
 - [ ] Sustainability model: purely community, or with a cloud edition as well
-- [ ] Whether to target Opsgenie users before the 5 April 2027 deadline; if so, pull the importer (N2) forward into phase 1
+- [ ] Whether to target Opsgenie users before the 5 April 2027 deadline. Proposed in [docs/implementation-analysis.md](docs/implementation-analysis.md), pending the project owner's confirmation: no replacement before 2027-04-05; only the raw capture tool is targeted before the deadline
 - [ ] Build new, or contribute to GoAlert or Fluidify Regen
 - [ ] Whether the first target users use Telegram or Slack
 - [ ] Approve requirement group N and the default values in the detailed feature descriptions section
