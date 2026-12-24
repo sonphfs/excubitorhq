@@ -61,6 +61,30 @@ This page describes [schema-v0.sql](schema-v0.sql), the draft PostgreSQL schema 
 | `silence` | Label matchers and a time range (M1b) | A4, ADR-0008, EXC-305 |
 | `audit_log` (append-only) | Who changed what and when (written from M1b) | F6, N25, ADR-0030 |
 
+## Diagrams
+
+These five diagrams are drawn from `schema-v0.sql` by `tools/diagrams/generate.py`, so they show every table, column, primary key and foreign key of the file. The first is the map; the other four show the columns of one area each.
+
+![Schema v0: 34 tables in six areas](../diagrams/schema-overview.svg)
+
+Editable source: [schema-overview.drawio](../diagrams/schema-overview.drawio).
+
+![Schema v0: identity and access](../diagrams/schema-identity.svg)
+
+Editable source: [schema-identity.drawio](../diagrams/schema-identity.drawio).
+
+![Schema v0: schedules and escalation policies](../diagrams/schema-oncall.svg)
+
+Editable source: [schema-oncall.drawio](../diagrams/schema-oncall.drawio).
+
+![Schema v0: services, ingestion and alert groups](../diagrams/schema-alerting.svg)
+
+Editable source: [schema-alerting.drawio](../diagrams/schema-alerting.drawio).
+
+![Schema v0: notifications and chat](../diagrams/schema-notification.svg)
+
+Editable source: [schema-notification.drawio](../diagrams/schema-notification.drawio).
+
 ## Main relations
 
 The diagram shows the main relations. `organization_id` is part of every key and is left out for readability, as are the sign-in tables, `idempotency_key`, `silence` and `audit_log`. The dotted lines to `alert_event` are plain columns, not foreign keys.

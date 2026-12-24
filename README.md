@@ -198,6 +198,8 @@ The project is at the stage where one good comment changes more than a thousand 
 
 ## Documentation
 
+![Documentation map](docs/diagrams/documentation-map.svg)
+
 | Document | Contents |
 | --- | --- |
 | [Design highlights](docs/design-highlights.md) | The design in pictures: seven design choices, the journey of one alert, failure behavior, and how each claim is checked |
