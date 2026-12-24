@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-24. Acceptance is tracked by task EXC-115 (milestone M0), which also builds the generation pipeline. The project has no code yet, and the generator has not been run against a spec of this project.
+Proposed, 2026-12-24. Acceptance is tracked by task EXC-115 (milestone M0), which also builds the generation pipeline. `make generate`, the CI check and the spec lint exist; the sample resource is not implemented yet.
 
 ## Context
 
@@ -27,8 +27,8 @@ The design also lists the API conventions without detail: REST with JSON, versio
 **Subset of OpenAPI 3.1.**
 
 - A construct may be used in the spec only when the pinned generator handles it correctly. "Correctly" means that a round-trip test exists: the generated server and the generated client exchange a value of that shape without loss.
-- The allow-list of constructs is produced in EXC-115 by running the pinned generator. A spec lint in CI rejects anything outside the list.
-- Proposed starting point, not yet verified against v2.9.0: plain `object`, `array`, `string`, `integer`, `number`, `boolean`; `enum`; `$ref` to named schemas under `components`; `required`; `nullable` values written as a two-entry `type` list. Kept out until verified: `oneOf` and `anyOf` without a discriminator, `if`/`then`/`else`, `patternProperties`, `unevaluatedProperties`, `prefixItems`, `$dynamicRef`, and webhooks.
+- The allow-list of constructs is in `internal/httpapi/spec_test.go`, a test that rejects anything outside of it. The round-trip test is `contract_test.go` beside it. [The API contract page](../design/api-contract.md) shows the list.
+- Left out on purpose, because the generated code surprises: `readOnly` turns a required field into an optional one, so a resource has separate schemas for reading and writing. Left out because nothing needs them yet: `null` types, `number`, `oneOf`, `anyOf`, `allOf`, `pattern`, webhooks.
 - Compatibility endpoints that copy another product's API sit outside the spec and are covered by golden tests (D25).
 
 **Errors.** Every error response uses RFC 9457 problem details with the media type `application/problem+json`.
@@ -73,8 +73,8 @@ A 429 or 503 response carries `Retry-After`. The 503 case when PostgreSQL is una
 
 - The format of resource identifiers and of timestamps in JSON is not decided by the sources. It is fixed with the skeleton spec.
 - Whether `Idempotency-Key` is required or optional on `POST`.
-- `PATCH`. The skeleton in `api/openapi.yaml` updates a resource with `PATCH` and accepts `Idempotency-Key` there. The rule above names only `POST`, `PUT` and `DELETE`. Whether updates use `PATCH` or `PUT`, and whether a `PATCH` takes the header, is fixed in EXC-115.
-- The skeleton does not yet declare a permission per operation, and it leaves out `null` types, which the starting point above allows as a two-entry `type` list.
+- `PATCH`. The spec updates a resource with `PATCH` and accepts `Idempotency-Key` there. The rule above names only `POST`, `PUT` and `DELETE`. The spec lint enforces what the spec does; the project owner confirms it when this ADR is accepted.
+- The spec does not yet declare a permission per operation.
 - The TypeScript client generator for the web UI is not evaluated.
 
 ## Consequences

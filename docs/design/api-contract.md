@@ -2,7 +2,7 @@
 
 This page states the conventions of the REST API and describes the skeleton in [api/openapi.yaml](../../api/openapi.yaml). It prepares the document part of backlog task EXC-115 in the [backlog](../backlog.md). The decision record is [ADR-0014](../adr/0014-api-contract.md), which has the status Proposed.
 
-> **Status: draft, 2026-12-24.** No server implements this contract. The code generator, `make generate` and the CI check of EXC-115 do not exist yet. Everything here is a proposal until ADR-0014 is accepted.
+> **Status: draft, 2026-12-24.** The server implements `/ingest/generic` only. The server stub and the Go client are generated from the spec, and CI fails when they are stale. The conventions are proposals until ADR-0014 is accepted.
 
 ## Conventions
 
@@ -19,7 +19,7 @@ This page states the conventions of the REST API and describes the skeleton in [
 | Idempotency | `POST` and `PATCH` requests accept an `Idempotency-Key` header; `DELETE` does not take it, as ADR-0014 proposes. A repeat with the same key returns the stored result. The same key with a different request gets 422; a repeat while the first is running gets 409 | EXC-115; status codes proposed |
 | Authentication | A session cookie or a bearer API token for the configuration API. An integration token for ingest, which is refused everywhere else | [ADR-0030](../adr/0030-authentication-in-first-releases.md) |
 | Overload and outage | 429 and 503 carry `Retry-After`. Ingest returns 413 for a body over the limit (1 MiB by default) | Design corrections D19 and D21 |
-| OpenAPI subset | No `oneOf`, `anyOf`, `allOf`, discriminators, `null` types or webhooks section, so that the pinned generator (oapi-codegen, section 5 of the [implementation analysis](../implementation-analysis.md)) handles the document | Design correction D25 |
+| OpenAPI subset | Only the constructs listed below ([ADR-0014](../adr/0014-api-contract.md)) | Design correction D25 |
 
 Compatibility endpoints that follow another vendor's format, such as the PagerDuty Events API v2 endpoint of requirement N1, stay outside this document ([ADR-0032](../adr/0032-alert-source-integration-model.md)).
 
@@ -31,11 +31,24 @@ Compatibility endpoints that follow another vendor's format, such as the PagerDu
 - One sample resource with full CRUD, `teams`: list, create, get, update, delete. Its fields match the `team` table of [schema-v0](schema-v0.md).
 - The three ingest endpoints of task EXC-151 as stubs that return 202: `/ingest/generic`, `/ingest/alertmanager` and `/ingest/grafana`. Their request body is a free-form JSON object.
 
-## How it was checked
+## Change the spec
 
-- The file parses as YAML (checked with Ruby's YAML parser on 2026-12-24).
-- A script confirmed that every `$ref` resolves, every operation has a unique `operationId`, no shared component is unused, and none of the excluded constructs appears.
-- **No OpenAPI linter was run, and no code was generated from the file.** Whether the pinned generator accepts it is checked in EXC-115.
+1. Edit `api/openapi.yaml`.
+2. Run `make generate`. It writes `internal/httpapi/gen/server.go`, the server stub without the ingest endpoints, and `internal/apiclient/client.go`, the client. It needs Go and [sqlc](../store.md).
+3. Commit the spec and the generated code together. `make generate-check` fails in CI when they do not match.
+
+Ingest endpoints have no generated stub: they store the body byte for byte, even when it is not JSON. A test sends an alert through the generated client to tie them to the spec.
+
+| Allowed | Notes |
+| --- | --- |
+| `object` with `properties` and `required`; `additionalProperties: true` for free-form data | Property names in `snake_case` |
+| `array` with `items`; `boolean`; `integer` with the format `int32` or `int64` | |
+| `string`, also with the format `uuid` or `date-time`, or an `enum` | |
+| `$ref` to a component, alone in its object | |
+| Parameters in the path, the query or a header; response headers | |
+| `minLength`, `maxLength`, `minimum`, `maximum`, `default` | The generator ignores them. The handler has to check them |
+
+The tests in `internal/httpapi` reject everything else. They also check that every operation has a security scheme, that errors are problem details, that 429 and 503 have `Retry-After`, and that a list takes `cursor` and `limit`. To add a construct, extend the list in `spec_test.go` and exchange a value of it in `contract_test.go`.
 
 ## Not yet specified
 
@@ -47,4 +60,3 @@ Compatibility endpoints that follow another vendor's format, such as the PagerDu
 6. **Limits.** The default and maximum page size (50 and 200 in the skeleton) and field lengths are placeholders.
 7. **Concurrent updates.** No `ETag` or `If-Match` is defined.
 8. **Every other resource**, the sign-in endpoints, the "who is on call" API and the expression test API. They arrive with their M1a tasks.
-9. **Generator details.** The pinned version, and whether the document must be lowered to OpenAPI 3.0 for it.

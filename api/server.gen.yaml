@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# oapi-codegen: the server stub (ADR-0014). Run "make generate".
+package: gen
+generate:
+  chi-server: true
+  strict-server: true
+  models: true
+output-options:
+  # app/ingest stores a payload byte for byte, even one that is not JSON, so
+  # it reads the body itself.
+  exclude-tags:
+    - ingest

@@ -12,6 +12,9 @@ PKG := github.com/sonphfs/excubitorhq
 # CI and a local run use the same source.
 ACTIONLINT := github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 GITLEAKS := github.com/zricethezav/gitleaks/v8@v8.30.1
+# Its output changes between releases: change the version in a pull request of
+# its own (ADR-0014).
+OAPI_CODEGEN := github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0
 GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.11.0
 # osv-scanner takes too long to build from source, so its released binary has
 # to be installed. The security scan workflow pins the version and checksum.
@@ -39,13 +42,18 @@ all: lint test build
 lint:
 	$(GOLANGCI_LINT) run ./...
 
-# Write the generated code again. Needs sqlc.
+# Write the generated code again: queries, API server stub and API client.
+# Needs sqlc.
 generate:
 	$(SQLC) generate
+	$(GO) run $(OAPI_CODEGEN) -config api/server.gen.yaml -o internal/httpapi/gen/server.go api/openapi.yaml
+	$(GO) run $(OAPI_CODEGEN) -config api/client.gen.yaml -o internal/apiclient/client.go api/openapi.yaml
 
 # Fail if the generated code does not match its sources.
 generate-check:
 	$(SQLC) diff
+	$(GO) run $(OAPI_CODEGEN) -config api/server.gen.yaml api/openapi.yaml | diff internal/httpapi/gen/server.go -
+	$(GO) run $(OAPI_CODEGEN) -config api/client.gen.yaml api/openapi.yaml | diff internal/apiclient/client.go -
 
 # Prove on wrong samples that the lint rules still catch their case.
 lint-test:
