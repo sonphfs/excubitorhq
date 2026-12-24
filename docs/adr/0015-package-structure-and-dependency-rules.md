@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-24. Acceptance is tracked by task EXC-110 (milestone M0), which merges this ADR with the repository skeleton; the lint rules are task EXC-064. The skeleton exists: `cmd/excubitor`, `internal/app`, `internal/clock`, `internal/importer` and `internal/version`. The rest of the tree below is a plan.
+Proposed, 2026-12-24. Acceptance is tracked by task EXC-110 (milestone M0), which merges this ADR with the repository skeleton; the lint rules are task EXC-064. The skeleton exists: `cmd/excubitor`, `migrations`, `internal/app`, `internal/clock`, `internal/importer`, `internal/platform/db`, `internal/platform/queue` and `internal/version`. The rest of the tree below is a plan.
 
 ## Context
 
@@ -97,7 +97,7 @@ internal/
 | 7 | Pure core, `store`, `notify`, `auth` | Nothing from the edges | `httpapi`, `chat`, `apiclient` | Proposed |
 | 8 | `httpapi/gen`, `apiclient` | What the generator emits | Hand edits; these files are generated (ADR-0014) | EXC-115 |
 | 9 | `app/*`, `cmd/excubitor` | Any package | Business rules; wiring only | Proposed |
-| 10 | The whole module | Packages under `internal/` | A public package outside `cmd/` | Implementation analysis, section 6.3 |
+| 10 | The whole module | Packages under `internal/` | A public package outside `cmd/`, except `migrations`, which only embeds the SQL files | Implementation analysis, section 6.3 |
 
 The diagram shows the allowed direction of imports. An arrow means "may import". No arrow leads from the pure core or from the channel adapters to `store`.
 
