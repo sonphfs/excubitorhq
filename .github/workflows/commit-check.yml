@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Checks the commit of every pull request against CONTRIBUTING.md: exactly
+# one commit, a Conventional Commits message, a DCO sign-off, and a title
+# equal to the commit's first line (backlog task EXC-073).
+name: Commit check
+
+on:
+  pull_request:
+    branches:
+      - main
+    # "edited" reruns the check when the title changes.
+    types: [opened, reopened, synchronize, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  commit:
+    name: Commit message and DCO
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the pull request with its history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the commit
+        # Pull request data reaches the script only through the environment,
+        # so a crafted title cannot inject shell commands.
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: sh .github/scripts/check-commit.sh

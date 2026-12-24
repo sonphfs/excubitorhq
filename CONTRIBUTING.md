@@ -76,7 +76,7 @@ Closes #12
 Signed-off-by: Your Name <you@example.com>
 ```
 
-The `commit-msg` hook rejects a message that breaks the first-line format, lacks the blank line, or contains Vietnamese characters. Fix the message instead of bypassing the hook with `--no-verify`.
+The `commit-msg` hook rejects a message that breaks the first-line format, lacks the blank line, or contains Vietnamese characters. The `Commit check` workflow applies the same rules to every pull request, and also checks that it has one commit, a sign-off and a matching title. Fix the message instead of bypassing the hook with `--no-verify`.
 
 ## Pull requests
 

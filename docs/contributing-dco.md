@@ -2,7 +2,7 @@
 
 Excubitor accepts contributions under the Developer Certificate of Origin (DCO) 1.1. You sign off each commit with `git commit -s`, and you never sign a Contributor License Agreement (CLA).
 
-This page is a proposed addition to [CONTRIBUTING.md](../CONTRIBUTING.md), which holds the rest of the contribution rules. The project is in the design phase and has no code yet. Two things are planned in milestone M0 and do not exist yet: a `DCO` file in the repository with the official text (EXC-016), and an automated check that blocks a pull request whose commit lacks a sign-off (EXC-073). No pull request from outside the project is merged before that check runs. Sign off your commits now anyway, so nothing has to be fixed later.
+This page is a proposed addition to [CONTRIBUTING.md](../CONTRIBUTING.md), which holds the rest of the contribution rules. The official text is in the [DCO](../DCO) file. The `Commit check` workflow fails on a pull request whose commit lacks a sign-off that matches its author, and such a pull request is not merged.
 
 ## What the DCO is
 
