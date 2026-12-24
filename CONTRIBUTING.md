@@ -61,7 +61,7 @@ Commit messages are in English and follow [Conventional Commits 1.0.0](https://w
 - **Scope** is optional and lowercase, and names the area touched: `docs(roadmap): ...`.
 - **Description** starts with a lowercase imperative verb ("add", "fix", "remove") and has no trailing period. The whole first line is at most 72 characters.
 - **Body** follows a blank line, is wrapped at about 72 columns, and says what changed and why, not how.
-- **Footers** come last: `BREAKING CHANGE: <what breaks>` (or `!` before the colon) for a breaking change, and `Closes #123` or `Refs #123` for issues.
+- **Footers** come last: `BREAKING CHANGE: <what breaks>` (or `!` before the colon) for a breaking change, `Closes #123` or `Refs #123` for issues, and then the `Signed-off-by:` line that `git commit -s` adds.
 
 Example:
 
@@ -73,6 +73,7 @@ latency target and the duplicate-send check so the phase can be
 accepted or rejected.
 
 Closes #12
+Signed-off-by: Your Name <you@example.com>
 ```
 
 The `commit-msg` hook rejects a message that breaks the first-line format, lacks the blank line, or contains Vietnamese characters. Fix the message instead of bypassing the hook with `--no-verify`.
@@ -89,4 +90,4 @@ Every pull request is reviewed by a code owner listed in [.github/CODEOWNERS](.g
 
 ## Licensing
 
-Contributions are accepted under the same terms as the project: Apache-2.0 for the product and CC BY 4.0 for the documentation. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Contributions are accepted under the same terms as the project: Apache-2.0 for the product and CC BY 4.0 for the documentation. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Sign off every commit with `git commit -s` (DCO 1.1); there is no CLA. See [docs/contributing-dco.md](docs/contributing-dco.md).
