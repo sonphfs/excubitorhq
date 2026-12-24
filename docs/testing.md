@@ -66,7 +66,7 @@ Rules:
 - A property test prints the seed or the failing input. The failing case is added to the regression cases in the repository before the fix is merged.
 - Tests do not call `time.Now`, `time.Sleep` or `time.After`. Lint blocks these outside the `clock` package (EXC-116); [ADR-0012](adr/0012-time-source-and-simulated-time.md) proposes extending the list.
 - Tests do not reach the network outside the test process and its fakes.
-- CI runs the suite on PostgreSQL 16 and 19 on every pull request, and on 16 to 19 every night ([postgres.yml](../.github/workflows/postgres.yml)). The full matrix of PostgreSQL 16, 17, 18, 19 and PgBouncer is quality gate 7.
+- CI runs the suite on PostgreSQL 16 and 19 on every pull request, and on 16 to 19 every night ([postgres.yml](../.github/workflows/postgres.yml)). The same jobs start PgBouncer in transaction mode, and one test runs two replicas through it. The full matrix is quality gate 7.
 
 ## Test infrastructure
 
@@ -121,6 +121,7 @@ docker run --rm -p 8081:8081 excubitor-fake-telegram
 - `internal/notify/notifytest` is the fake notifier. It records every send, and can fail or hang on request. Tests of escalation and of the outbox assert on that record.
 - `apptest.New(t, 2)` in `internal/app/apptest` starts two replicas inside one test. Each has its own connections and its own fake notifier; they share one database and one fake clock. `Tick` lets time pass and waits until every loop is at rest. A replica runs the roles `engine` and `notifier`; `Alert` stores an event as `ingest` does. The helper is the base for the duplicate and loss tests: at alpha, 1,000 events with one fingerprint through two replicas create 1 alert group and 1 page; at beta, quality gate 4.
 - Three sample tests run in CI: 200 alerts are sent once each, a second replica takes over after the lease of a hanging one, and a stopped replica leaves the work to the other.
+- `apptest.NewConnected` chooses the connection. With hints, a test shows that alerts are sent while the fake clock stands still. Through PgBouncer, 200 alerts are again sent once each; `EXCUBITOR_TEST_PGBOUNCER_URL` names the PgBouncer, and without it this test is skipped.
 - The vertical slice from webhook to Telegram (EXC-113) has an automated test that uses the fake Telegram.
 
 ## Property tests for schedules

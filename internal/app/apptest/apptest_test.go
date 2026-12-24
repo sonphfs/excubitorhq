@@ -13,7 +13,36 @@ import (
 // ADR-0006 promises no duplicate while nothing fails.
 func TestTwoReplicasSendEachAlertOnce(t *testing.T) {
 	t.Parallel()
-	c := New(t, 2)
+	sendEachAlertOnce(t, New(t, 2))
+}
+
+// The same without any state in a connection (backlog task EXC-150).
+func TestTwoReplicasBehindPgBouncer(t *testing.T) {
+	t.Parallel()
+	sendEachAlertOnce(t, NewConnected(t, 2, ThroughPgBouncer))
+}
+
+// The clock stands still here, so no loop polls again.
+func TestHintsWakeTheLoops(t *testing.T) {
+	t.Parallel()
+	c := NewConnected(t, 2, WithHints)
+	const alerts = 50
+	for i := range alerts {
+		c.Alert(t, fmt.Sprint("alert ", i))
+	}
+	deadline := time.Now().Add(20 * time.Second) //nolint:forbidigo // the limit for the real database
+	for want := fmt.Sprint("sent ", alerts); c.Statuses(t) != want; {
+		if time.Now().After(deadline) { //nolint:forbidigo // as above
+			t.Fatalf("notifications: %s, want %s", c.Statuses(t), want)
+		}
+	}
+	if sent := c.Sent(); len(sent) != alerts {
+		t.Errorf("%d different messages, want %d", len(sent), alerts)
+	}
+}
+
+func sendEachAlertOnce(t *testing.T, c *Cluster) {
+	t.Helper()
 	const alerts = 200
 	for i := range alerts {
 		c.Alert(t, fmt.Sprint("alert ", i))

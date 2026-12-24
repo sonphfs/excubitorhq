@@ -1,11 +1,17 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
+-- Wakes the notifiers when the transaction commits. Many notifications of one
+-- transaction wake them once.
 -- name: InsertNotification :exec
-INSERT INTO notification
-    (organization_id, id, alert_event_id, alert_event_received_at, channel, recipient, message, next_attempt_at, created_at)
-VALUES
-    (@organization_id, @id, @alert_event_id, @alert_event_received_at, @channel, @recipient, @message, @created_at, @created_at)
-ON CONFLICT ON CONSTRAINT notification_once_key DO NOTHING;
+WITH added AS (
+    INSERT INTO notification
+        (organization_id, id, alert_event_id, alert_event_received_at, channel, recipient, message, next_attempt_at, created_at)
+    VALUES
+        (@organization_id, @id, @alert_event_id, @alert_event_received_at, @channel, @recipient, @message, @created_at, @created_at)
+    ON CONFLICT ON CONSTRAINT notification_once_key DO NOTHING
+    RETURNING id
+)
+SELECT pg_notify('excubitor_outbox', '')::text AS hint FROM added;
 
 -- Takes the notifications that are due, and those whose sender disappeared:
 -- a lease that ran out counts as due (ADR-0006). $2 is the present time.

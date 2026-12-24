@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http/httptest"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/sonphfs/excubitorhq/internal/clock"
@@ -31,7 +32,7 @@ func TestReadinessFollowsTheLoop(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		done <- Loop(ctx, fake, time.Second, slog.New(slog.DiscardHandler), health.Role(Engine),
+		done <- Loop(ctx, fake, time.Second, nil, slog.New(slog.DiscardHandler), health.Role(Engine),
 			func(context.Context, time.Time) error { return fail })
 	}()
 	for _, step := range []struct {
@@ -59,4 +60,43 @@ func TestReadinessFollowsTheLoop(t *testing.T) {
 		t.Errorf("not live: %d", w.Code)
 	}
 	health.Role(Notifier).Set(true) // does not run here; must not panic
+}
+
+func TestAHintStartsATick(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fake := clock.NewFake(time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC))
+		hints := make(chan struct{}, 1)
+		ticks := 0
+		var fail error
+		ctx, stop := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() {
+			done <- Loop(ctx, fake, time.Second, hints, slog.New(slog.DiscardHandler), nil, func(context.Context, time.Time) error {
+				ticks++
+				return fail
+			})
+		}()
+		expect := func(want int, when string) {
+			t.Helper()
+			synctest.Wait() // until the loop sleeps
+			if ticks != want {
+				t.Errorf("%d ticks %s, want %d", ticks, when, want)
+			}
+		}
+		expect(1, "at the start")
+		hints <- struct{}{} // the clock stands still
+		expect(2, "after a hint")
+		fail = errors.New("the database is away")
+		hints <- struct{}{}
+		expect(3, "after the second hint")
+		hints <- struct{}{}
+		expect(3, "after a hint during a failure")
+		fail = nil
+		fake.Advance(time.Second)
+		expect(5, "after the interval, which finds the hint still there")
+		stop()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Errorf("Loop returned %v", err)
+		}
+	})
 }

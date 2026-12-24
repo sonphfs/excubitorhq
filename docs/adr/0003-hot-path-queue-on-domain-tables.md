@@ -28,6 +28,7 @@ The three stages of the hot path use the project's own domain tables as queues.
 
 - Rows are claimed with `SELECT ... FOR UPDATE SKIP LOCKED`.
 - `LISTEN/NOTIFY` is only a wake-up hint. A 1-second poll is the fallback, and a poll-only mode exists for PgBouncer and managed PostgreSQL (ADR-0011, planned).
+- As built (EXC-150): the statement that inserts an event or a notification also calls `pg_notify`. The engine and the notifier each keep one connection for `LISTEN`, outside of their pool limit. `EXCUBITOR_DATABASE_POLL_ONLY` turns this and named prepared statements off. The cost of `NOTIFY` at the target load is not measured; EXC-152 measures ingest.
 - River stays for background work only: outbound webhooks, workflow actions, importers, cleanup and periodic jobs. It sits behind the `platform/queue` interface and no River Pro feature is used ([ADR-0004](0004-scope-of-river.md)).
 - The spike EXC-091 measures both designs (one job per event, and the batched inbox) at 500 events per second for 10 minutes on 2 vCPU, recording dead tuples and p99 latency. The ADR is accepted only with those numbers attached, including the payload size used. The spike also measures at the default body limit of 1 MiB.
 

@@ -12,11 +12,14 @@ import (
 
 const insertEvent = `-- name: InsertEvent :one
 
-INSERT INTO alert_event
-    (organization_id, integration_id, received_at, content_type, payload_size, payload_hash, raw_payload)
-VALUES
-    ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id
+WITH added AS (
+    INSERT INTO alert_event
+        (organization_id, integration_id, received_at, content_type, payload_size, payload_hash, raw_payload)
+    VALUES
+        ($1, $2, $3, $4, $5, $6, $7)
+    RETURNING id
+)
+SELECT added.id, pg_notify('excubitor_inbox', '')::text AS hint FROM added
 `
 
 type InsertEventParams struct {
@@ -29,8 +32,15 @@ type InsertEventParams struct {
 	RawPayload     []byte
 }
 
+type InsertEventRow struct {
+	ID   int64
+	Hint string
+}
+
 // SPDX-License-Identifier: Apache-2.0
-func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) (int64, error) {
+// The notification wakes the engine (ADR-0003). PostgreSQL delivers it when
+// the transaction commits.
+func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) (InsertEventRow, error) {
 	row := q.db.QueryRow(ctx, insertEvent,
 		arg.OrganizationID,
 		arg.IntegrationID,
@@ -40,9 +50,9 @@ func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) (int64
 		arg.PayloadHash,
 		arg.RawPayload,
 	)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
+	var i InsertEventRow
+	err := row.Scan(&i.ID, &i.Hint)
+	return i, err
 }
 
 const listUnprocessedEvents = `-- name: ListUnprocessedEvents :many

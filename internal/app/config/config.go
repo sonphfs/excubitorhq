@@ -18,6 +18,7 @@ import (
 // The environment variables.
 const (
 	DatabaseURL      = "EXCUBITOR_DATABASE_URL"
+	DatabasePollOnly = "EXCUBITOR_DATABASE_POLL_ONLY"
 	ListenAddress    = "EXCUBITOR_LISTEN_ADDRESS"
 	IngestToken      = "EXCUBITOR_INGEST_TOKEN"       //nolint:gosec // the name of the variable, not a token
 	TelegramBotToken = "EXCUBITOR_TELEGRAM_BOT_TOKEN" //nolint:gosec // the name of the variable, not a token
@@ -30,6 +31,7 @@ const (
 
 // Help lists the variables for the usage text of a command.
 const Help = "  " + DatabaseURL + "\n    \tPostgreSQL, for example postgres://user:password@localhost:5432/excubitor\n" +
+	"  " + DatabasePollOnly + "\n    \ttrue if the database is behind PgBouncer in transaction mode (default \"false\")\n" +
 	"  " + IngestToken + "\n    \ttoken that alert sources send, at least 32 characters (role ingest)\n" +
 	"  " + TelegramBotToken + "\n    \ttoken of the Telegram bot (role notifier)\n" +
 	"  " + TelegramChatID + "\n    \tTelegram chat that receives every alert (role engine)\n" +
@@ -44,6 +46,7 @@ const minTokenLength = 32
 // Config holds the settings of one process.
 type Config struct {
 	DatabaseURL      string
+	DatabasePollOnly bool
 	ListenAddress    string
 	IngestToken      string
 	TelegramBotToken string
@@ -96,6 +99,13 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 	}
 	if level := getenv(LogLevel); level != "" && c.LogLevel.UnmarshalText([]byte(level)) != nil {
 		problems = append(problems, fmt.Errorf("%s must be debug, info, warn or error", LogLevel))
+	}
+	switch getenv(DatabasePollOnly) {
+	case "", "false":
+	case "true":
+		c.DatabasePollOnly = true
+	default:
+		problems = append(problems, fmt.Errorf("%s must be true or false", DatabasePollOnly))
 	}
 	switch getenv(LogFormat) {
 	case "", "json":

@@ -34,6 +34,7 @@ type Engine struct {
 	Clock          clock.Clock
 	Logger         *slog.Logger
 	Status         *app.Status
+	Hints          <-chan struct{} // announces new events; nil to poll only
 	OrganizationID string
 	ChatID         string // the Telegram chat that receives every alert
 
@@ -44,7 +45,7 @@ type Engine struct {
 // Run works until ctx ends.
 func (e *Engine) Run(ctx context.Context) error {
 	var nextPartitions time.Time
-	return app.Loop(ctx, e.Clock, pollInterval, e.Logger, e.Status, func(ctx context.Context, now time.Time) error {
+	return app.Loop(ctx, e.Clock, pollInterval, e.Hints, e.Logger, e.Status, func(ctx context.Context, now time.Time) error {
 		if !now.Before(nextPartitions) {
 			if err := e.EnsurePartitions(ctx, now); err != nil {
 				return err

@@ -57,10 +57,31 @@ func (r *Replica) Stop() {
 	r.stopped = true
 }
 
-// New starts count replicas. They stop at the end of the test.
+// Connection says how the replicas of a cluster reach the database.
+type Connection int
+
+// The three ways to reach it.
+const (
+	Polling          Connection = iota // directly, but without hints: only Tick starts work
+	WithHints                          // directly, as the server does by default
+	ThroughPgBouncer                   // with PollOnly; needs dbtest.PgBouncerVariable
+)
+
+// New starts count replicas that work only when the test calls Tick. They
+// stop at the end of the test.
 func New(t testing.TB, count int) *Cluster {
 	t.Helper()
+	return NewConnected(t, count, Polling)
+}
+
+// NewConnected is New with a choice of the connection.
+func NewConnected(t testing.TB, count int, connection Connection) *Cluster {
+	t.Helper()
 	databaseURL := dbtest.New(t)
+	replicaURL := databaseURL
+	if connection == ThroughPgBouncer {
+		replicaURL = dbtest.ThroughPgBouncer(t, databaseURL)
+	}
 	pool := dbtest.Open(t, databaseURL)
 	c := &Cluster{Clock: clock.NewFake(Start), Store: store.New(pool)}
 	c.statuses = func(ctx context.Context) (counts string, err error) {
@@ -75,30 +96,42 @@ func New(t testing.TB, count int) *Cluster {
 		t.Fatal(err)
 	}
 	for i := range count {
-		c.Replicas = append(c.Replicas, c.start(t, fmt.Sprint("replica-", i+1), databaseURL))
+		c.Replicas = append(c.Replicas, c.start(t, fmt.Sprint("replica-", i+1), replicaURL, connection))
 	}
 	c.Settle(t)
 	return c
 }
 
-func (c *Cluster) start(t testing.TB, name, databaseURL string) *Replica {
+func (c *Cluster) start(t testing.TB, name, databaseURL string, connection Connection) *Replica {
 	t.Helper()
-	pool := dbtest.Open(t, databaseURL)
+	pool, err := db.Open(t.Context(), databaseURL, db.Options{
+		Name: name, MaxConns: 4, StatementTimeout: 30 * time.Second, PollOnly: connection == ThroughPgBouncer,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	s := store.New(pool)
 	r := &Replica{Channel: notifytest.New(c.Clock)}
 	logger := slog.New(slog.NewTextHandler(t.Output(), nil)).With("replica", name)
+	hints := func(channel string) <-chan struct{} {
+		if connection != WithHints {
+			return nil
+		}
+		return db.Hints(ctx, pool, c.Clock, logger, channel)
+	}
 	roles := []func(context.Context) error{
 		(&engine.Engine{
-			Inbox: s, Clock: c.Clock, Logger: logger, OrganizationID: store.Default.OrganizationID, ChatID: ChatID,
+			Inbox: s, Clock: c.Clock, Logger: logger, OrganizationID: store.Default.OrganizationID, ChatID: ChatID, Hints: hints(db.InboxChannel),
 			EnsurePartitions: func(ctx context.Context, now time.Time) error { return db.EnsurePartitions(ctx, pool, now) },
 		}).Run,
 		(&notifier.Notifier{
 			Outbox: s, Clock: c.Clock, Logger: logger, OrganizationID: store.Default.OrganizationID,
-			Channels: map[string]notify.Channel{"telegram": r.Channel},
+			Channels: map[string]notify.Channel{"telegram": r.Channel}, Hints: hints(db.OutboxChannel),
 		}).Run,
 	}
 
-	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	var running sync.WaitGroup
 	for _, run := range roles {
 		running.Go(func() { _ = run(ctx) }) // always the error of ctx

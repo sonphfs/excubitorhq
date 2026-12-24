@@ -31,6 +31,31 @@ import (
 // allowed to create databases. Without it, database tests are skipped.
 const Variable = "EXCUBITOR_TEST_DATABASE_URL"
 
+// PgBouncerVariable names a PgBouncer in transaction mode in front of the
+// same server. It must accept any database name. Without it, the tests that
+// need it are skipped.
+const PgBouncerVariable = "EXCUBITOR_TEST_PGBOUNCER_URL"
+
+// ThroughPgBouncer returns the URL of a database of New for a connection
+// through PgBouncer.
+func ThroughPgBouncer(t testing.TB, databaseURL string) string {
+	t.Helper()
+	value := os.Getenv(PgBouncerVariable)
+	if value == "" {
+		t.Skipf("set %s to run the tests with PgBouncer", PgBouncerVariable)
+	}
+	pooler, err := url.Parse(value)
+	if err != nil {
+		t.Fatalf("%s is not a URL", PgBouncerVariable)
+	}
+	database, err := url.Parse(databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pooler.Path = database.Path
+	return pooler.String()
+}
+
 // templateLock keeps two test binaries from building the template together.
 const templateLock = 7_391_024
 
