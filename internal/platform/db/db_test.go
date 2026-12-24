@@ -4,7 +4,6 @@ package db_test
 
 import (
 	"io/fs"
-	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -62,24 +61,20 @@ func TestAFailedMigrationChangesNothing(t *testing.T) {
 	}
 }
 
-// Rules T4 and T5 of ADR-0012: only the application sets business times.
-func TestMigrationsNeverReadTheClock(t *testing.T) {
-	clock := regexp.MustCompile(`(?i)\b(now|clock_timestamp|statement_timestamp|transaction_timestamp|timeofday)\s*\(|\b(current_timestamp|current_date|current_time|localtimestamp|localtime)\b|timestamp without time zone`)
-	comment := regexp.MustCompile(`--.*`)
-	files, err := fs.Glob(migrations.FS, "*.sql")
-	if err != nil {
+// Rule T5 of ADR-0012. That no statement reads the clock (T3 and T4) is
+// checked by tools/check/sqlclock.py.
+func TestEveryInstantHasATimeZone(t *testing.T) {
+	t.Parallel()
+	var columns string
+	if err := dbtest.Pool(t).QueryRow(t.Context(), `
+		SELECT coalesce(string_agg(table_name || '.' || column_name, ', '), '')
+		FROM information_schema.columns
+		WHERE table_schema = 'public' AND data_type = 'timestamp without time zone'
+		  AND table_name NOT LIKE 'river%' AND table_name <> 'goose_db_version'`).Scan(&columns); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range files {
-		content, err := fs.ReadFile(migrations.FS, name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for i, line := range strings.Split(string(content), "\n") {
-			if found := clock.FindString(comment.ReplaceAllString(line, "")); found != "" {
-				t.Errorf("%s:%d reads the database clock: %s", name, i+1, found)
-			}
-		}
+	if columns != "" {
+		t.Errorf("columns without a time zone: %s", columns)
 	}
 }
 
