@@ -38,7 +38,7 @@ Five findings matter most.
 - **What can ship before the deadline is a standalone tool that saves Opsgenie data.** The raw capture tool (v0.1.0) has a target date of 2027-03-03 and a no-later-than date of 2027-03-11. The conversion step to a neutral JSON format (v0.1.1) has a target date of 2027-03-30. Conversion runs offline on captured files, so it remains useful after the deadline.
 - **With one engineer, the alpha has a target date of 2028-08-15 and the beta 2029-10-09.** Confidence is low. With two engineers the target dates are 2028-02-01 and 2028-10-10; with three, 2027-11-23 and 2028-06-06. The two- and three-engineer columns assume the extra people start on 2027-04-05. Nobody has been hired.
 - **The paging core must be redesigned around correctness before code is written.** The original idempotency key drops pages on the second loop of an escalation policy. The original silence flow leaves nothing to page when a silence expires. Phase 1 had a web UI and an API but no login. Section 4 lists all 35 corrections.
-- **An OpenSSF criticality score of 0.4 is a goal. It has not been reached and may not be.** The project has no public repository and no score. A single engineer working alone is capped at 0.32 by the way the current tool scores. With the baseline staffing, the plan sets no date for 0.4. The conditional target is the end of Q1/2029, and it requires two full-time engineers, at least two maintainers, and a community that forms as assumed.
+- **An OpenSSF criticality score of 0.4 is a goal. It has not been reached and may not be.** The first measurement, of December 2026, is 0.127. A single engineer working alone is capped at 0.32 by the way the current tool scores. With the baseline staffing, the plan sets no date for 0.4. The conditional target is the end of Q1/2029, and it requires two full-time engineers, at least two maintainers, and a community that forms as assumed.
 
 Fixed decisions that the rest of this report applies:
 
@@ -609,7 +609,7 @@ These are known gaps. Each has a task or an owner decision attached.
 
 - Whether the Opsgenie API stops on the same day as the service.
 - Vietnamese public holidays, for the years after 2027. The days of 2027 were checked on 2026-12-25 ([versioning](versioning.md#train-calendar-for-2027)).
-- That the current criticality tool scores the three issue signals as 0 (inferred from source code and published data; the real binary has not been run), and whether it counts releases flagged as pre-release. If it does not, the release signal stays at 0 until v0.4.0 and the conditional target moves to about Q1/2030.
+- Whether the current criticality tool counts releases flagged as pre-release. If it does not, the release signal stays at 0 until v0.4.0 and the conditional target moves to about Q1/2030.
 - Which program sets the 0.4 threshold and whether it accepts a self-run score.
 - The Branch-Protection level Scorecard gives with zero required approvals.
 - Rate limits of Telegram and Slack; River's default rescue time for stuck jobs.

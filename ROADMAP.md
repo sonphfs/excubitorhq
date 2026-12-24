@@ -20,7 +20,7 @@ Three things to know before reading further:
 
 - **One engineer cannot meet the Opsgenie deadline of 2027-04-05.** See [The Opsgenie deadline](#the-opsgenie-deadline).
 - **With one engineer the alpha has a target date of 2028-08-15 and the beta 2029-10-09.** Confidence is low. Two or three engineers bring these dates forward; see [Staffing scenarios](#staffing-scenarios). Nobody has been hired yet.
-- **An OpenSSF criticality score of 0.4 is a target, not the current state.** The project has no score today, and the plan does not forecast that it will reach 0.4. See [Project health targets](#project-health-targets).
+- **An OpenSSF criticality score of 0.4 is a target, not the current state.** The first measurement, of December 2026, is 0.127, and the plan does not forecast that it will reach 0.4. See [Project health targets](#project-health-targets).
 
 The task list behind each milestone is in [docs/backlog.md](docs/backlog.md). The reasoning behind scope, technology and estimates is in [docs/implementation-analysis.md](docs/implementation-analysis.md).
 
@@ -395,7 +395,7 @@ Project health is measured, published and compared with targets every quarter. T
 
 ### OpenSSF criticality score
 
-**A score of 0.4 is a target. It has not been reached and may never be.** Today there is no public repository and no score.
+**A score of 0.4 is a target. It has not been reached and may never be.** The first measurement, of December 2026, is 0.127 ([measured scores](docs/metrics/README.md)).
 
 - The public infrastructure that published official scores stopped in May 2026 (https://github.com/ossf/criticality_score/issues/833). The project runs the tool itself every month and publishes the result with the raw signals in `docs/metrics/`.
 - The measure is `go_tool`, the score as the current tool computes it. It is stricter than the published formula; both are reported.
@@ -436,7 +436,6 @@ The contributor, organization and mention columns belong to the 2-engineer scena
 Three things are not verified and can move these numbers:
 
 - Whether the tool's collector counts releases that carry the pre-release flag (EXC-112). If it does not, the conditional target moves to about Q1 2030. The project keeps the pre-release flag either way, because it is the honest label.
-- Whether the current tool really scores the three issue signals as 0, which is an inference from its source code (EXC-146).
 - Which program sets the 0.4 threshold and whether it accepts self-run scores.
 
 The project does not inflate signals: no empty releases, no pull requests split to raise counts, no target for the number of commits or pull requests.

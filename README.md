@@ -170,7 +170,7 @@ M2 to M6 have no independent estimate; their dates are for ordering only and wil
 - There is no paging product yet, only a first server that forwards alerts to one Telegram chat; every comparison above sets a plan against real products.
 - The performance figures (512 MB of RAM, p99 under 10 seconds, 500 alerts per second) are design targets and have not been benchmarked.
 - Undecided: the project name and how the project will be sustained. Proposed in [docs/implementation-analysis.md](docs/implementation-analysis.md), pending the project owner's confirmation: one organization per installation until 1.0.
-- An OpenSSF criticality score of 0.4 is a target, not the current state; the project has no score today. See [docs/openssf.md](docs/openssf.md).
+- An OpenSSF criticality score of 0.4 is a target, not the current state; the first measurement, of December 2026, is 0.127. See [docs/openssf.md](docs/openssf.md).
 
 ## Contributing
 
@@ -212,6 +212,7 @@ The project is at the stage where one good comment changes more than a thousand 
 | [Work breakdown](docs/work-breakdown.md) | Every M0 task broken into subtasks of half a day or less; M1a is in [work-breakdown-m1a.md](docs/work-breakdown-m1a.md) |
 | [Implementation analysis](docs/implementation-analysis.md) | Requirements by release, design corrections, technology choices, risks, decisions needed from the project owner |
 | [OpenSSF criticality score and Scorecard](docs/openssf.md) | How the two are measured, and the plan for each signal |
+| [Measured scores](docs/metrics/README.md) | The OpenSSF scores of this repository, measured every month |
 | [Threat model](docs/threat-model.md) | Threats on each attack surface and the control planned for each |
 | [Weaknesses and risks](docs/risks.md) | Known weaknesses of the project, the design and the product plan, with severity and what to address first |
 | [Architecture decision records](docs/adr/README.md) | One decision per file; all have status Proposed except the license |

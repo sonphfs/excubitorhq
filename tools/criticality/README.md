@@ -2,7 +2,7 @@
 
 `criticality.py` computes the OpenSSF Criticality Score from signal values you give it, using the same formula as the official tool. It exists because no official score is published any more, and because the official tool appears to score lower than its own formula.
 
-The script does not measure this repository. It makes no network calls and collects no signals. The project has no code and no measured score yet. For the plan, the targets and what the numbers mean, see [docs/openssf.md](../../docs/openssf.md).
+The script makes no network calls and collects no signals. [report.py](report.py) uses its formula every month on the measured signals of this repository; the results are in [docs/metrics](../../docs/metrics/README.md). For the plan, the targets and what the numbers mean, see [docs/openssf.md](../../docs/openssf.md).
 
 ## Run it
 
@@ -32,7 +32,7 @@ Each row ends with three scores:
 | `go_tool` | The Go v2 formula with the 3 issue signals set to 0. This matches the published data and is the measure the project targets |
 | `py_legacy` | The old Python tool (tag `v1.0.8`), where `updated_since` has weight -1 and the total weight is 8.5 |
 
-That the current tool returns 0 for the issue signals is an inference from its source code and published data. The binary has not been run to confirm it (backlog task EXC-146).
+A run of the current tool on 2026-12-24 confirmed that it returns 0 for the issue signals ([measured scores](../../docs/metrics/README.md)).
 
 ## Formula
 

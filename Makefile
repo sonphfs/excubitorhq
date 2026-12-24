@@ -69,6 +69,7 @@ check:
 	python3 tools/check/sqlclock.py
 	python3 tools/check/orgquery_test.py
 	python3 tools/check/orgquery.py
+	python3 tools/criticality/report_test.py
 	python3 tools/release/trains_test.py
 	python3 tools/release/trains.py --check
 

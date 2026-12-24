@@ -2,7 +2,7 @@
 
 This page explains how the project measures whether it is a maintained repository, and what it would take to reach an OpenSSF criticality score of 0.4.
 
-**A score of 0.4 is a target. It has not been reached and may never be.** The project is in the design phase and has no code yet. No criticality score has been measured. Every score on this page is either a published score of another project or a number computed by [tools/criticality/criticality.py](../tools/criticality/criticality.py) from stated assumptions.
+**A score of 0.4 is a target. It has not been reached and may never be.** The first measurement, of December 2026, is 0.127; measurements are in [docs/metrics](metrics/README.md). Every score on this page is either a published score of another project or a number computed by [tools/criticality/criticality.py](../tools/criticality/criticality.py) from stated assumptions.
 
 Dates, milestones and the short version of the targets are in [ROADMAP.md](../ROADMAP.md#project-health-targets). Task codes such as EXC-070 refer to the [backlog](backlog.md).
 
@@ -61,7 +61,7 @@ The same signals give three different numbers. This page reports the first two.
 
 The difference between `go_full` and `go_tool` comes from how the collector counts issues. It requests one item per page and reads the number of the last page. The GitHub issue list API now uses cursor pagination and no longer returns a last-page link (observed on 2026-12-23), so the count is 0 for any repository with 2 or more issues. In the data published on 2025-07-25, 585,597 of 585,601 repositories have `updated_issues_count` at 0 or 1.
 
-The consequence is that the 3 issue signals (weight 2 of 10.5) add nothing but stay in the denominator. The highest score the tool can give is then 0.81. **This is an inference** from the source code, the API headers and the published data. The binary has not been run to confirm it. EXC-146 runs it once and records the result.
+The consequence is that the 3 issue signals (weight 2 of 10.5) add nothing but stay in the denominator. The highest score the tool can give is then 0.81. This was first inferred from the source code, the API headers and the published data, and confirmed on 2026-12-24 by running the binary (EXC-146): see [measured scores](metrics/README.md#the-tool-reports-0-for-the-issue-signals).
 
 The formula itself is verified: the script reproduces the published score of 7 out of 7 checked repositories to 5 decimal places. The README example of 0.99107 for Kubernetes is the old Python result; the Go formula gives 0.89753 for the same signals.
 
@@ -232,7 +232,7 @@ For one engineer the plan uses the "Low" rows of [Three activity levels](#three-
 ### What can move these numbers
 
 - **Pre-release flag.** Preview, alpha and beta releases carry the GitHub pre-release flag, because that is the honest label. It is not verified whether the collector counts such releases (EXC-112). If it does not, the release signal is 0 until v0.4.0 and the conditional target moves to about Q1 2030. The flag stays either way.
-- **Issue signals.** If EXC-146 shows that the tool does count issues, the measure and the table are revised.
+- **Issue signals.** EXC-146 confirmed that the tool does not count issues, so the measure and the table stand. If a later version of the tool counts them, both are revised.
 - **The threshold itself.** It is not verified which program sets 0.4, or whether it accepts a self-run score. This is an open question for the project owner.
 
 ## What the project controls
@@ -266,7 +266,7 @@ Scores are measured by the project, published with the raw signals, and never st
 | --- | --- | --- | --- |
 | `criticality_score` and Scorecard, with raw signals | Monthly | `docs/metrics/` | EXC-145, EXC-951 |
 | `criticality.py` on the same signals, for `go_full` and `go_tool` | Monthly | `docs/metrics/` | EXC-145 |
-| One run of the real binary to check the issue-signal inference | Once | `docs/metrics/` | EXC-146 |
+| One run of the real binary to check the issue-signal inference | Once, done on 2026-12-24 | `docs/metrics/` | EXC-146 |
 | Check whether pre-releases are counted | Once | `docs/versioning.md` | EXC-112 |
 | Scorecard | Weekly and on every push to `main` | Security tab; public result once the repository is public | EXC-070 |
 | Report comparing targets with measurements | Quarterly, in the first week of the next quarter. First report: first week of April 2027 | `docs/metrics/` | EXC-953 |
@@ -395,7 +395,6 @@ What this means for a new project:
 ## Open questions and limits
 
 - Which program sets the 0.4 threshold, how it measures, whether it has a deadline and whether it accepts a self-run score: not verified. This is an open decision for the project owner.
-- That the tool returns 0 for the three issue signals is an inference; the binary has not been run (EXC-146).
 - Whether pre-releases count toward the release signal is not verified (EXC-112).
 - The low, medium and high profiles are assumptions. Base staffing matches the low profile if no community forms.
 - The 2026-12-23 figures for the three compared projects use the repository creation date and the Search API for some signals. They can differ slightly from what the collector would return.
