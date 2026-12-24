@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# OpenSSF Scorecard, run weekly and on every push to main (backlog task
+# EXC-070). Results go to the Security tab as SARIF and are kept as a
+# workflow artifact. See docs/openssf.md.
+#
+# Every action is pinned to a full commit SHA. The version next to each
+# SHA is the tag that pointed to it on 2026-12-24. Dependabot keeps both
+# up to date (.github/dependabot.yml).
+#
+# This workflow has not run yet. Publishing results needs a public
+# repository; on a private repository the publish step is skipped.
+name: Scorecard
+
+on:
+  branch_protection_rule:
+  schedule:
+    - cron: "27 3 * * 2"
+  push:
+    branches:
+      - main
+
+# Read-only by default. Write permissions are granted per job.
+permissions: read-all
+
+jobs:
+  analysis:
+    name: Scorecard analysis
+    runs-on: ubuntu-latest
+    # Run only on the default branch; Scorecard does not support others.
+    if: github.event.repository.default_branch == github.ref_name
+    permissions:
+      # Upload the results to the code scanning dashboard.
+      security-events: write
+      # Publish the results and obtain the badge.
+      id-token: write
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run the analysis
+        uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          # Publish only when the repository is public.
+          publish_results: ${{ !github.event.repository.private }}
+
+      - name: Keep the results as an artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scorecard-results
+          path: results.sarif
+          retention-days: 5
+
+      - name: Upload the results to code scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: results.sarif
