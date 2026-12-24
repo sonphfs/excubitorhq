@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package telegram
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf16"
+
+	"github.com/sonphfs/excubitorhq/internal/clock"
+	"github.com/sonphfs/excubitorhq/internal/notify"
+	"github.com/sonphfs/excubitorhq/internal/notify/telegram/faketelegram"
+)
+
+const token = "1:made-up"
+
+func setup(t *testing.T) (*faketelegram.Server, *Channel) {
+	t.Helper()
+	fake := faketelegram.New(clock.NewSystem())
+	server := httptest.NewServer(fake)
+	t.Cleanup(server.Close)
+	return fake, New(server.URL+"/", token)
+}
+
+func TestSend(t *testing.T) {
+	fake, channel := setup(t)
+	id, err := channel.Send(t.Context(), notify.Message{Recipient: "42", Text: "<b>Disk</b> & more"})
+	if err != nil || id != "1" {
+		t.Fatalf("id %q, error %v", id, err)
+	}
+	got := fake.Requests()
+	var body map[string]any
+	if len(got) != 1 || got[0].Token != token || json.Unmarshal(got[0].Body, &body) != nil {
+		t.Fatalf("requests = %+v", got)
+	}
+	if body["chat_id"] != "42" || body["text"] != "<b>Disk</b> & more" || body["parse_mode"] != nil {
+		t.Errorf("body = %v", body)
+	}
+}
+
+func TestErrorsSayHowToGoOn(t *testing.T) {
+	for _, tt := range []struct {
+		fault     faketelegram.Fault
+		permanent bool
+		wait      time.Duration
+	}{
+		{faketelegram.Fault{Status: 429, RetryAfterSeconds: 7}, false, 7 * time.Second},
+		{faketelegram.Fault{Status: 502}, false, 0},
+		{faketelegram.Fault{Status: 401}, false, 0},
+		{faketelegram.Fault{Status: 400}, true, 0},
+		{faketelegram.Fault{Status: 403}, true, 0},
+	} {
+		fake, channel := setup(t)
+		fake.Inject(tt.fault)
+		_, err := channel.Send(t.Context(), notify.Message{Recipient: "42", Text: "x"})
+		if err == nil {
+			t.Fatalf("%+v: no error", tt.fault)
+		}
+		if advice := notify.Advice(err); advice.Permanent != tt.permanent || advice.RetryAfter != tt.wait {
+			t.Errorf("%+v: advice %+v", tt.fault, advice)
+		}
+	}
+}
+
+func TestErrorsNeverShowTheToken(t *testing.T) {
+	fake, slow := setup(t)
+	fake.Inject(faketelegram.Fault{NoAnswer: true})
+	slow.client.Timeout = 50 * time.Millisecond
+
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://127.0.0.1:1/stolen", http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(elsewhere.Close)
+
+	for name, channel := range map[string]*Channel{
+		"timeout":        slow,
+		"nobody listens": New("http://127.0.0.1:1", token),
+		"bad address":    New("http://bad host", token),
+		"redirect":       New(elsewhere.URL, token),
+	} {
+		_, err := channel.Send(t.Context(), notify.Message{Recipient: "42", Text: "x"})
+		if err == nil {
+			t.Errorf("%s: no error", name)
+			continue
+		}
+		if strings.Contains(err.Error(), "made-up") {
+			t.Errorf("%s: the error shows the token: %v", name, err)
+		}
+		if notify.Advice(err).Permanent {
+			t.Errorf("%s: would not be tried again", name)
+		}
+	}
+}
+
+func TestLongTextsAreCut(t *testing.T) {
+	for _, text := range []string{strings.Repeat("a", 5000), strings.Repeat("🔥", 5000), "a" + strings.Repeat("🔥", 5000)} {
+		got := shorten(text)
+		if n := len(utf16.Encode([]rune(got))); n > maxText || n < maxText-1 {
+			t.Errorf("%d UTF-16 units, want about %d", n, maxText)
+		}
+		if !strings.HasSuffix(got, "…") || strings.ContainsRune(got, '\uFFFD') {
+			t.Errorf("badly cut: %q", got[len(got)-12:])
+		}
+	}
+	if exact := strings.Repeat("a", maxText); shorten(exact) != exact {
+		t.Error("a text of the maximum length was cut")
+	}
+}

@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package store_test
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/sonphfs/excubitorhq/internal/platform/db"
+	"github.com/sonphfs/excubitorhq/internal/platform/db/dbtest"
+	"github.com/sonphfs/excubitorhq/internal/store"
+)
+
+var (
+	start = time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC)
+	org   = store.Default.OrganizationID
+)
+
+func setup(t *testing.T) (*store.Store, *pgxpool.Pool) {
+	t.Helper()
+	pool := dbtest.Pool(t)
+	if err := db.EnsurePartitions(t.Context(), pool, start); err != nil {
+		t.Fatal(err)
+	}
+	s := store.New(pool)
+	for range 2 { // every start of the server repeats it
+		if err := s.EnsureDefault(t.Context(), start); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return s, pool
+}
+
+func insert(t *testing.T, s *store.Store, payload string) int64 {
+	t.Helper()
+	id, err := s.InsertEvent(t.Context(), store.Default, start, "application/json", []byte(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func toChat(e store.Event) store.Decision {
+	return store.Decision{Channel: "telegram", Recipient: "42", Message: string(e.Payload)}
+}
+
+func claim(t *testing.T, s *store.Store, now time.Time) []store.Notification {
+	t.Helper()
+	claimed, err := s.ClaimNotifications(t.Context(), org, now, time.Minute, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return claimed
+}
+
+func TestEventsAreProcessedOnceAndInOrder(t *testing.T) {
+	t.Parallel()
+	s, pool := setup(t)
+	var want []string
+	for i := range 5 {
+		want = append(want, fmt.Sprint("alert ", i))
+		insert(t, s, want[i])
+	}
+	insert(t, s, "") // an empty body is still an event
+
+	var got []string
+	decide := func(e store.Event) store.Decision {
+		got = append(got, string(e.Payload))
+		if len(e.Payload) == 0 {
+			d := toChat(e)
+			d.MappingError = "empty"
+			return d
+		}
+		return toChat(e)
+	}
+	for _, wantCount := range []int{4, 2, 0} {
+		count, err := s.ProcessInbox(t.Context(), org, start, 4, decide)
+		if err != nil || count != wantCount {
+			t.Fatalf("processed %d, %v; want %d", count, err, wantCount)
+		}
+	}
+	if !slices.Equal(got, append(want, "")) {
+		t.Errorf("order = %q", got)
+	}
+	var notifications, unmappable int
+	if err := pool.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM notification),
+		(SELECT count(*) FROM alert_event WHERE outcome = 'unmappable' AND mapping_error = 'empty')`).Scan(&notifications, &unmappable); err != nil {
+		t.Fatal(err)
+	}
+	if notifications != 6 || unmappable != 1 {
+		t.Errorf("%d notifications and %d unmappable events, want 6 and 1", notifications, unmappable)
+	}
+}
+
+func TestACrashWhileProcessingLosesNothing(t *testing.T) {
+	t.Parallel()
+	s, _ := setup(t)
+	insert(t, s, "first")
+	insert(t, s, "second")
+	func() {
+		defer func() { _ = recover() }()
+		_, _ = s.ProcessInbox(t.Context(), org, start, 10, func(e store.Event) store.Decision {
+			if string(e.Payload) == "second" {
+				panic("crash")
+			}
+			return toChat(e)
+		})
+	}()
+	if left := claim(t, s, start); len(left) != 0 {
+		t.Errorf("%d notifications of the broken transaction were kept", len(left))
+	}
+	if count, err := s.ProcessInbox(t.Context(), org, start, 10, toChat); err != nil || count != 2 {
+		t.Errorf("processed %d, %v; want both events", count, err)
+	}
+}
+
+func TestTwoEnginesDoNotShareAnIntegration(t *testing.T) {
+	t.Parallel()
+	s, _ := setup(t)
+	insert(t, s, "one")
+	count, err := s.ProcessInbox(t.Context(), org, start, 10, func(e store.Event) store.Decision {
+		other, err := s.ProcessInbox(t.Context(), org, start, 10, toChat)
+		if err != nil || other != 0 {
+			t.Errorf("the second engine processed %d, %v; want 0", other, err)
+		}
+		return toChat(e)
+	})
+	if err != nil || count != 1 {
+		t.Errorf("processed %d, %v; want 1", count, err)
+	}
+}
+
+func TestConcurrentNotifiersNeverClaimTheSameRow(t *testing.T) {
+	t.Parallel()
+	s, _ := setup(t)
+	for i := range 60 {
+		insert(t, s, fmt.Sprint(i))
+	}
+	if _, err := s.ProcessInbox(t.Context(), org, start, 100, toChat); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	seen := map[string]int{}
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			for {
+				claimed, err := s.ClaimNotifications(t.Context(), org, start, time.Minute, 7)
+				if err != nil {
+					t.Error(err)
+				}
+				if len(claimed) == 0 {
+					return
+				}
+				mu.Lock()
+				for _, n := range claimed {
+					seen[n.ID]++
+				}
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	for id, times := range seen {
+		if times != 1 {
+			t.Errorf("%s was claimed %d times", id, times)
+		}
+	}
+	if len(seen) != 60 {
+		t.Errorf("%d rows claimed, want 60", len(seen))
+	}
+}
+
+func TestAnExpiredLeaseIsTakenOver(t *testing.T) {
+	t.Parallel()
+	s, _ := setup(t)
+	insert(t, s, "x")
+	if _, err := s.ProcessInbox(t.Context(), org, start, 1, toChat); err != nil {
+		t.Fatal(err)
+	}
+	first := claim(t, s, start)
+	if len(first) != 1 || first[0].Attempt != 1 || first[0].Message != "x" || first[0].Recipient != "42" {
+		t.Fatalf("claimed %+v", first)
+	}
+	if early := claim(t, s, start.Add(59*time.Second)); len(early) != 0 {
+		t.Fatal("claimed again before the lease ended")
+	}
+	second := claim(t, s, start.Add(time.Minute))
+	if len(second) != 1 || second[0].Attempt != 2 {
+		t.Fatalf("claimed %+v, want the second attempt", second)
+	}
+	// The first process wakes up and must not overwrite the second.
+	if err := s.MarkFailed(t.Context(), org, first[0], start, "late"); !errors.Is(err, store.ErrLeaseLost) {
+		t.Errorf("error = %v, want ErrLeaseLost", err)
+	}
+	if err := s.MarkSent(t.Context(), org, second[0], start, "7"); err != nil {
+		t.Error(err)
+	}
+	if left := claim(t, s, start.Add(time.Hour)); len(left) != 0 {
+		t.Error("a sent notification was claimed again")
+	}
+}
+
+func TestRetryAndFailure(t *testing.T) {
+	t.Parallel()
+	s, pool := setup(t)
+	insert(t, s, "x")
+	if _, err := s.ProcessInbox(t.Context(), org, start, 1, toChat); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkRetry(t.Context(), org, claim(t, s, start)[0], start.Add(30*time.Second), "busy"); err != nil {
+		t.Fatal(err)
+	}
+	if early := claim(t, s, start.Add(29*time.Second)); len(early) != 0 {
+		t.Fatal("tried again too early")
+	}
+	due := claim(t, s, start.Add(30*time.Second))
+	if len(due) != 1 {
+		t.Fatal("not tried again")
+	}
+	if err := s.MarkFailed(t.Context(), org, due[0], start.Add(31*time.Second), "blocked"); err != nil {
+		t.Fatal(err)
+	}
+	var status, reason string
+	if err := pool.QueryRow(t.Context(), "SELECT status, last_error FROM notification").Scan(&status, &reason); err != nil {
+		t.Fatal(err)
+	}
+	if status != "failed" || reason != "blocked" || len(claim(t, s, start.Add(time.Hour))) != 0 {
+		t.Errorf("status %s, reason %s", status, reason)
+	}
+}

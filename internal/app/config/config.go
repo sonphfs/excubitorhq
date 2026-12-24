@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package config reads the settings of the server from environment
+// variables. Secrets are never flags, which the process list would show.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"slices"
+
+	"github.com/sonphfs/excubitorhq/internal/app"
+	"github.com/sonphfs/excubitorhq/internal/notify/telegram"
+)
+
+// The environment variables.
+const (
+	DatabaseURL      = "EXCUBITOR_DATABASE_URL"
+	ListenAddress    = "EXCUBITOR_LISTEN_ADDRESS"
+	IngestToken      = "EXCUBITOR_INGEST_TOKEN"       //nolint:gosec // the name of the variable, not a token
+	TelegramBotToken = "EXCUBITOR_TELEGRAM_BOT_TOKEN" //nolint:gosec // the name of the variable, not a token
+	TelegramChatID   = "EXCUBITOR_TELEGRAM_CHAT_ID"
+	TelegramAPI      = "EXCUBITOR_TELEGRAM_API_URL"
+)
+
+// Help lists the variables for the usage text of a command.
+const Help = "  " + DatabaseURL + "\n    \tPostgreSQL, for example postgres://user:password@localhost:5432/excubitor\n" +
+	"  " + IngestToken + "\n    \ttoken that alert sources send, at least 32 characters (role ingest)\n" +
+	"  " + TelegramBotToken + "\n    \ttoken of the Telegram bot (role notifier)\n" +
+	"  " + TelegramChatID + "\n    \tTelegram chat that receives every alert (role engine)\n" +
+	"  " + ListenAddress + "\n    \taddress of the HTTP server (default \":8080\")\n" +
+	"  " + TelegramAPI + "\n    \taddress of the Bot API (default \"" + telegram.DefaultAPI + "\")\n"
+
+const minTokenLength = 32
+
+// Config holds the settings of one process.
+type Config struct {
+	DatabaseURL      string
+	ListenAddress    string
+	IngestToken      string
+	TelegramBotToken string
+	TelegramChatID   string
+	TelegramAPI      string
+}
+
+// Load reads and checks what the chosen roles need. The error names every
+// problem at once and never shows a value.
+func Load(getenv func(string) string, roles []app.Role) (Config, error) {
+	c := Config{
+		DatabaseURL:      getenv(DatabaseURL),
+		ListenAddress:    getenv(ListenAddress),
+		IngestToken:      getenv(IngestToken),
+		TelegramBotToken: getenv(TelegramBotToken),
+		TelegramChatID:   getenv(TelegramChatID),
+		TelegramAPI:      getenv(TelegramAPI),
+	}
+	if c.ListenAddress == "" {
+		c.ListenAddress = ":8080"
+	}
+	if c.TelegramAPI == "" {
+		c.TelegramAPI = telegram.DefaultAPI
+	}
+
+	var problems []error
+	require := func(value, name string, role app.Role) {
+		if value == "" && slices.Contains(roles, role) {
+			problems = append(problems, fmt.Errorf("the role %s needs %s", role, name))
+		}
+	}
+	if c.DatabaseURL == "" {
+		problems = append(problems, fmt.Errorf("%s is not set", DatabaseURL))
+	}
+	require(c.IngestToken, IngestToken, app.Ingest)
+	require(c.TelegramChatID, TelegramChatID, app.Engine)
+	require(c.TelegramBotToken, TelegramBotToken, app.Notifier)
+	if c.IngestToken != "" && len(c.IngestToken) < minTokenLength {
+		problems = append(problems, fmt.Errorf("%s must have at least %d characters", IngestToken, minTokenLength))
+	}
+	if u, err := url.Parse(c.TelegramAPI); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
+		problems = append(problems, fmt.Errorf("%s is not an http or https URL", TelegramAPI))
+	}
+	return c, errors.Join(problems...)
+}

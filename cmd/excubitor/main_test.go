@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/sonphfs/excubitorhq/internal/app/config"
 )
 
 func TestRun(t *testing.T) {
@@ -36,7 +38,8 @@ func TestRun(t *testing.T) {
 		{name: "convert help", args: []string{"opsgenie", "convert", "-h"}, wantCode: 0, wantStderr: "no network"},
 		{name: "convert without flags", args: []string{"opsgenie", "convert"}, wantCode: 2, wantStderr: "-in"},
 		{name: "convert without a capture", args: []string{"opsgenie", "convert", "-in", "nowhere", "-out", "x"}, wantCode: 1, wantStderr: "nowhere"},
-		{name: "serve help", args: []string{"serve", "-h"}, wantCode: 0, wantStderr: "cannot receive alerts"},
+		{name: "serve help", args: []string{"serve", "-h"}, wantCode: 0, wantStderr: "EXCUBITOR_INGEST_TOKEN"},
+		{name: "serve without settings", args: []string{"serve"}, wantCode: 2, wantStderr: "EXCUBITOR_DATABASE_URL"},
 		{name: "serve with an unknown role", args: []string{"serve", "--roles", "worker"}, wantCode: 2, wantStderr: `unknown role "worker"`},
 		{name: "serve without a role", args: []string{"serve", "--roles="}, wantCode: 2, wantStderr: "unknown role"},
 		{name: "serve with a stray argument", args: []string{"serve", "api"}, wantCode: 2, wantStderr: "unexpected argument"},
@@ -140,8 +143,11 @@ func TestConvertWritesAPrivateFileAndAReport(t *testing.T) {
 func TestServeRunsTheChosenRolesUntilStopped(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	stop()
+	getenv := func(name string) string {
+		return map[string]string{config.DatabaseURL: "postgres://127.0.0.1:1/x", config.TelegramChatID: "42"}[name]
+	}
 	var stderr bytes.Buffer
-	if code := run(ctx, []string{"serve", "--roles", "engine,api"}, nil, nil, &stderr); code != exitOK {
+	if code := run(ctx, []string{"serve", "--roles", "engine,api"}, getenv, nil, &stderr); code != exitOK {
 		t.Fatalf("exit code %d, want 0", code)
 	}
 

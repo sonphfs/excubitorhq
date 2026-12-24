@@ -4,7 +4,7 @@ An open-source, self-hosted platform covering the full lifecycle of a production
 
 ![Excubitor at a glance](docs/diagrams/overview.svg)
 
-> **Status: design phase.** There is no paging code and no release yet: the only feature that exists in code is the unreleased Opsgenie export tool ([capture](docs/opsgenie/capture.md), [convert](docs/opsgenie/convert.md)). The repository holds design documents, the [roadmap](ROADMAP.md) and the [backlog](docs/backlog.md). The first planned release is v0.1.0, an Opsgenie raw capture tool, target date 2027-03-03; it has no paging feature. Excubitor is a working name.
+> **Status: design phase.** There is no release yet, and nothing that can page a person reliably. Two things exist in code: the Opsgenie export tool ([capture](docs/opsgenie/capture.md), [convert](docs/opsgenie/convert.md)), and a first server that forwards every alert to one Telegram chat ([run it](docs/running.md)). The repository holds design documents, the [roadmap](ROADMAP.md) and the [backlog](docs/backlog.md). The first planned release is v0.1.0, an Opsgenie raw capture tool, target date 2027-03-03; it has no paging feature. Excubitor is a working name.
 
 > **Note on design and technology.** The architecture, technology choices and milestone scope on this page follow [docs/implementation-analysis.md](docs/implementation-analysis.md) and the [architecture decision records](docs/adr/README.md). Every ADR except the license has status Proposed, and the analysis is pending the project owner's confirmation. Only the license terms are decided: Apache-2.0 for code, CC BY 4.0 for documentation, DCO 1.1 for contributions, no CLA.
 
@@ -167,7 +167,7 @@ M2 to M6 have no independent estimate; their dates are for ordering only and wil
 
 ## What does not exist yet
 
-- There is no paging code yet; every comparison above sets a plan against real products.
+- There is no paging product yet, only a first server that forwards alerts to one Telegram chat; every comparison above sets a plan against real products.
 - The performance figures (512 MB of RAM, p99 under 10 seconds, 500 alerts per second) are design targets and have not been benchmarked.
 - Undecided: the project name and how the project will be sustained. Proposed in [docs/implementation-analysis.md](docs/implementation-analysis.md), pending the project owner's confirmation: one organization per installation until 1.0.
 - An OpenSSF criticality score of 0.4 is a target, not the current state; the project has no score today. See [docs/openssf.md](docs/openssf.md).
@@ -225,6 +225,7 @@ The project is at the stage where one good comment changes more than a thousand 
 | [Observability](docs/observability.md) | Metric and log conventions |
 | [Test strategy](docs/testing.md) | What is tested, how, and the quality gates |
 | [Versioning](docs/versioning.md) | Version numbers, maturity labels and the release train; the runbook is [RELEASING.md](RELEASING.md) |
+| [Run the server](docs/running.md) | Settings, start, and how to send a first alert |
 | [Verify a release](docs/verify-release.md) | How to check the signature, checksum and provenance of a download |
 | [Security policy](SECURITY.md) | How to report a vulnerability |
 | [Governance](GOVERNANCE.md) | Who decides what, and how decisions are made |

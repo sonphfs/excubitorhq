@@ -1,0 +1,37 @@
+# Run the server
+
+> **Early development version.** Every alert becomes one Telegram message to one fixed chat. There are no teams, schedules, escalation or acknowledgement yet. Do not rely on it to wake anyone.
+
+## Settings
+
+The server reads environment variables. `excubitor serve -h` lists them too.
+
+| Variable | Needed by | Meaning |
+| --- | --- | --- |
+| `EXCUBITOR_DATABASE_URL` | `migrate`, `serve` | PostgreSQL 16 or later |
+| `EXCUBITOR_INGEST_TOKEN` | role `ingest` | Token that alert sources send. At least 32 characters |
+| `EXCUBITOR_TELEGRAM_BOT_TOKEN` | role `notifier` | Token of your bot |
+| `EXCUBITOR_TELEGRAM_CHAT_ID` | role `engine` | The chat that receives every alert |
+| `EXCUBITOR_LISTEN_ADDRESS` | role `ingest` | Default `:8080` |
+| `EXCUBITOR_TELEGRAM_API_URL` | role `notifier` | Default `https://api.telegram.org`. Tests point it at the fake Telegram ([testing.md](testing.md)) |
+
+The server speaks plain HTTP. Put a reverse proxy with TLS in front of it before a token crosses a network.
+
+## Start it and send an alert
+
+```sh
+excubitor migrate
+excubitor serve
+```
+
+```sh
+curl -i http://localhost:8080/v1/ingest/generic \
+  -H "Authorization: Bearer $EXCUBITOR_INGEST_TOKEN" \
+  -d '{"title": "Disk is full"}'
+```
+
+- `202` means that the alert is committed to the database. It is sent even if the server is killed right after.
+- After any other status, or no answer, send the alert again.
+- A payload without a `title` is sent too, with a note that it could not be read.
+- A failed send is repeated after 2 seconds, then after longer waits of up to 5 minutes, or as long as Telegram asks. If Telegram answers 400 or 403 (no such chat, bot blocked), the server gives up on that message and logs an error.
+- After a crash in the middle of a send, the same message can arrive twice ([ADR-0006](adr/0006-notification-delivery-semantics-and-idempotency-key.md)).
