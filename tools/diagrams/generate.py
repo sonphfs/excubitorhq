@@ -37,8 +37,14 @@ STYLES = {
     "trusted": ("#edf7ed", "#4f8a4f", "verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;fontStyle=1;", True),
     "untrusted": ("#fdeeee", "#b85450", "verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;fontStyle=1;", True),
     "third": ("#fff4e5", "#c77d1a", "verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;fontStyle=1;", True),
+    "table": ("#ffffff", "#1f4e79", "align=left;verticalAlign=top;spacingLeft=6;spacingTop=2;fontFamily=Courier New;fontSize=11;", False),
+    "tname": ("#ffffff", "#1f4e79", "rounded=1;arcSize=20;fontFamily=Courier New;fontSize=12;", False),
+    "stub": ("#f1f3f5", "#868e96", "rounded=1;arcSize=20;fontFamily=Courier New;fontSize=12;", True),
 }
 GROUPS = {"group", "trusted", "untrusted", "third"}
+# Labels of these kinds are identifiers from the schema and are never translated.
+VERBATIM = {"table", "stub", "tname"}
+MONO = "Menlo, Consolas, monospace"
 FONT = "Helvetica, Arial, sans-serif"
 LINE = 17
 
@@ -68,7 +74,12 @@ def to_drawio(diagram, lang):
         fill, stroke, extra, dashed = STYLES[kind]
         style = "whiteSpace=wrap;html=1;fontSize=13;fillColor=%s;strokeColor=%s;%s%s" % (
             fill, stroke, extra, "dashed=1;" if dashed else "")
-        value = escape(text_of(label, lang)).replace("\n", "<br>")
+        if kind == "table":
+            head, rows = label.split("\n")[0], [r.split("|") for r in label.split("\n")[1:]]
+            value = "<b>%s</b><hr>" % escape(head) + "<br>".join(
+                escape("%-2s %s  %s" % (tag, col, typ)).replace(" ", "&nbsp;") for tag, col, typ in rows)
+        else:
+            value = escape(text_of(label, lang)).replace("\n", "<br>")
         out.append('<mxCell id=%s value=%s style=%s vertex="1" parent="1"><mxGeometry x="%d" y="%d" width="%d" height="%d" as="geometry"/></mxCell>'
                    % (quoteattr(nid), quoteattr(value), quoteattr(style), x, y, w, h))
     for i, edge in enumerate(diagram["edges"]):
@@ -107,6 +118,29 @@ def svg_node(node, lang):
     lines = text_of(label, lang).split("\n")
     dash = ' stroke-dasharray="7 5"' if dashed else ""
     out = []
+    if kind == "table":
+        out.append('<rect x="%d" y="%d" width="%d" height="%d" rx="4" fill="%s" stroke="%s" stroke-width="1.2" filter="url(#shadow)"/>'
+                   % (x, y, w, h, fill, stroke))
+        out.append('<path d="M%d,%d h%d a4,4 0 0 1 4,4 v22 h-%d v-22 a4,4 0 0 1 4,-4 z" fill="%s"/>' % (x + 4, y, w - 8, w, stroke))
+        out.append('<text x="%d" y="%d" font-family="%s" font-size="13" font-weight="bold" fill="#ffffff">%s</text>'
+                   % (x + 10, y + 18, MONO, escape(lines[0])))
+        for i, row in enumerate(lines[1:]):
+            tag, col, typ = row.split("|")
+            ry = y + 26 + 16 * i + 14
+            if tag:
+                out.append('<text x="%d" y="%d" font-family="%s" font-size="9.5" font-weight="bold" fill="%s">%s</text>'
+                           % (x + 8, ry - 1, MONO, "#b8860b" if tag == "PK" else "#2f6fb5", tag))
+            out.append('<text x="%d" y="%d" font-family="%s" font-size="11.5" font-weight="%s" fill="#1a1a1a">%s</text>'
+                       % (x + 28, ry, MONO, "bold" if tag == "PK" else "normal", escape(col)))
+            out.append('<text x="%d" y="%d" text-anchor="end" font-family="%s" font-size="10.5" fill="#6b7785">%s</text>'
+                       % (x + w - 8, ry, MONO, escape(typ)))
+        return "".join(out)
+    if kind in ("stub", "tname"):
+        out.append('<rect x="%d" y="%d" width="%d" height="%d" rx="6" fill="%s" stroke="%s" stroke-width="1.2"%s/>'
+                   % (x, y, w, h, fill, stroke, dash))
+        out.append('<text x="%.1f" y="%.1f" text-anchor="middle" font-family="%s" font-size="%s" fill="#3d4756">%s</text>'
+                   % (x + w / 2, y + h / 2 + 4, MONO, "10.5" if kind == "tname" else "11.5", escape(lines[0])))
+        return "".join(out)
     if kind == "db":
         r = 12
         out.append('<path d="M%d,%d a%d,%d 0 0 1 %d,0 v%d a%d,%d 0 0 1 -%d,0 z" fill="%s" stroke="%s" stroke-width="1.5"/>'
@@ -156,8 +190,9 @@ def svg_edge(edge, lang):
     pts, label = edge[2], text_of(edge[3], lang)
     opts = edge[4] if len(edge) > 4 else {}
     d = "M" + " L".join("%d,%d" % p for p in pts)
-    out = ['<path d="%s" fill="none" stroke="#333333" stroke-width="1.5" marker-end="url(#arrow)"%s%s/>'
-           % (d, ' marker-start="url(#arrow-start)"' if opts.get("both") else "",
+    color = opts.get("color", "#333333")
+    out = ['<path d="%s" fill="none" stroke="%s" stroke-width="%s" marker-end="url(#arrow)"%s%s/>'
+           % (d, color, "1.1" if "color" in opts else "1.5", ' marker-start="url(#arrow-start)"' if opts.get("both") else "",
               ' stroke-dasharray="6 4"' if opts.get("dashed") else "")]
     if label:
         if "at" in opts:
@@ -209,7 +244,8 @@ def main():
             TRANSLATIONS.update(json.load(fh))
         variants.append((1, ".vi"))
     for diagram in DIAGRAMS:
-        used = [diagram["title"]] + [n[6] for n in diagram["nodes"]] + [e[3] for e in diagram["edges"] if e[3]]
+        used = ([diagram["title"]] + [n[6] for n in diagram["nodes"] if n[1] not in VERBATIM]
+                + [e[3] for e in diagram["edges"] if e[3]])
         missing = [u for u in used if len(variants) > 1 and u not in TRANSLATIONS]
         if missing:
             sys.exit("missing translations in labels.vi.json: %r" % missing)

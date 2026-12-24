@@ -9,8 +9,10 @@ at (absolute label position).
 
 Sources of truth for the content: system-analysis.md, docs/adr/0002, 0003,
 0005, 0006, 0018, 0030, 0031, docs/implementation-analysis.md (deployment
-profiles) and docs/threat-model.md.
+profiles) and docs/threat-model.md. The schema diagrams are built in erd.py
+from docs/design/schema-v0.sql.
 """
+import erd
 
 ARCHITECTURE = {
     "name": "architecture",
@@ -320,4 +322,26 @@ INTEGRATION = {
     ],
 }
 
-DIAGRAMS = [OVERVIEW, JOURNEY, FAILURES, INTEGRATION, CONTEXT, ARCHITECTURE, DEPLOYMENT, TRUST]
+DOCMAP = {
+    "name": "documentation-map",
+    "title": "Documentation map: from the reason for the project to the code",
+    "size": (1500, 520),
+    "nodes": [
+        ("why", "card_blue", 30, 70, 248, 230, "1  Why and for whom\nREADME\nWhy Excubitor\nRequirements and\ndifferentiators\nSegments and personas"),
+        ("what", "card_green", 328, 70, 248, 230, "2  What it must do\nSystem analysis\nAcceptance criteria\nRequirements N8 to N25\nM1a scope\nSchedules and DST\nEscalation decision table\nMessages\nYAML configuration"),
+        ("how", "card_purple", 626, 70, 248, 230, "3  How it is built\nArchitecture decision records\nCore schema draft\nAPI contract and OpenAPI\nIntegration model\nObservability conventions\nTest strategy\nThreat model"),
+        ("when", "card_amber", 924, 70, 248, 230, "4  When and in what order\nRoadmap\nBacklog\nWork breakdown\nVersioning policy\nRelease runbook"),
+        ("proof", "card_red", 1222, 70, 248, 230, "5  Evidence and code\nWrite-load spike\nWeaknesses and risks\nGo module skeleton\nCI: lint, test, build"),
+        ("rule", "note", 30, 400, 1440, 90, "Traceability rule\nA statement in a later column traces back to an earlier one: a task cites the decision or requirement it implements,\nand a decision cites the requirement or design correction it answers. Evidence from column 5 is what moves a decision from Proposed to Accepted."),
+    ],
+    "edges": [
+        ("why", "what", [(278, 185), (328, 185)], ""),
+        ("what", "how", [(576, 185), (626, 185)], ""),
+        ("how", "when", [(874, 185), (924, 185)], ""),
+        ("when", "proof", [(1172, 185), (1222, 185)], ""),
+        ("proof", "how", [(1346, 300), (1346, 350), (750, 350), (750, 300)], "measurements accept or reject decisions", {"dashed": True}),
+    ],
+}
+
+
+DIAGRAMS = [OVERVIEW, JOURNEY, FAILURES, INTEGRATION, CONTEXT, ARCHITECTURE, DEPLOYMENT, TRUST, DOCMAP] + erd.diagrams()
