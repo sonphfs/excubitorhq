@@ -18,7 +18,7 @@ The architecture review found:
 
 No leader is needed for correctness.
 
-- Timers live in the table `alert_group_timer`, with the columns `group_id`, `kind`, `due_at` and `executed_at`.
+- Timers live in the table `alert_group_timer`, with the columns `alert_group_id`, `kind`, `due_at` and `executed_at`.
 - Timer kinds: escalation step, snooze expiry, acknowledgement expiry, silence expiry, end of an out-of-hours hold.
 - Every `engine` replica scans the table once per second and claims due rows with `FOR UPDATE SKIP LOCKED`.
 - The first escalation step creates its notifications inside the transaction that opens the alert group. It does not wait for a timer.
@@ -55,7 +55,7 @@ sequenceDiagram
 
 - If a replica dies in the middle of a tick, another replica handles the timer in the next cycle. Task EXC-190 tests this.
 - Works behind PgBouncer in transaction mode and on managed PostgreSQL.
-- Timers are ordinary rows, so tests can advance a fake clock and check each escalation step (see ADR-0012, planned, for the clock source).
+- Timers are ordinary rows, so tests can advance a fake clock and check each escalation step (see [ADR-0012](0012-time-source-and-simulated-time.md) for the clock source).
 - The 1-second scan is a constant load on the database, even when nothing is due. Its cost is not measured yet.
 - The project owns the timer code and its tests.
 

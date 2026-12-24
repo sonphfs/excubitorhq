@@ -28,7 +28,7 @@ The three stages of the hot path use the project's own domain tables as queues.
 
 - Rows are claimed with `SELECT ... FOR UPDATE SKIP LOCKED`.
 - `LISTEN/NOTIFY` is only a wake-up hint. A 1-second poll is the fallback, and a poll-only mode exists for PgBouncer and managed PostgreSQL (ADR-0011, planned).
-- River stays for background work only: outbound webhooks, workflow actions, importers, cleanup and periodic jobs. It sits behind the `platform/queue` interface and no River Pro feature is used (ADR-0004, planned).
+- River stays for background work only: outbound webhooks, workflow actions, importers, cleanup and periodic jobs. It sits behind the `platform/queue` interface and no River Pro feature is used ([ADR-0004](0004-scope-of-river.md)).
 - The spike EXC-091 measures both designs (one job per event, and the batched inbox) at 500 events per second for 10 minutes on 2 vCPU, recording dead tuples and p99 latency. The ADR is accepted only with those numbers attached, including the payload size used. The spike also measures at the default body limit of 1 MiB.
 
 The diagram shows the three stages and which role writes and reads each table.
@@ -54,7 +54,7 @@ flowchart LR
 ## Consequences
 
 - One source of truth for delivery state: the `notification` row.
-- Event order within an integration is preserved, which the deduplication rule needs (ADR-0007, planned).
+- Event order within an integration is preserved, which the deduplication rule needs ([ADR-0007](0007-deduplication-fingerprint-and-event-ordering.md)).
 - The project owns the claim, retry and lease logic of the hot path and must test it, including crash and two-replica cases.
 - Priority and stuck-row recovery become properties of the outbox instead of features of a library.
 - If the spike contradicts the reasoning, this ADR is revised before any hot path code is written.
