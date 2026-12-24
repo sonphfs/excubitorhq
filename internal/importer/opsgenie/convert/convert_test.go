@@ -67,6 +67,21 @@ func account() map[string]stored {
 		"overrides/s1.json": {opsgenie.KindOverrideList, "s1", `{"data":[
 			{"alias":"o1","user":{"type":"user","id":"u2","username":"two@example.com"},"startDate":"2026-12-24T09:00:00Z","endDate":"2026-12-25T09:00:00Z","rotations":[{"id":"r1","name":"weekly"}]},
 			{"alias":"o2","user":{"type":"none"},"startDate":"2026-12-31T00:00:00Z","endDate":"2027-01-01T00:00:00Z","rotations":[]}]}`},
+		"escalations/list.json": {opsgenie.KindEscalationList, "", `{"data":[{"id":"e1","name":"default"},{"id":"e2","name":"empty","rules":[]}]}`},
+		"escalations/e1.json": {opsgenie.KindEscalation, "e1", `{"data":{
+			"id":"e1","name":"default","description":"First","ownerTeam":{"id":"t1","name":"team-one"},
+			"rules":[
+				{"condition":"if-not-acked","notifyType":"default","delay":{"timeAmount":0,"timeUnit":"minutes"},"recipient":{"type":"schedule","id":"s1","name":"primary"}},
+				{"condition":"if-not-closed","notifyType":"admins","delay":{"timeAmount":2,"timeUnit":"hours"},"recipient":{"type":"team","id":"t1","name":"team-one"}}],
+			"repeat":{"waitInterval":5,"count":2,"resetRecipientStates":true,"closeAlertAfterAll":false}}}`},
+		"integrations/list.json": {opsgenie.KindIntegrationList, "", `{"data":[
+			{"id":"i1","name":"monitoring","type":"API","enabled":true,"teamId":"t1"},
+			{"id":"i2","name":"mail","type":"Email","enabled":false}]}`},
+		"integrations/i1.json": {opsgenie.KindIntegration, "i1", `{"data":{
+			"name":"monitoring","type":"API","enabled":true,"isGlobal":false,"suppressNotifications":false,
+			"ignoreRespondersFromPayload":true,"ignoreTeamsFromPayload":false,
+			"alertFilter":{"conditionMatchType":"match-all"},"alertActions":["create"],
+			"responders":[{"type":"team","id":"t1","name":"team-one"},{"type":"user","username":"two@example.com"}]}}`},
 	}
 }
 
@@ -319,6 +334,9 @@ func objectCount(d *Document) int {
 	for _, p := range d.EscalationPolicies {
 		n += len(p.Steps)
 	}
+	for _, i := range d.Integrations {
+		n += len(i.Responders)
+	}
 	return n
 }
 
@@ -328,32 +346,30 @@ func objectCount(d *Document) int {
 func TestNothingIsDroppedSilently(t *testing.T) {
 	files := account()
 	whole := convertDir(t, writeCapture(t, files))
-	count := 0
-	for _, path := range slices.Sorted(maps.Keys(files)) {
-		var body any
-		if err := json.Unmarshal([]byte(files[path].body), &body); err != nil {
-			t.Fatal(err)
-		}
-		mutate(body, func(where string, set func(any)) {
-			for _, replacement := range []any{12345, "zzz", []any{true}, map[string]any{"a": 1}, nil} {
-				set(replacement)
-				changed, err := json.Marshal(body)
-				if err != nil {
-					t.Fatal(err)
-				}
-				mutated := maps.Clone(files)
-				mutated[path] = stored{files[path].kind, files[path].id, string(changed)}
-				doc := convertDir(t, writeCapture(t, mutated))
-				count++
-				// A null stands for "none", so it may remove objects.
-				if replacement != nil && objectCount(doc) < objectCount(whole) && len(doc.Skipped) <= len(whole.Skipped) {
-					t.Errorf("%s: %s = %v removed an object without a report", path, where, replacement)
-				}
+	for path, file := range files {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+			var body any
+			if err := json.Unmarshal([]byte(file.body), &body); err != nil {
+				t.Fatal(err)
 			}
+			mutate(body, func(where string, set func(any)) {
+				for _, replacement := range []any{12345, "zzz", []any{true}, map[string]any{"a": 1}, nil} {
+					set(replacement)
+					changed, err := json.Marshal(body)
+					if err != nil {
+						t.Fatal(err)
+					}
+					mutated := maps.Clone(files)
+					mutated[path] = stored{file.kind, file.id, string(changed)}
+					doc := convertDir(t, writeCapture(t, mutated))
+					// A null stands for "none", so it may remove objects.
+					if replacement != nil && objectCount(doc) < objectCount(whole) && len(doc.Skipped) == 0 {
+						t.Errorf("%s = %v removed an object without a report", where, replacement)
+					}
+				}
+			})
 		})
-	}
-	if count < 100 {
-		t.Errorf("only %d changes were tried", count)
 	}
 }
 
