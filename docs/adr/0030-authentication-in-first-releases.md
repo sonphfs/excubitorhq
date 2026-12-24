@@ -1,0 +1,49 @@
+# ADR-0030: Authentication in the first releases
+
+## Status
+
+Proposed, 2026-12-24. Acceptance is tracked by task EXC-100 (milestone M0), together with ADR-0020 on secrets and tokens. The project has no code yet.
+
+## Context
+
+The original roadmap gave phase 1 a web UI and an API but no sign-in. OIDC, RBAC and audit log were all in phase 3. A paging tool with an open admin API cannot be run even inside a private network: anyone who reaches it can silence alerts or change who is paged.
+
+The roles disagreed on how much to pull forward. Security wanted local accounts, OIDC, an authorization framework and audit writing all in the first milestone. Development wanted local accounts first and OIDC at M3.
+
+## Decision
+
+Authentication exists from the first alpha. It grows by milestone.
+
+| Milestone | Version | What ships |
+| --- | --- | --- |
+| M1a | v0.2.0 | Local accounts. The first admin is created by a CLI command or a one-time code; there is no default password. Passwords hashed with argon2id. Session cookies are HttpOnly, Secure and SameSite, with CSRF protection and a sign-in rate limit. API tokens carry a type prefix, are stored as hashes and can be revoked. Deny-by-default middleware with 2 roles |
+| M1b | v0.3.0 | Audit records are written (append-only). API tokens gain scopes and expiry |
+| M1c | v0.4.0 | OIDC sign-in, linked by (`iss`, `sub`), never by email, with a negative test suite |
+| M3 | v0.6.0 | Group-to-role mapping, RBAC with 4 roles, audit UI and hash chain (ADR-0024, planned) |
+
+Rules that hold from M1a:
+
+- No admin endpoint returns 2xx without authentication. A test walks the whole OpenAPI spec to check this (EXC-229).
+- An integration token can only send alerts. It cannot call the configuration API.
+- A new endpoint without a declared permission fails CI.
+- Chat users are linked to accounts before their button presses count (see [ADR-0018](0018-chat-model-telegram-and-slack.md)).
+
+## Consequences
+
+- Authorization is checked at one point from the start, so M3 changes the policy and not the structure.
+- The alpha has no web UI; sign-in at that stage protects the API and the CLI.
+- Teams that require single sign-on must wait for M1c. OIDC is needed only once the web UI serves a whole team.
+- Until M1b, API tokens have no scope and no expiry. This is stated in the alpha release notes.
+- OIDC discovery and JWKS requests go through the SSRF-safe outbound client (ADR-0021, planned).
+- OIDC is never an add-on of a paid edition (see [ADR-0029](0029-license-and-contribution-terms.md)).
+
+## Alternatives considered
+
+| Alternative | Why it was not chosen |
+| --- | --- |
+| No sign-in in the first release "because it runs on an internal network" | Anyone on that network could silence paging |
+| "First visitor becomes admin" | Rejected by the security review: whoever reaches the instance first owns it |
+| OIDC in the first alpha | The alpha has no web UI; it would delay the first runnable release |
+| OIDC only at M3, as in the original roadmap | A web UI for a whole team at M1c needs it |
+| Linking OIDC accounts by email | Rejected by the security review; an email address is not a stable identity, (`iss`, `sub`) is |
+| A default admin password | The install flow is `init` then `up`, with no default password anywhere |
