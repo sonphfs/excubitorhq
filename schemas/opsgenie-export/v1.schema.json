@@ -1,0 +1,834 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Neutral on-call configuration export, version 1",
+  "description": "A neutral JSON document produced by converting a raw capture of an Opsgenie account. Field names belong to this project, not to the source system. Draft, 2026-12-24: written from the vendor's public API documentation and not tested against real data. See docs/opsgenie/neutral-schema.md for the mapping from the source API.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "exported_at",
+    "source",
+    "users",
+    "teams",
+    "schedules",
+    "escalation_policies",
+    "integrations",
+    "skipped"
+  ],
+  "properties": {
+    "schema_version": {
+      "description": "Version of this format as MAJOR.MINOR. The major number matches the schema file name. A minor version only adds optional fields.",
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$"
+    },
+    "exported_at": {
+      "description": "When the conversion step wrote this document, in UTC.",
+      "$ref": "#/$defs/timestamp"
+    },
+    "source": {
+      "$ref": "#/$defs/source"
+    },
+    "users": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/user"
+      }
+    },
+    "teams": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/team"
+      }
+    },
+    "schedules": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/schedule"
+      }
+    },
+    "escalation_policies": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/escalation_policy"
+      }
+    },
+    "integrations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/integration"
+      }
+    },
+    "on_call_history": {
+      "description": "Who was on call when, one entry per schedule and time range. Absent when the history was not converted; an empty array means it was converted and holds nothing.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/on_call_history_entry"
+      }
+    },
+    "skipped": {
+      "description": "Every source object that could not be converted. An object is either present in one of the arrays above or listed here, never dropped silently.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/skipped_object"
+      }
+    }
+  },
+  "$defs": {
+    "timestamp": {
+      "description": "An instant in RFC 3339 form, in UTC with the Z suffix.",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+    },
+    "source_id": {
+      "description": "The identifier of the object in the source system, kept unchanged so that references inside the document stay valid.",
+      "type": "string",
+      "minLength": 1
+    },
+    "nullable_source_id": {
+      "description": "A source identifier, or null when the source object has no such reference.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
+    "time_zone": {
+      "description": "An IANA time zone name, for example Europe/Berlin or UTC.",
+      "type": "string",
+      "minLength": 1
+    },
+    "time_of_day": {
+      "description": "A wall-clock time as HH:MM in 24-hour form.",
+      "type": "string",
+      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+    },
+    "weekday": {
+      "type": "string",
+      "enum": [
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday"
+      ]
+    },
+    "source": {
+      "description": "Where the data came from and which tool converted it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "system",
+        "api_base_url",
+        "captured_at",
+        "tool"
+      ],
+      "properties": {
+        "system": {
+          "description": "The source system. Version 1 has one value.",
+          "type": "string",
+          "const": "opsgenie"
+        },
+        "api_base_url": {
+          "description": "Base URL of the API the raw capture was taken from. It never contains a key or a query string.",
+          "type": "string",
+          "pattern": "^https://[^/?#@]+$"
+        },
+        "captured_at": {
+          "description": "When the raw capture was taken, from its manifest file.",
+          "$ref": "#/$defs/timestamp"
+        },
+        "capture_manifest_sha256": {
+          "description": "SHA-256 of the manifest file of the raw capture, as lowercase hex, so that a document can be traced to one capture.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "tool": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "version"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    "user": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "login_email",
+        "display_name",
+        "contacts"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/source_id"
+        },
+        "login_email": {
+          "description": "The email address the person signs in with. Personal data.",
+          "type": "string",
+          "minLength": 1
+        },
+        "display_name": {
+          "description": "The person's name as shown in the source. Personal data.",
+          "type": "string"
+        },
+        "account_role": {
+          "description": "The account-wide role in the source system. The name is kept as written; it is not a role of this project.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/nullable_source_id"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "time_zone": {
+          "$ref": "#/$defs/time_zone"
+        },
+        "locale": {
+          "type": "string"
+        },
+        "blocked": {
+          "description": "True when the source marks the account as blocked.",
+          "type": "boolean"
+        },
+        "verified": {
+          "description": "True when the source marks the account as verified.",
+          "type": "boolean"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "created_at": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "contacts": {
+          "description": "Ways to reach the person. Personal data.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/contact"
+          }
+        }
+      }
+    },
+    "contact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "channel",
+        "address"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/source_id"
+        },
+        "channel": {
+          "description": "The kind of contact. A source value outside this list is converted to other and the original value is kept in source_channel.",
+          "type": "string",
+          "enum": [
+            "email",
+            "sms",
+            "voice",
+            "mobile_push",
+            "other"
+          ]
+        },
+        "source_channel": {
+          "description": "The contact method exactly as the source names it.",
+          "type": "string"
+        },
+        "address": {
+          "description": "The email address or phone number, copied as the source gives it. Phone numbers are not reformatted.",
+          "type": "string",
+          "minLength": 1
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "team": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "members"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/source_id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/team_member"
+          }
+        }
+      }
+    },
+    "team_member": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "user_id",
+        "role"
+      ],
+      "properties": {
+        "user_id": {
+          "description": "The id of an entry in users.",
+          "$ref": "#/$defs/source_id"
+        },
+        "role": {
+          "description": "The member's role in the team. A source value outside admin and member is converted to other and kept in source_role.",
+          "type": "string",
+          "enum": [
+            "admin",
+            "member",
+            "other"
+          ]
+        },
+        "source_role": {
+          "description": "The role exactly as the source names it.",
+          "type": "string"
+        }
+      }
+    },
+    "participant": {
+      "description": "A reference to who takes a turn or receives a page.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "id"
+      ],
+      "properties": {
+        "type": {
+          "description": "nobody is an intentional gap: a turn or an override during which no one is on call.",
+          "type": "string",
+          "enum": [
+            "user",
+            "team",
+            "schedule",
+            "escalation_policy",
+            "nobody"
+          ]
+        },
+        "id": {
+          "description": "The id of the referenced object; null when type is nobody.",
+          "$ref": "#/$defs/nullable_source_id"
+        },
+        "name": {
+          "description": "The name or login of the referenced object as the source gives it. It is a convenience for readers; id is the reference.",
+          "type": "string"
+        }
+      }
+    },
+    "schedule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "time_zone",
+        "enabled",
+        "layer_combination",
+        "layers",
+        "overrides"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/source_id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        },
+        "time_zone": {
+          "description": "The time zone in which the restriction windows of the layers are read.",
+          "$ref": "#/$defs/time_zone"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "owner_team_id": {
+          "description": "The id of an entry in teams, or null when the schedule has no owning team.",
+          "$ref": "#/$defs/nullable_source_id"
+        },
+        "layer_combination": {
+          "description": "How the layers combine. union: everyone on call in any layer is on call. priority: a layer with a higher position replaces the ones below it.",
+          "type": "string",
+          "enum": [
+            "union",
+            "priority"
+          ]
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/schedule_layer"
+          }
+        },
+        "overrides": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/schedule_override"
+          }
+        }
+      }
+    },
+    "schedule_layer": {
+      "description": "One rotation of a schedule: an ordered list of participants who take turns of a fixed length.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "position",
+        "starts_at",
+        "rotation",
+        "participants",
+        "restrictions"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/source_id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "position": {
+          "description": "Zero-based order of the layer in the source schedule.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "starts_at": {
+          "description": "The instant the first turn starts. Turn boundaries are counted from here.",
+          "$ref": "#/$defs/timestamp"
+        },
+        "ends_at": {
+          "description": "The instant the layer stops, or null when it has no end.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        },
+        "rotation": {
+          "description": "The length of one turn: length times unit.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "unit",
+            "length"
+          ],
+          "properties": {
+            "unit": {
+              "type": "string",
+              "enum": [
+                "hourly",
+                "daily",
+                "weekly"
+              ]
+            },
+            "length": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "participants": {
+          "description": "Who takes turns, in turn order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/participant"
+          }
+        },
+        "restrictions": {
+          "description": "The windows during which the layer is active. An empty array means the layer is active at all times.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/restriction_window"
+          }
+        }
+      }
+    },
+    "restriction_window": {
+      "description": "A recurring window in the schedule's time zone. Without weekdays it repeats every day; with weekdays it repeats every week.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "start_time",
+        "end_time"
+      ],
+      "properties": {
+        "start_weekday": {
+          "$ref": "#/$defs/weekday"
+        },
+        "start_time": {
+          "$ref": "#/$defs/time_of_day"
+        },
+        "end_weekday": {
+          "$ref": "#/$defs/weekday"
+        },
+        "end_time": {
+          "$ref": "#/$defs/time_of_day"
+        }
+      }
+    },
+    "schedule_override": {
+      "description": "One person, or nobody, replaces the computed on-call for a period.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "participant",
+        "starts_at",
+        "ends_at",
+        "layer_ids"
+      ],
+      "properties": {
+        "id": {
+          "description": "The identifier of the override in the source; unique within its schedule only.",
+          "$ref": "#/$defs/source_id"
+        },
+        "participant": {
+          "$ref": "#/$defs/participant"
+        },
+        "starts_at": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "ends_at": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "layer_ids": {
+          "description": "The layers the override applies to. An empty array means every layer of the schedule.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/source_id"
+          }
+        }
+      }
+    },
+    "escalation_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "steps"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/source_id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        },
+        "owner_team_id": {
+          "$ref": "#/$defs/nullable_source_id"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/escalation_step"
+          }
+        },
+        "repeat": {
+          "$ref": "#/$defs/escalation_repeat"
+        }
+      }
+    },
+    "escalation_step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "position",
+        "delay_minutes",
+        "condition",
+        "target",
+        "target_selection"
+      ],
+      "properties": {
+        "position": {
+          "description": "Zero-based order of the step in the source policy.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "delay_minutes": {
+          "description": "Minutes from the start of the policy run until this step fires.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "condition": {
+          "description": "The step fires only while the alert is still in this state.",
+          "type": "string",
+          "enum": [
+            "if_not_acknowledged",
+            "if_not_closed"
+          ]
+        },
+        "target": {
+          "description": "Who the step notifies: a user, a schedule or a team.",
+          "$ref": "#/$defs/participant"
+        },
+        "target_selection": {
+          "description": "Which people of the target are notified. on_call, next_on_call and previous_on_call apply to a schedule; team_members, team_admins and team_all apply to a team.",
+          "type": "string",
+          "enum": [
+            "on_call",
+            "next_on_call",
+            "previous_on_call",
+            "team_members",
+            "team_admins",
+            "team_all"
+          ]
+        }
+      }
+    },
+    "escalation_repeat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "wait_minutes",
+        "count"
+      ],
+      "properties": {
+        "wait_minutes": {
+          "description": "Minutes to wait after the last step before the steps run again. Zero means the policy does not repeat.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "count": {
+          "description": "How many times the steps are repeated.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "reset_recipient_states": {
+          "description": "True when each repeat clears the acknowledged and seen marks while the alert is open.",
+          "type": "boolean"
+        },
+        "close_alert_after_all": {
+          "description": "True when the alert is closed after the last repeat.",
+          "type": "boolean"
+        }
+      }
+    },
+    "integration": {
+      "description": "An alert source or outbound connection configured in the source system. The document never holds its key, token or secret.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "type",
+        "enabled"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/source_id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "description": "The integration type exactly as the source names it.",
+          "type": "string",
+          "minLength": 1
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "owner_team_id": {
+          "$ref": "#/$defs/nullable_source_id"
+        },
+        "global": {
+          "description": "True when the integration is not assigned to one team.",
+          "type": "boolean"
+        },
+        "suppress_notifications": {
+          "type": "boolean"
+        },
+        "ignore_responders_from_payload": {
+          "type": "boolean"
+        },
+        "ignore_teams_from_payload": {
+          "type": "boolean"
+        },
+        "responders": {
+          "description": "Who alerts from this integration are sent to by default.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/participant"
+          }
+        },
+        "has_unconverted_rules": {
+          "description": "True when the source object holds alert filters or actions that version 1 does not convert.",
+          "type": "boolean"
+        }
+      }
+    },
+    "on_call_history_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schedule_id",
+        "range_start",
+        "range_end",
+        "periods"
+      ],
+      "properties": {
+        "schedule_id": {
+          "description": "The id of an entry in schedules.",
+          "$ref": "#/$defs/source_id"
+        },
+        "range_start": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "range_end": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "periods": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/on_call_period"
+          }
+        }
+      }
+    },
+    "on_call_period": {
+      "description": "One stretch of time during which one participant was on call for the schedule.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "starts_at",
+        "ends_at",
+        "kind",
+        "on_call"
+      ],
+      "properties": {
+        "starts_at": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "ends_at": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "kind": {
+          "description": "Why this participant was on call: the rotation itself, an override, or a forwarding rule.",
+          "type": "string",
+          "enum": [
+            "rotation",
+            "override",
+            "forwarding",
+            "other"
+          ]
+        },
+        "layer_id": {
+          "description": "The layer the period belongs to, or null when the source does not say.",
+          "$ref": "#/$defs/nullable_source_id"
+        },
+        "on_call": {
+          "$ref": "#/$defs/participant"
+        },
+        "forwarded_from": {
+          "description": "For a forwarding period, the participant whose turn was forwarded.",
+          "$ref": "#/$defs/participant"
+        },
+        "resolved_user_ids": {
+          "description": "When on_call is a team or an escalation policy, the users the source resolved it to, if the source says.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/source_id"
+          }
+        }
+      }
+    },
+    "skipped_object": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "reason"
+      ],
+      "properties": {
+        "id": {
+          "description": "The identifier of the object in the source, or a description of its position when it has none.",
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "user",
+            "contact",
+            "team",
+            "team_member",
+            "schedule",
+            "schedule_layer",
+            "schedule_override",
+            "escalation_policy",
+            "escalation_step",
+            "integration",
+            "on_call_period",
+            "other"
+          ]
+        },
+        "reason": {
+          "description": "One sentence in English that says why the object was not converted.",
+          "type": "string",
+          "minLength": 1
+        },
+        "parent_id": {
+          "description": "The id of the object that contains the skipped one, for example the schedule of a skipped layer.",
+          "$ref": "#/$defs/source_id"
+        },
+        "source_file": {
+          "description": "The file of the raw capture that holds the object, as a path relative to the capture directory.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}
