@@ -1,0 +1,20 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/v17.13.1/schemas/config.json",
+  "release-type": "go",
+  "versioning": "always-bump-patch",
+  "initial-version": "0.1.0",
+  "include-component-in-tag": false,
+  "draft": true,
+  "force-tag-creation": true,
+  "prerelease": true,
+  "signoff": "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+  "changelog-sections": [
+    { "type": "feat", "section": "Features" },
+    { "type": "fix", "section": "Bug fixes" },
+    { "type": "perf", "section": "Performance" },
+    { "type": "revert", "section": "Reverts" }
+  ],
+  "packages": {
+    ".": {}
+  }
+}
