@@ -41,6 +41,34 @@ The stack review compared four Go libraries on 2026-12-24:
 
 **Limits stated to users.** Telegram does not override a phone's silent mode. It does not replace an urgent channel; ntfy (M1b) and voice calls (M1c) cover that.
 
+The sequence below shows an acknowledgement pressed in Telegram, with the checks made before it counts.
+
+```mermaid
+sequenceDiagram
+    participant N as notifier
+    participant T as Telegram Bot API
+    participant U as Responder
+    participant G as api, chat gateway
+    participant DB as PostgreSQL
+
+    N->>DB: store opaque 16-byte token for the Ack button
+    N->>T: sendMessage with inline button, callback_data = token
+    T->>U: page
+    U->>T: press Ack
+    G->>DB: hold the long-polling lease
+    G->>T: getUpdates
+    T-->>G: callback_query with token and from.id
+    G->>DB: look up the token
+    G->>DB: is from.id linked in chat_identity, and permitted?
+    alt linked and permitted
+        G->>DB: alert_group to acknowledged, DELETE pending timers
+        G->>T: answerCallbackQuery, edit message to show who acked
+    else not linked, or no permission
+        G->>T: answerCallbackQuery with a refusal
+        Note over G,DB: Nothing changes. The attempt is recorded.
+    end
+```
+
 ## Consequences
 
 - Works behind NAT with no inbound port, which suits self-hosted installations.

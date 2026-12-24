@@ -31,6 +31,26 @@ The three stages of the hot path use the project's own domain tables as queues.
 - River stays for background work only: outbound webhooks, workflow actions, importers, cleanup and periodic jobs. It sits behind the `platform/queue` interface and no River Pro feature is used (ADR-0004, planned).
 - The spike EXC-091 measures both designs (one job per event, and the batched inbox) at 500 events per second for 10 minutes on 2 vCPU, recording dead tuples and p99 latency. The ADR is accepted only with those numbers attached, including the payload size used. The spike also measures at the default body limit of 1 MiB.
 
+The diagram shows the three stages and which role writes and reads each table.
+
+```mermaid
+flowchart LR
+    ingest["ingest"] -->|"INSERT, then 202"| inbox[("alert_event<br/>inbox")]
+    inbox -->|"ordered batches<br/>per integration"| engine["engine"]
+    engine -->|"INSERT timers"| timers[("alert_group_timer<br/>timers")]
+    timers -->|"due rows<br/>FOR UPDATE SKIP LOCKED"| engine
+    engine -->|"INSERT notifications"| outbox[("notification<br/>outbox")]
+    outbox -->|"claim with lease<br/>FOR UPDATE SKIP LOCKED"| notifier["notifier"]
+    notifier --> channels["Channels"]
+    inbox -.->|"NOTIFY: wake-up hint"| engine
+    outbox -.->|"NOTIFY: wake-up hint"| notifier
+    poll["1-second poll<br/>fallback, and poll-only mode"] -.-> engine
+    poll -.-> notifier
+    subgraph background["Not on the hot path"]
+        river[("River")] --> jobs["Outbound webhooks, workflow actions,<br/>importers, cleanup, periodic jobs"]
+    end
+```
+
 ## Consequences
 
 - One source of truth for delivery state: the `notification` row.
