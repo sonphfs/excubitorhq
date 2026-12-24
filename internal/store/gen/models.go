@@ -8,10 +8,32 @@ import (
 	"time"
 )
 
+type ContactMethod struct {
+	OrganizationID string
+	ID             string
+	UserID         string
+	Type           string
+	Address        *string
+	ChatIdentityID *string
+	VerifiedAt     *time.Time
+	CreatedAt      time.Time
+}
+
 type Team struct {
 	OrganizationID string
 	ID             string
 	Name           string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+type User struct {
+	OrganizationID string
+	ID             string
+	Email          string
+	Name           string
+	Role           string
+	TimeZone       string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 }

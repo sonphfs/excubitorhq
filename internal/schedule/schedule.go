@@ -102,10 +102,12 @@ func (t *TimeOfDay) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// Location returns the time zone of the schedule. A fixed offset is refused,
+// Location returns the time zone of the schedule.
+func (s Schedule) Location() (*time.Location, error) { return Zone(s.TimeZone) }
+
+// Zone returns the time zone with an IANA name. A fixed offset is refused,
 // because it hides the clock changes that people expect.
-func (s Schedule) Location() (*time.Location, error) {
-	name := s.TimeZone
+func Zone(name string) (*time.Location, error) {
 	if name != "UTC" && (!strings.Contains(name, "/") || strings.HasPrefix(name, "Etc/")) {
 		return nil, fmt.Errorf("the time zone %q is not a name like Europe/Berlin", name)
 	}

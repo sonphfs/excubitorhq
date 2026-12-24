@@ -42,6 +42,29 @@ func (s *Store) within(ctx context.Context, do func(tx *Store) error) error {
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error { return do(&Store{db: tx, queries: s.queries.WithTx(tx)}) })
 }
 
+// update reads and locks a row, lets change edit it, and writes it. A row
+// that change leaves as it is keeps its update time.
+func update[T comparable](ctx context.Context, s *Store, change func(*T), read func(*gen.Queries) (T, error), write func(*gen.Queries, T) (T, error)) (T, error) {
+	var row T
+	err := s.inTx(ctx, func(q *gen.Queries) error {
+		before, err := read(q)
+		if err != nil {
+			return err
+		}
+		row = before
+		if change(&row); row == before {
+			return nil
+		}
+		row, err = write(q, row)
+		return err
+	})
+	if err != nil {
+		var none T
+		return none, err
+	}
+	return row, nil
+}
+
 // Integration names one alert source of one organization.
 type Integration struct {
 	OrganizationID string
