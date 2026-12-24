@@ -1,0 +1,18 @@
+{
+  "about": "Example D34 of docs/specs/schedule-dst.md: an override for the second 01:00 to 02:00 of 7 November",
+  "schedule": {
+    "time_zone": "America/New_York",
+    "layers": [{"frequency": "daily", "interval": 1, "starts_on": "2027-11-06", "handover_time": "09:00", "participants": ["user-1", "user-2"]}],
+    "overrides": [{"participant": "user-3", "start": "2027-11-07T06:00:00Z", "end": "2027-11-07T07:00:00Z"}]
+  },
+  "from": "2027-11-06T00:00:00-04:00",
+  "to": "2027-11-09T00:00:00-05:00",
+  "want": [
+    "2027-11-06T00:00:00-04:00 nobody",
+    "2027-11-06T09:00:00-04:00 user-1",
+    "2027-11-07T01:00:00-05:00 user-3",
+    "2027-11-07T02:00:00-05:00 user-1",
+    "2027-11-07T09:00:00-05:00 user-2",
+    "2027-11-08T09:00:00-05:00 user-1"
+  ]
+}

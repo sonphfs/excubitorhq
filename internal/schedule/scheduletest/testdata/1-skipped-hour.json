@@ -1,0 +1,16 @@
+{
+  "about": "A daily handover at 02:30 when New York skips from 02:00 to 03:00 on 14 March",
+  "schedule": {
+    "time_zone": "America/New_York",
+    "layers": [{"frequency": "daily", "interval": 1, "starts_on": "2027-03-12", "handover_time": "02:30", "participants": ["ann", "bob"]}]
+  },
+  "from": "2027-03-12T00:00:00-05:00",
+  "to": "2027-03-16T00:00:00-04:00",
+  "want": [
+    "2027-03-12T00:00:00-05:00 nobody",
+    "2027-03-12T02:30:00-05:00 ann",
+    "2027-03-13T02:30:00-05:00 bob",
+    "2027-03-14T03:00:00-04:00 ann",
+    "2027-03-15T02:30:00-04:00 bob"
+  ]
+}

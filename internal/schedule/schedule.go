@@ -169,3 +169,13 @@ func (l Layer) problems() (found []string) {
 	}
 	return found
 }
+
+// Shift is a period in which one person is on call for a schedule. A period
+// that an override interrupts is two shifts.
+type Shift struct {
+	Participant string
+	Start       time.Time // in UTC
+	End         time.Time // in UTC, not part of the shift
+	Layer       int       // index in Schedule.Layers, or -1 for an override
+	Override    int       // index in Schedule.Overrides, or -1 for a rotation
+}
