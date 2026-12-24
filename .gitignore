@@ -26,6 +26,7 @@ Thumbs.db
 /dist/
 /THIRD_PARTY_LICENSES
 coverage.out
+__pycache__/
 
 # Raw captures hold personal data
 /opsgenie-capture*/

@@ -6,11 +6,13 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/sonphfs/excubitorhq/internal/apiclient"
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
@@ -75,5 +77,38 @@ func TestAnswers(t *testing.T) {
 				t.Error("the answer shows an internal error")
 			}
 		})
+	}
+}
+
+// The handler is written by hand, so this test ties it to the spec.
+func TestTheGeneratedClientCanSendAnAlert(t *testing.T) {
+	s := &fakeStore{}
+	server := httptest.NewServer(NewHandler(s, clock.NewSystem(), slog.New(slog.DiscardHandler), store.Default, token))
+	defer server.Close()
+	client, err := apiclient.NewClientWithResponses(server.URL + "/v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	alert := apiclient.IngestPayload{"title": "Disk is full", "labels": map[string]any{"disk": "a"}}
+
+	refused, err := client.IngestGenericWithResponse(t.Context(), alert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := refused.ApplicationproblemJSON401; p == nil || p.Status != 401 {
+		t.Errorf("without a token: %d %s", refused.StatusCode(), refused.Body)
+	}
+	accepted, err := client.IngestGenericWithResponse(t.Context(), alert, func(_ context.Context, r *http.Request) error {
+		r.Header.Set("Authorization", "Bearer "+token)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := accepted.JSON202; a == nil || a.Status != apiclient.Accepted {
+		t.Errorf("answer: %d %s", accepted.StatusCode(), accepted.Body)
+	}
+	if want := `{"labels":{"disk":"a"},"title":"Disk is full"}`; len(s.payloads) != 1 || s.payloads[0] != want {
+		t.Errorf("stored %q, want %q", s.payloads, want)
 	}
 }

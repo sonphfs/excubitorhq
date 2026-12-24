@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# oapi-codegen: the Go client (ADR-0014). Run "make generate".
+package: apiclient
+generate:
+  client: true
+  models: true
