@@ -1,11 +1,16 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
+-- The notification wakes the engine (ADR-0003). PostgreSQL delivers it when
+-- the transaction commits.
 -- name: InsertEvent :one
-INSERT INTO alert_event
-    (organization_id, integration_id, received_at, content_type, payload_size, payload_hash, raw_payload)
-VALUES
-    (@organization_id, @integration_id, @received_at, sqlc.narg(content_type), @payload_size, @payload_hash, @raw_payload)
-RETURNING id;
+WITH added AS (
+    INSERT INTO alert_event
+        (organization_id, integration_id, received_at, content_type, payload_size, payload_hash, raw_payload)
+    VALUES
+        (@organization_id, @integration_id, @received_at, sqlc.narg(content_type), @payload_size, @payload_hash, @raw_payload)
+    RETURNING id
+)
+SELECT added.id, pg_notify('excubitor_inbox', '')::text AS hint FROM added;
 
 -- Locks one integration that has work, so that two engines never mix up the
 -- order of its events.

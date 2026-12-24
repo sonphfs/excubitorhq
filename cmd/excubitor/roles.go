@@ -35,7 +35,11 @@ func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metri
 		return idle(status)
 	}
 	return func(ctx context.Context) error {
-		pool, err := db.Open(ctx, c.DatabaseURL, db.Options{Name: string(name), MaxConns: 10, StatementTimeout: 10 * time.Second})
+		ctx, cancel := context.WithCancel(ctx) // ends db.Hints when the role fails
+		defer cancel()
+		pool, err := db.Open(ctx, c.DatabaseURL, db.Options{
+			Name: string(name), MaxConns: 10, StatementTimeout: 10 * time.Second, PollOnly: c.DatabasePollOnly,
+		})
 		if err != nil {
 			return err
 		}
@@ -52,6 +56,12 @@ func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metri
 		ensurePartitions := func(ctx context.Context, now time.Time) error {
 			return db.EnsurePartitions(ctx, pool, now)
 		}
+		hints := func(channel string) <-chan struct{} {
+			if c.DatabasePollOnly {
+				return nil
+			}
+			return db.Hints(ctx, pool, dbClock, logger.With("component", "hints"), channel)
+		}
 
 		switch name {
 		case app.Ingest:
@@ -66,12 +76,13 @@ func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metri
 		case app.Engine:
 			return (&engine.Engine{
 				Inbox: s, Clock: dbClock, Logger: logger.With("component", "inbox"), Status: status, OrganizationID: store.Default.OrganizationID,
-				ChatID: c.TelegramChatID, EnsurePartitions: ensurePartitions,
+				ChatID: c.TelegramChatID, EnsurePartitions: ensurePartitions, Hints: hints(db.InboxChannel),
 			}).Run(ctx)
 		case app.Notifier:
 			return (&notifier.Notifier{
 				Outbox: s, Clock: dbClock, Logger: logger.With("component", "notifier"), Status: status, OrganizationID: store.Default.OrganizationID,
 				Channels: map[string]notify.Channel{"telegram": telegram.New(c.TelegramAPI, c.TelegramBotToken)},
+				Hints:    hints(db.OutboxChannel),
 			}).Run(ctx)
 		default:
 			return fmt.Errorf("the role %s has no work", name)
@@ -93,7 +104,7 @@ func serveIngest(ctx context.Context, c config.Config, s *store.Store, dbClock c
 	clockStopped := make(chan struct{})
 	go func() {
 		defer close(clockStopped)
-		_ = app.Loop(ctx, dbClock, clockInterval, logger, status, func(context.Context, time.Time) error { return nil })
+		_ = app.Loop(ctx, dbClock, clockInterval, nil, logger, status, func(context.Context, time.Time) error { return nil })
 	}()
 	err = app.ServeHTTP(ctx, listener, mux)
 	cancel()

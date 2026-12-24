@@ -9,6 +9,7 @@ The server reads environment variables. `excubitor serve -h` lists them too.
 | Variable | Needed by | Meaning |
 | --- | --- | --- |
 | `EXCUBITOR_DATABASE_URL` | `migrate`, `serve` | PostgreSQL 16 or later |
+| `EXCUBITOR_DATABASE_POLL_ONLY` | `serve` | `true` if the database is behind PgBouncer in transaction mode. Default `false`. See [below](#behind-pgbouncer) |
 | `EXCUBITOR_INGEST_TOKEN` | role `ingest` | Token that alert sources send. At least 32 characters |
 | `EXCUBITOR_TELEGRAM_BOT_TOKEN` | role `notifier` | Token of your bot |
 | `EXCUBITOR_TELEGRAM_CHAT_ID` | role `engine` | The chat that receives every alert |
@@ -19,6 +20,15 @@ The server reads environment variables. `excubitor serve -h` lists them too.
 | `EXCUBITOR_LOG_FORMAT` | `serve` | `json` (default) or `text` |
 
 The server speaks plain HTTP. Put a reverse proxy with TLS in front of it before a token crosses a network.
+
+## Behind PgBouncer
+
+In transaction mode PgBouncer gives every transaction another connection. Set `EXCUBITOR_DATABASE_POLL_ONLY=true` for `excubitor serve`. The server then keeps no state in a connection:
+
+- The loops look for work once a second and are not woken in between. An alert can reach Telegram up to about 2 seconds later than without PgBouncer.
+- The server cannot set its limit of 10 seconds for a statement. Set it yourself: `ALTER ROLE excubitor SET statement_timeout = '10s'`.
+
+`excubitor migrate` needs a direct connection to PostgreSQL. It limits how long it waits for a lock, with a setting that PgBouncer refuses.
 
 ## Start it and send an alert
 

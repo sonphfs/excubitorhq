@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/sonphfs/excubitorhq/internal/clock"
@@ -20,6 +21,13 @@ type Options struct {
 	Name             string // shown by PostgreSQL as part of application_name
 	MaxConns         int32
 	StatementTimeout time.Duration
+
+	// PollOnly is for a database behind PgBouncer in transaction mode, where
+	// two transactions may use two connections. Nothing may then depend on
+	// the state of a connection: no LISTEN, no named prepared statements,
+	// and no StatementTimeout, because PgBouncer refuses the parameter. Set
+	// it with ALTER ROLE instead (docs/running.md).
+	PollOnly bool
 }
 
 // Open connects to the database at url and checks that it answers.
@@ -31,7 +39,11 @@ func Open(ctx context.Context, url string, o Options) (*pgxpool.Pool, error) {
 	config.MaxConns = o.MaxConns
 	params := config.ConnConfig.RuntimeParams
 	params["application_name"] = "excubitor-" + o.Name
-	params["statement_timeout"] = strconv.FormatInt(o.StatementTimeout.Milliseconds(), 10)
+	if o.PollOnly {
+		config.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeCacheDescribe
+	} else {
+		params["statement_timeout"] = strconv.FormatInt(o.StatementTimeout.Milliseconds(), 10)
+	}
 
 	pool, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {

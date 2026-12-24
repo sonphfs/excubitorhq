@@ -25,7 +25,7 @@ func (s *Store) InsertEvent(ctx context.Context, i Integration, receivedAt time.
 		payload = []byte{} // nil would be stored as NULL
 	}
 	hash := sha256.Sum256(payload)
-	id, err := s.queries.InsertEvent(ctx, gen.InsertEventParams{
+	event, err := s.queries.InsertEvent(ctx, gen.InsertEventParams{
 		OrganizationID: i.OrganizationID, IntegrationID: i.ID, ReceivedAt: receivedAt, ContentType: orNull(contentType),
 		PayloadHash: hash[:], RawPayload: payload,
 		PayloadSize: int32(len(payload)), //nolint:gosec // checked above
@@ -33,7 +33,7 @@ func (s *Store) InsertEvent(ctx context.Context, i Integration, receivedAt time.
 	if err != nil {
 		return 0, fmt.Errorf("store the event: %w", err)
 	}
-	return id, nil
+	return event.ID, nil
 }
 
 // Event is an unprocessed row of the inbox.

@@ -80,11 +80,15 @@ func (q *Queries) ClaimNotifications(ctx context.Context, arg ClaimNotifications
 
 const insertNotification = `-- name: InsertNotification :exec
 
-INSERT INTO notification
-    (organization_id, id, alert_event_id, alert_event_received_at, channel, recipient, message, next_attempt_at, created_at)
-VALUES
-    ($1, $2, $3, $4, $5, $6, $7, $8, $8)
-ON CONFLICT ON CONSTRAINT notification_once_key DO NOTHING
+WITH added AS (
+    INSERT INTO notification
+        (organization_id, id, alert_event_id, alert_event_received_at, channel, recipient, message, next_attempt_at, created_at)
+    VALUES
+        ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+    ON CONFLICT ON CONSTRAINT notification_once_key DO NOTHING
+    RETURNING id
+)
+SELECT pg_notify('excubitor_outbox', '')::text AS hint FROM added
 `
 
 type InsertNotificationParams struct {
@@ -99,6 +103,8 @@ type InsertNotificationParams struct {
 }
 
 // SPDX-License-Identifier: Apache-2.0
+// Wakes the notifiers when the transaction commits. Many notifications of one
+// transaction wake them once.
 func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotificationParams) error {
 	_, err := q.db.Exec(ctx, insertNotification,
 		arg.OrganizationID,
