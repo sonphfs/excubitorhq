@@ -114,6 +114,13 @@ func (f *Fake) BlockUntil(n int) {
 	}
 }
 
+// Waiting returns how many sleeps and tickers are waiting on the clock.
+func (f *Fake) Waiting() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.waiters)
+}
+
 func (f *Fake) add(d, period time.Duration) *waiter {
 	f.mu.Lock()
 	defer f.mu.Unlock()
