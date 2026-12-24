@@ -24,3 +24,6 @@ Thumbs.db
 # Build output
 /bin/
 coverage.out
+
+# Raw captures hold personal data
+/opsgenie-capture*/
