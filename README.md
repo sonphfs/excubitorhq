@@ -2,9 +2,23 @@
 
 An open-source, self-hosted platform covering the full lifecycle of a production incident: detection, paging the on-call responder, coordinating the response, and learning from it. One Go binary, with PostgreSQL as the only required dependency.
 
+![Excubitor at a glance](docs/diagrams/overview.svg)
+
 > **Status: design phase.** There is no code and no release yet. The repository holds design documents, the [roadmap](ROADMAP.md) and the [backlog](docs/backlog.md). The first planned release is v0.1.0, an Opsgenie raw capture tool, target date 2027-03-03; it has no paging feature. Excubitor is a working name.
 
 > **Note on design and technology.** The architecture, technology choices and milestone scope on this page follow [docs/implementation-analysis.md](docs/implementation-analysis.md) and the [architecture decision records](docs/adr/README.md). Every ADR has status Proposed, and the analysis is pending the project owner's confirmation. Only the license terms are decided: Apache-2.0 for code, CC BY 4.0 for documentation, DCO 1.1 for contributions, no CLA.
+
+## Vision
+
+The tool that wakes people up should be the most dependable and the most boring piece of infrastructure a team runs. It should be small enough to understand, open enough to trust, and honest enough to prove its own claims.
+
+- **Paging that anyone can verify.** Every reliability figure is published with the command that reproduces it. A claim without a test is treated as a bug.
+- **A pager that needs almost nothing.** One Go binary and PostgreSQL. No message broker, no cache, no second database.
+- **One place for the whole incident.** The same system receives the alert, pages the responder, coordinates the response and helps the team learn from it.
+- **Open for good.** Apache-2.0, no CLA, and no feature held back for a paid edition. Sign-in with OIDC, access control, the audit log and Terraform are part of the open-source project.
+- **Works with what you already run.** Alerts come in through presets and protocols that tools already speak, so the system fits into an existing monitoring stack instead of replacing it.
+
+This is the direction, not the current state. The [roadmap](ROADMAP.md) says what is planned and when; [design highlights](docs/design-highlights.md) shows how each claim will be checked.
 
 ## Why this project exists
 
@@ -16,7 +30,50 @@ Anyone who wants to self-host an on-call system today has to pick two of three: 
 - **OneUptime** is full-featured but needs PostgreSQL, ClickHouse and Valkey, and recommends 16 GB of RAM.
 - Commercial services (PagerDuty, incident.io, Rootly, Better Stack) are SaaS only, with list prices of USD 20–45 per user per month.
 
-Excubitor aims at the intersection of all three. The full argument: [Why Excubitor](why-excubitor.md).
+Excubitor aims at the intersection of all three. The full argument: [Why Excubitor](why-excubitor.md). The design in pictures: [Design highlights](docs/design-highlights.md).
+
+## Problems it is designed to solve
+
+Each row is a pain that teams report with on-call today, the answer in this design, and the milestone where it is first planned. Nothing here is built yet.
+
+**For the on-call engineer**
+
+| Pain | Design answer | Milestone |
+| --- | --- | --- |
+| Woken by the same problem many times | Dedup by fingerprint; grouping, silences and maintenance windows; storm protection that folds a flood into one page | M1a, M1b, M2 |
+| Has to open a laptop to acknowledge | Ack, resolve and snooze in the chat message where the page arrives: Telegram first, then Slack | M1a, M1b |
+| Not sure who is on call, especially around daylight saving changes | An API that answers who is on call at any instant in the next 90 days, tested against 40 hand-checked time zone cases | M1a |
+| Swapping a shift means messaging people and editing a calendar by hand | Overrides, then shift swaps requested and accepted in chat; iCal feed for personal calendars | M1a, M1c |
+| The page says something is wrong but not where to look | Runbook attached to the service and pinned in the incident channel; label-based context links are proposed | M2 |
+
+**For the people who operate it**
+
+| Pain | Design answer | Milestone |
+| --- | --- | --- |
+| The on-call tool is itself a distributed system to keep alive | One binary, PostgreSQL as the only required dependency, installed with two commands | M1a |
+| Nobody notices that paging is broken until an incident is missed | A synthetic alert crosses the whole path every 30 seconds and pings an external dead-man check | M1b |
+| A cron job or backup dies silently | Heartbeats: a job that stops reporting raises an alert | M1c |
+| Configuration drifts because it lives in a web form | Configuration applied from YAML with a preview; Terraform provider | M1a, M3 |
+| Upgrades are risky | Migrations run as a separate step and follow expand and contract, so a rolling upgrade keeps paging | M1a |
+
+**For monitoring and observability teams**
+
+| Pain | Design answer | Milestone |
+| --- | --- | --- |
+| Many tools, each with its own alert format | One normalized alert and four ways in: presets, a PagerDuty-compatible endpoint, built-in transports, external adapters | M1a, M1c |
+| A new source means waiting for a vendor release | A source is one CEL file and one recorded payload; a user can also define a mapping per integration | M1a |
+| A routing change might silently stop pages | A preview that says who a given alert would page before the rule is saved | M1b |
+| A payload that does not match is lost without a trace | It is stored and reported to the integration owner; every alert has a route | M1a |
+
+**For the business and engineering leadership**
+
+| Pain | Design answer | Milestone |
+| --- | --- | --- |
+| Per-user pricing, and administration features only in a higher tier | Apache-2.0; OIDC, access control, audit log and Terraform in the open-source project | M1c, M3 |
+| A vendor shuts a product down or archives a project | Self-hosted, data in your own PostgreSQL, importers from Grafana OnCall, Opsgenie and PagerDuty | M1b, M3 |
+| No view of how much on-call load each person carries | MTTA, MTTR, pages per person, and an on-call hours report for compensation | M5 |
+| Customers learn about an outage from social media | Public and internal status pages updated from the incident | M5 |
+| The same incident happens again | Postmortem drafted from the timeline; action items synced with Jira, GitHub and Linear | M5 |
 
 ## Differentiators
 
@@ -49,26 +106,24 @@ Six feature groups following the incident lifecycle. The tag in parentheses is t
 
 A description of each feature: [system analysis](system-analysis.md#detailed-feature-descriptions).
 
+## Integrations
+
+Excubitor does not ship one connector per tool. Every alert becomes the same normalized alert and takes the same path, and a source is added as data or reached through a protocol that tools already speak.
+
+![Integration model: four ways in, one normalized alert](docs/diagrams/integration-model.svg)
+
+- **Presets over the webhook.** One CEL file and one recorded payload per source. Generic webhook, Alertmanager and Grafana come first (M1a).
+- **Compatibility endpoint.** Tools that can send to PagerDuty Events API v2 are repointed by changing a URL and a key (M1c).
+- **Built-in transports.** Heartbeats (M1c), email (M3), synthetic checks (M6).
+- **External adapters.** For sources that need polling or a cloud SDK; proposed, not yet planned.
+
+The catalog with the status of every source, channel and data target: [docs/integrations.md](docs/integrations.md). The decision behind it: [ADR-0032](docs/adr/0032-alert-source-integration-model.md).
+
 ## Architecture
 
 One binary that starts in a given role. A small deployment runs all four roles in one process; a large deployment splits the roles and scales them horizontally.
 
-```mermaid
-flowchart LR
-    src[Alert sources<br/>Alertmanager, Grafana, webhook] --> ingest
-    subgraph bin[Excubitor: one binary, four roles]
-        ingest[ingest<br/>writes the event, replies 202 after commit]
-        engine[engine<br/>dedup, alert group state, escalation, timers]
-        notifier[notifier<br/>sends from the outbox to each channel]
-        api[api<br/>REST API, web UI, inbound chat gateway]
-        ingest -->|inbox| engine
-        engine -->|outbox| notifier
-    end
-    notifier --> ch[Notification channels<br/>Telegram, Slack, email, voice, SMS, ntfy]
-    ch -->|ack, resolve, snooze| api
-    bin <--> pg[(PostgreSQL<br/>data, inbox, timer table, outbox)]
-    pg --> off[Off the hot path<br/>background jobs on River, analytics, status page, AI]
-```
+![Architecture diagram: four roles and the PostgreSQL queues](docs/diagrams/architecture.svg)
 
 - **Write first, process later.** Ingest only authenticates and writes, so it keeps up during an alert storm.
 - **The queue lives in Postgres.** The hot path queues are domain tables in PostgreSQL (inbox, timer, outbox); River handles background work only.
@@ -119,20 +174,34 @@ M2 to M6 have no independent estimate; their dates are for ordering only and wil
 
 ## Contributing
 
-At this stage the project needs design critique more than pull requests. What helps right now:
+The project is at the stage where one good comment changes more than a thousand lines of code will later. Nothing is built, every architecture decision has status Proposed, and the people who show up now shape what gets built.
 
-1. Read the [system analysis](system-analysis.md) and point out what is wrong or missing.
-2. If you use Opsgenie or Grafana OnCall OSS, share what a real configuration looks like so the importer is written correctly.
-3. Weigh in on the open decisions at the end of the analysis.
+**What helps today, with no code needed**
 
-Once there is code, the easiest entry points will be: a template for an alert source, a UI translation, a notifier for a new channel.
+| If you are | You can |
+| --- | --- |
+| An on-call engineer or SRE | Read [design highlights](docs/design-highlights.md) and describe a failure that the failure table does not cover |
+| Running Opsgenie or Grafana OnCall | Share what a real configuration looks like, with private data removed, so the importers are written against reality |
+| Running any monitoring tool | Post one anonymized alert payload with the alert source request form; it becomes the golden test of a preset |
+| A Go or PostgreSQL engineer | Challenge an [architecture decision record](docs/adr/README.md): the queue on PostgreSQL tables, the leaderless timers, the delivery semantics |
+| A security engineer | Review the [threat model](docs/threat-model.md) and its trust boundaries |
+| A technical writer or translator | Point out what is unclear; documents are maintained in English and Vietnamese |
 
-How to send a change: [CONTRIBUTING.md](CONTRIBUTING.md).
+**What opens when code starts (M0, M1a)**
+
+- A preset for an alert source: one CEL file and one golden test.
+- A notifier for a new channel.
+- A translation of the web UI.
+- Tasks marked for newcomers in the [backlog](docs/backlog.md).
+
+**How decisions are made.** In the open: design feedback goes through issues, and larger changes through ADRs. Contributions are accepted under the DCO, with no CLA. See [GOVERNANCE.md](GOVERNANCE.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Documentation
 
 | Document | Contents |
 | --- | --- |
+| [Design highlights](docs/design-highlights.md) | The design in pictures: seven design choices, the journey of one alert, failure behavior, and how each claim is checked |
+| [Integrations](docs/integrations.md) | Alert sources, context and data sources, channels and targets, with the status of each |
 | [System analysis](system-analysis.md) | Requirements, feature descriptions, architecture, data model, roadmap, risks |
 | [Clarified requirements and differentiators](requirements-and-differentiators.md) | Comparison with 16 existing systems, acceptance criteria, sources |
 | [Why Excubitor](why-excubitor.md) | The case for investors and contributors |
