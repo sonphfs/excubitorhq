@@ -40,6 +40,41 @@ Both figures are to be measured and published at beta (M1b). They are targets un
 - Just before sending, `notifier` checks that the alert group is still firing.
 - For voice and SMS, the provider's status callback is reconciled before a retry.
 
+The sequence below shows why a crash can produce a duplicate but never a loss.
+
+```mermaid
+sequenceDiagram
+    participant A as notifier replica A
+    participant DB as PostgreSQL
+    participant P as Channel provider
+    participant B as notifier replica B
+
+    A->>DB: claim row N, pending to sending, lease until t + L
+    A->>DB: check the alert group is still firing
+    A->>P: send message
+    alt normal case
+        P-->>A: accepted
+        A->>DB: mark N sent
+    else A crashes after the provider accepted, before marking sent
+        P-->>A: accepted
+        Note over A: crash
+        Note over DB: lease on N expires
+        B->>DB: claim row N again
+        B->>P: send message
+        P-->>B: accepted
+        B->>DB: mark N sent
+        Note over P: 1 duplicate, bounded by the requests in flight at the crash
+    else A crashes before sending
+        Note over A: crash
+        Note over DB: lease on N expires
+        B->>DB: claim row N again
+        B->>P: send message
+        P-->>B: accepted
+        B->>DB: mark N sent
+        Note over P: 0 lost, 0 duplicates
+    end
+```
+
 ## Consequences
 
 - The second loop of a policy pages again. Task EXC-195 tests this, together with "acknowledged before sending means no send" and "a crash produces no duplicate row".

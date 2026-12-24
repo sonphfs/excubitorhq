@@ -28,6 +28,29 @@ No leader is needed for correctness.
 
 Proposed timing targets, to be confirmed by measurement: timer error p99 under 2 seconds; under 15 seconds after a failover.
 
+The sequence below shows two `engine` replicas scanning the same timer table without a leader.
+
+```mermaid
+sequenceDiagram
+    participant A as engine replica A
+    participant DB as PostgreSQL
+    participant B as engine replica B
+    participant R as Responder via api
+
+    Note over A,B: Both replicas scan once per second
+    A->>DB: SELECT due timers FOR UPDATE SKIP LOCKED
+    DB-->>A: timer row T (escalation step 2)
+    B->>DB: SELECT due timers FOR UPDATE SKIP LOCKED
+    DB-->>B: no rows, T is locked and skipped
+    A->>DB: INSERT notifications of step 2, set executed_at on T, INSERT timer for step 3
+    A->>DB: COMMIT
+    Note over A,DB: If A dies before COMMIT, the lock is released and B claims T on its next scan
+
+    R->>DB: acknowledge: update alert_group, DELETE pending timers, COMMIT
+    A->>DB: SELECT due timers FOR UPDATE SKIP LOCKED
+    DB-->>A: no rows, step 3 never runs
+```
+
 ## Consequences
 
 - If a replica dies in the middle of a tick, another replica handles the timer in the next cycle. Task EXC-190 tests this.

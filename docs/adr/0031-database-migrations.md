@@ -36,6 +36,30 @@ River has its own migrations (`rivermigrate`) that must run alongside the projec
 
 Delivery by milestone: M0 has only a thin `migrate` command over goose (EXC-111). The lock, the version check and a minimal upgrade test land in M1a (EXC-252, EXC-271). The full upgrade test lands in M1b (EXC-411).
 
+The flowchart shows what `migrate` and `serve` do at start, and how a release is rolled out.
+
+```mermaid
+flowchart TD
+    subgraph m["migrate command"]
+        m1(["migrate starts"]) --> m2{"Advisory lock<br/>acquired?"}
+        m2 -->|"no, another process migrates"| m3["Wait, then verify<br/>the schema version"]
+        m2 -->|"yes"| m4["Run goose and rivermigrate<br/>with a short lock_timeout"]
+        m4 --> m5{"DDL blocked longer<br/>than lock_timeout?"}
+        m5 -->|"yes"| m6(["Fail fast. Ingest is not queued<br/>behind the DDL. Retry later"])
+        m5 -->|"no"| m7(["Schema at version N.<br/>Release the lock"])
+    end
+    subgraph s["serve command"]
+        s1(["serve starts"]) --> s2{"Schema version within the<br/>range this binary supports?"}
+        s2 -->|"too old or too new"| s3(["Refuse to start<br/>with a clear message"])
+        s2 -->|"yes"| s4(["Serve. serve never migrates"])
+    end
+    subgraph r["Rolling out release N"]
+        r1["1. Expand: migrate to schema N.<br/>Additions only"] --> r2["2. Binary N-1 keeps running<br/>correctly on schema N"]
+        r2 --> r3["3. Replace binaries with N,<br/>one replica at a time"]
+        r3 --> r4["4. Contract: removals ship<br/>in a later release"]
+    end
+```
+
 ## Consequences
 
 - Upgrading a multi-replica installation is two steps: run `migrate`, then roll the binaries.
