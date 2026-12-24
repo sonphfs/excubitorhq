@@ -2,7 +2,7 @@
 
 Excubitor (working name) will page people when production breaks. A vulnerability here can silence real alerts, so security reports get the highest priority.
 
-> **Status: design phase.** There is no code and no release yet. This policy describes how reports are handled from the day the public repository `<org>/<repo>` exists. Sections that depend on a release say so.
+> **Status: design phase.** There is no code and no release yet. This policy applies to the public repository now. Sections that depend on a release say so.
 
 The threats this project designs against, the security requirements that gate each milestone and the supply chain plan are in the [threat model](docs/threat-model.md).
 
@@ -23,7 +23,7 @@ Every release before v0.4.0 carries the GitHub pre-release flag (preview, alpha,
 
 Report privately through GitHub Private Vulnerability Reporting. It is the only reporting channel.
 
-1. Open `https://github.com/<org>/<repo>/security/advisories/new`.
+1. Open <https://github.com/sonphfs/excubitorhq/security/advisories/new>.
 2. Describe the issue (see the list below).
 3. Submit. Only the maintainers and you can see the report.
 
@@ -38,7 +38,7 @@ Please include:
 
 Do not include real credentials, tokens or personal data of third parties.
 
-The organization and repository names are not final, so the URL above uses a placeholder. Private Vulnerability Reporting is switched on when the public repository is created, and a test report must arrive before milestone M0a closes (target date 2027-02-18, no later than 2027-02-25).
+Private Vulnerability Reporting has been on since 2026-12-24. The project name is provisional, so the URL may change with it; this page will carry the new one. The channel has not been tested end to end yet: a test report must arrive before milestone M0a closes (target date 2027-02-18, no later than 2027-02-25).
 
 ## Response times
 
