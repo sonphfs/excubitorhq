@@ -26,7 +26,7 @@ LDFLAGS := -s -w \
 	-X $(PKG)/internal/version.Commit=$(COMMIT) \
 	-X $(PKG)/internal/version.Date=$(DATE)
 
-.PHONY: all lint fmt-check vet test build actionlint govulncheck osv-scan secret-scan
+.PHONY: all lint fmt-check vet test build actionlint govulncheck osv-scan secret-scan release-snapshot
 
 all: lint test build
 
@@ -63,3 +63,8 @@ osv-scan:
 # Secrets in the whole git history. A finding is printed without its value.
 secret-scan:
 	$(GO) run $(GITLEAKS) git --redact --no-banner .
+
+# Build every release file into dist/ without a tag or an upload. Needs
+# goreleaser and syft on the PATH.
+release-snapshot:
+	goreleaser release --snapshot --clean

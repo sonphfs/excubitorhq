@@ -23,6 +23,7 @@ Thumbs.db
 
 # Build output
 /bin/
+/dist/
 coverage.out
 
 # Raw captures hold personal data
