@@ -101,6 +101,10 @@ internal/
 
 The diagram shows the allowed direction of imports. An arrow means "may import". No arrow leads from the pure core or from the channel adapters to `store`.
 
+![Allowed direction of imports between packages](../diagrams/package-dependencies.svg)
+
+Editable source: [package-dependencies.drawio](../diagrams/package-dependencies.drawio).
+
 ```mermaid
 flowchart TD
     cmd["cmd/excubitor"] --> app["app: ingest, engine, notifier, api"]

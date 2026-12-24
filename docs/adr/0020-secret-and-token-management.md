@@ -23,6 +23,10 @@ Requirement N16 covers both and is a Must at M1a.
 
 Each kind gets its own mechanism. A secret that only needs comparison is never stored in a form that can be read back.
 
+![How secrets and tokens are stored](../diagrams/secret-storage.svg)
+
+Editable source: [secret-storage.drawio](../diagrams/secret-storage.drawio).
+
 **Secrets that must be read back: envelope encryption.**
 
 - Each secret value is encrypted with AES-256-GCM under its own random data key. The data key is encrypted with AES-256-GCM under the master key. The database stores the encrypted data key, the nonces, the ciphertext and the ID of the master key that was used.

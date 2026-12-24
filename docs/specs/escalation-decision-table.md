@@ -51,6 +51,10 @@ Every cell has a result. The codes point to the rows of the decision table below
 
 The matrix keeps the edges of the state diagram in the system analysis. It adds no edge between acknowledged and snoozed.
 
+![What the engine does when an escalation step comes due](../diagrams/escalation-flow.svg)
+
+Editable source: [escalation-flow.drawio](../diagrams/escalation-flow.drawio).
+
 ## Decision table
 
 ### A. A step comes due (alert group firing)

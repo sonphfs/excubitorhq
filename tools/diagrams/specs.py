@@ -11,6 +11,9 @@ Sources of truth for the content: system-analysis.md, docs/adr/0002, 0003,
 0005, 0006, 0018, 0030, 0031, docs/implementation-analysis.md (deployment
 profiles) and docs/threat-model.md. The schema diagrams are built in erd.py
 from docs/design/schema-v0.sql.
+The state machines follow system-analysis.md, the escalation flow follows
+docs/specs/escalation-decision-table.md, and the last two follow ADR-0020
+and ADR-0015.
 """
 import erd
 
@@ -344,4 +347,159 @@ DOCMAP = {
 }
 
 
-DIAGRAMS = [OVERVIEW, JOURNEY, FAILURES, INTEGRATION, CONTEXT, ARCHITECTURE, DEPLOYMENT, TRUST, DOCMAP] + erd.diagrams()
+ALERT_STATES = {
+    "name": "alert-group-states",
+    "title": "Alert group state machine",
+    "size": (1380, 600),
+    "nodes": [
+        ("start", "actor", 40, 60, 220, 50, "First event with a new fingerprint"),
+        ("firing", "core", 330, 220, 200, 70, "firing"),
+        ("ack", "role", 760, 70, 220, 70, "acknowledged"),
+        ("snoozed", "role", 760, 370, 220, 70, "snoozed"),
+        ("resolved", "ext", 1140, 220, 180, 70, "resolved"),
+        ("n1", "note", 40, 490, 620, 80, "Escalation\nEscalation runs only in the firing state. suppressed is a flag on the group,\nnot a state. It is checked when a notification would be created."),
+        ("n2", "note", 700, 490, 620, 80, "After resolved\nA later event with the same fingerprint opens a new alert group."),
+    ],
+    "edges": [
+        ("start", "firing", [(140, 110), (140, 255), (330, 255)], "opens the group", {"at": (230, 255)}),
+        ("firing", "firing", [(350, 290), (350, 340), (290, 340), (290, 275), (330, 275)], "same fingerprint: repeat_count + 1", {"at": (190, 345)}),
+        ("firing", "ack", [(400, 220), (400, 90), (760, 90)], "responder acks", {"at": (580, 90)}),
+        ("ack", "firing", [(760, 125), (470, 125), (470, 220)], "acknowledgement expiry timer, no resolve", {"at": (615, 125)}),
+        ("firing", "snoozed", [(400, 290), (400, 420), (760, 420)], "responder snoozes", {"at": (580, 420)}),
+        ("snoozed", "firing", [(760, 385), (470, 385), (470, 290)], "snooze expiry timer", {"at": (615, 385)}),
+        ("firing", "resolved", [(530, 255), (1140, 255)], "source sends resolved, or responder resolves", {"at": (835, 255)}),
+        ("ack", "resolved", [(980, 105), (1230, 105), (1230, 220)], "resolved by source or responder", {"at": (1150, 105)}),
+        ("snoozed", "resolved", [(980, 405), (1230, 405), (1230, 290)], "resolved by source or responder", {"at": (1150, 405)}),
+    ],
+}
+
+NOTIFICATION_STATES = {
+    "name": "notification-states",
+    "title": "Notification state machine",
+    "size": (1420, 500),
+    "nodes": [
+        ("start", "actor", 40, 165, 220, 70, "engine creates the row\nunique idempotency key"),
+        ("pending", "role", 320, 165, 180, 70, "pending"),
+        ("sending", "core", 760, 165, 180, 70, "sending"),
+        ("sent", "actor", 1100, 60, 180, 70, "sent"),
+        ("failed", "card_red", 1100, 280, 180, 70, "failed"),
+        ("fb", "chip", 1010, 410, 370, 40, "a notification on the fallback channel is created"),
+        ("n1", "note", 40, 380, 600, 80, "Check before sending\nBefore sending, notifier checks that the alert group is still firing."),
+    ],
+    "edges": [
+        ("start", "pending", [(260, 200), (320, 200)], ""),
+        ("pending", "sending", [(500, 185), (760, 185)], "notifier claims the row and takes a lease", {"at": (630, 165)}),
+        ("sending", "pending", [(760, 218), (500, 218)], "send failed: retry with backoff", {"at": (630, 238)}),
+        ("sending", "sending", [(800, 235), (800, 300), (900, 300), (900, 235)], "lease expired: another replica claims the row", {"at": (850, 316)}),
+        ("sending", "sent", [(940, 185), (1010, 185), (1010, 95), (1100, 95)], "channel accepted the message", {"at": (975, 140)}),
+        ("sending", "failed", [(940, 215), (1010, 215), (1010, 315), (1100, 315)], "retries exhausted", {"at": (1010, 268)}),
+        ("failed", "fb", [(1190, 350), (1190, 410)], ""),
+    ],
+}
+
+ESCALATION_FLOW = {
+    "name": "escalation-flow",
+    "title": "What the engine does when an escalation step comes due",
+    "size": (1440, 720),
+    "nodes": [
+        ("due", "core", 40, 70, 200, 70, "A step comes due\n(the group is firing)"),
+        ("q0", "card_amber", 300, 70, 220, 70, "Suppressed?\nDoes the group carry\nthe suppressed flag?"),
+        ("q1", "card_amber", 600, 70, 300, 70, "Anyone to page?\nDoes the target resolve to a person\nwith a usable paging channel?"),
+        ("page", "role", 1000, 70, 400, 70, "Create the notification rows and the timer for\nthe end of the wait, in one transaction (E01, E04)"),
+        ("x0", "ext", 270, 220, 280, 80, "No notification and no further step.\nThe silence expiry timer starts\nescalation later (E08)"),
+        ("skip", "ext", 590, 220, 320, 80, "No page. One notice in the shared channel.\nThe step is skipped at once, with no wait\n(E02, E03, E05)"),
+        ("wait", "chip", 1080, 230, 320, 50, "the wait elapses with no acknowledgement"),
+        ("q2", "card_amber", 1080, 360, 240, 70, "Last step?\nIs this the last step\nof the policy?"),
+        ("next", "role", 700, 365, 280, 60, "The next step comes due (E10)"),
+        ("q3", "card_amber", 1080, 490, 240, 70, "Repeats left?\nIs a repeat of the\npolicy left?"),
+        ("loop", "role", 700, 495, 280, 60, "Loop number + 1: step 1 comes due\nwith new notification rows (E11)"),
+        ("end", "card_red", 1000, 615, 400, 80, "End of the run (E12)\nOne notice with Ack and Resolve buttons in the\nshared channel. The group is marked unclaimed."),
+        ("n1", "note", 40, 595, 900, 100, "At any time\nAn acknowledgement, a snooze or a resolve ends the escalation run (E14, E19, E21). A timer left behind is stale and does nothing (E26).\nIf a whole loop pages nobody, the run ends at once without the next loop (E13). Chat channel targets (E07) and failed notifications (E09)\nare in the decision table. Rows marked Proposed there wait for approval in EXC-266."),
+    ],
+    "edges": [
+        ("due", "q0", [(240, 105), (300, 105)], ""),
+        ("q0", "q1", [(520, 105), (600, 105)], "no", {"at": (560, 105)}),
+        ("q0", "x0", [(410, 140), (410, 220)], "yes", {"at": (410, 180)}),
+        ("q1", "page", [(900, 105), (1000, 105)], "yes", {"at": (950, 105)}),
+        ("q1", "skip", [(750, 140), (750, 220)], "no", {"at": (750, 180)}),
+        ("page", "wait", [(1240, 140), (1240, 230)], ""),
+        ("wait", "q2", [(1240, 280), (1240, 360)], ""),
+        ("skip", "q2", [(910, 260), (1030, 260), (1030, 380), (1080, 380)], ""),
+        ("q2", "next", [(1080, 410), (980, 410)], "no", {"at": (1030, 410)}),
+        ("q2", "q3", [(1200, 430), (1200, 490)], "yes", {"at": (1200, 460)}),
+        ("q3", "loop", [(1080, 525), (980, 525)], "yes", {"at": (1030, 525)}),
+        ("q3", "end", [(1200, 560), (1200, 615)], "no", {"at": (1200, 588)}),
+        ("next", "due", [(700, 395), (170, 395), (170, 140)], ""),
+        ("loop", "due", [(700, 525), (110, 525), (110, 140)], ""),
+    ],
+}
+
+SECRETS = {
+    "name": "secret-storage",
+    "title": "How secrets and tokens are stored",
+    "size": (1500, 650),
+    "nodes": [
+        ("g1", "third", 40, 60, 310, 250, "Outside the database"),
+        ("g2", "group", 430, 60, 420, 250, "In process memory only"),
+        ("g3", "trusted", 1020, 60, 440, 250, "PostgreSQL: row of the secret"),
+        ("mk", "ext", 70, 120, 250, 90, "Master key, 32 bytes\nenvironment variable or file\nidentified by a key ID"),
+        ("dk", "role", 460, 110, 360, 60, "Data key: random, one per secret value"),
+        ("sv", "role", 460, 220, 360, 60, "Secret value, for example a bot token"),
+        ("r1", "chip", 1050, 105, 380, 40, "ID of the master key that was used"),
+        ("r2", "chip", 1050, 160, 380, 40, "encrypted data key and its nonce"),
+        ("r3", "chip", 1050, 230, 380, 40, "ciphertext and its nonce"),
+        ("g4", "trusted", 1020, 360, 440, 130, "PostgreSQL: row of the token"),
+        ("tk", "actor", 40, 390, 330, 70, "Token: type prefix and 256 bits from\ncrypto/rand, shown once at creation"),
+        ("sha", "role", 480, 390, 320, 70, "SHA-256 of the token"),
+        ("r4", "chip", 1050, 405, 380, 40, "hash column with a unique index"),
+        ("n1", "note", 40, 530, 1420, 90, "Rules\nThe additional authenticated data is built from the organization, table, column and row ID, so a ciphertext copied to another row fails to decrypt.\nkeys rotate re-encrypts the data keys under the current master key and leaves the secret values untouched. Without a usable master key the process does not start."),
+    ],
+    "edges": [
+        ("mk", "dk", [(320, 140), (460, 140)], "wraps", {"at": (390, 140)}),
+        ("dk", "sv", [(640, 170), (640, 220)], "encrypts", {"at": (640, 195)}),
+        ("dk", "r2", [(820, 140), (960, 140), (960, 180), (1050, 180)], "AES-256-GCM under the master key", {"at": (935, 118)}),
+        ("sv", "r3", [(820, 250), (1050, 250)], "AES-256-GCM under the data key", {"at": (935, 272)}),
+        ("tk", "sha", [(370, 425), (480, 425)], ""),
+        ("sha", "r4", [(800, 425), (1050, 425)], "only the hash is stored", {"at": (925, 425)}),
+    ],
+}
+
+PACKAGES = {
+    "name": "package-dependencies",
+    "title": "Allowed direction of imports between packages",
+    "size": (1280, 650),
+    "nodes": [
+        ("cmd", "core", 540, 60, 220, 50, "cmd/excubitor"),
+        ("app", "role", 440, 160, 420, 60, "app: ingest, engine, notifier, api"),
+        ("notify", "card_blue", 40, 290, 240, 60, "notify\nand channel adapters"),
+        ("pure", "card_green", 330, 290, 260, 70, "Pure core\nschedule, escalation,\nrouting, alert"),
+        ("edges", "card_purple", 640, 290, 220, 60, "Edges\nhttpapi, chat"),
+        ("off", "card_grey", 930, 290, 260, 70, "incident and later features\n(api role only)"),
+        ("platform", "chip", 40, 430, 240, 50, "platform: outbound, obs"),
+        ("clock", "chip", 360, 430, 200, 50, "clock"),
+        ("auth", "role", 660, 430, 180, 60, "auth"),
+        ("store", "role", 930, 430, 260, 60, "store"),
+        ("db", "db", 930, 540, 260, 70, "platform/db (pgx)"),
+        ("n1", "note", 40, 530, 820, 90, "How to read this diagram\nAn arrow means \"may import\". No arrow leads from the pure core or from the channel adapters to store.\nHot path packages never import incident or later features. The rules are to be enforced in CI\nwith depguard and forbidigo (EXC-064, EXC-116)."),
+    ],
+    "edges": [
+        ("cmd", "app", [(650, 110), (650, 160)], ""),
+        ("app", "notify", [(480, 220), (480, 250), (160, 250), (160, 290)], ""),
+        ("app", "pure", [(540, 220), (540, 290)], ""),
+        ("app", "edges", [(740, 220), (740, 290)], ""),
+        ("app", "off", [(820, 220), (820, 250), (1060, 250), (1060, 290)], ""),
+        ("app", "store", [(860, 190), (1235, 190), (1235, 460), (1190, 460)], ""),
+        ("edges", "pure", [(640, 320), (590, 320)], ""),
+        ("edges", "auth", [(750, 350), (750, 430)], ""),
+        ("edges", "store", [(840, 350), (840, 395), (990, 395), (990, 430)], ""),
+        ("off", "store", [(1100, 360), (1100, 430)], ""),
+        ("auth", "store", [(840, 460), (930, 460)], ""),
+        ("pure", "clock", [(460, 360), (460, 430)], ""),
+        ("notify", "platform", [(160, 350), (160, 430)], ""),
+        ("store", "db", [(1060, 490), (1060, 540)], ""),
+    ],
+}
+
+
+DIAGRAMS = [OVERVIEW, JOURNEY, FAILURES, INTEGRATION, CONTEXT, ARCHITECTURE, DEPLOYMENT, TRUST, DOCMAP, ALERT_STATES,
+            NOTIFICATION_STATES, ESCALATION_FLOW, SECRETS, PACKAGES] + erd.diagrams()
