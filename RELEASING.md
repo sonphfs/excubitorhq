@@ -2,7 +2,7 @@
 
 This is the step-by-step runbook for cutting a release of Excubitor (working name). It is the document of backlog task EXC-083.
 
-> **The release workflow has never run.** The build configuration (EXC-080), the workflow that signs and attests (EXC-081) and the release-please setup (EXC-074) exist, but release-please is switched off, no tag has been pushed and there is no release. A separate verification guide (EXC-082) and the rehearsal (EXC-083) are still to come. The runbook is corrected against the real workflow during the rehearsal of EXC-083 and is not final before that.
+> **There is no release yet.** The build, signing and provenance steps passed a [rehearsal](#rehearsal-on-a-test-tag) on 2026-12-24. The release-please setup (EXC-074) is written but switched off and has not been tried. A separate verification guide (EXC-082) is still to come. The runbook is corrected against the real workflow during the rehearsal of EXC-083 and is not final before that.
 
 Related documents: version numbers, maturity labels and the train rules are in [docs/versioning.md](docs/versioning.md). The supply-chain plan is in [docs/openssf.md](docs/openssf.md#build-provenance). Task codes such as EXC-081 refer to the [backlog](docs/backlog.md). In commands, `<org>/<repo>` stands for the repository path and `<version>` for a tag such as `v0.1.0`.
 
@@ -56,7 +56,7 @@ For the repository, set up once:
 | The `lint`, `test` and `build` checks | EXC-063 | A first version exists: [ci.yml](.github/workflows/ci.yml) |
 | release-please configuration and workflow | EXC-074 | Written: [release-please.yml](.github/workflows/release-please.yml), [release-please-config.json](release-please-config.json). Switched off; see [Switch release-please on](#switch-release-please-on) |
 | GoReleaser configuration (`.goreleaser.yaml`) | EXC-080 | In place: [.goreleaser.yaml](.goreleaser.yaml). CI builds a snapshot on every pull request |
-| Release workflow on `v*` tags, with every action pinned to a commit SHA and read-only `permissions` at the top | EXC-081 | Written: [release.yml](.github/workflows/release.yml). It has never run |
+| Release workflow on `v*` tags, with every action pinned to a commit SHA and read-only `permissions` at the top | EXC-081 | Written: [release.yml](.github/workflows/release.yml). It passed the rehearsal of 2026-12-24 |
 | Verification guide | EXC-082 | This runbook, section "How to verify the artifacts", until the guide has its own page |
 
 For the person who releases:
@@ -156,7 +156,7 @@ Follow [How to verify the artifacts](#how-to-verify-the-artifacts) from start to
 
 ## How to verify the artifacts
 
-These commands are for anyone who downloads a release, and for step 6 above. They have not been run, because no release exists yet; the rehearsal of EXC-083 checks them. The examples use version 0.1.0 and the Linux archive for amd64: replace them with yours. A maintainer who checks a draft downloads the files with `gh release download <version>`.
+These commands are for anyone who downloads a release, and for step 6 above. They passed in the rehearsal of 2026-12-24. The examples use version 0.1.0 and the Linux archive for amd64: replace them with yours. A maintainer who checks a draft downloads the files with `gh release download <version>`.
 
 Download the binary archive you need, the checksum file and its `*.sigstore.json` bundle from the Release page into one directory.
 
@@ -176,10 +176,12 @@ cosign verify-blob \
 sha256sum --check --ignore-missing excubitor_0.1.0_checksums.txt
 ```
 
-**3. Verify the build provenance.** This proves the archive was built by a workflow of the project's repository.
+**3. Verify the build provenance.** This proves the archive was built by the release workflow of the project's repository. `gh` has to be signed in to a GitHub account; any account will do.
 
 ```sh
-gh attestation verify excubitor_0.1.0_linux_amd64.tar.gz --repo sonphfs/excubitorhq
+gh attestation verify excubitor_0.1.0_linux_amd64.tar.gz \
+  --repo sonphfs/excubitorhq \
+  --signer-workflow sonphfs/excubitorhq/.github/workflows/release.yml
 ```
 
 What a pass means, and what it does not:
@@ -213,11 +215,26 @@ Every failure is recorded in an issue, with the workflow run linked, so that the
 
 Task EXC-083 requires one full rehearsal before the first real release. It is also an exit criterion of M0a in [ROADMAP.md](ROADMAP.md): a release rehearsal on a test tag produces a binary, checksum, signature, SBOM and provenance, and both verification commands pass on a clean machine.
 
-1. Run the whole process on a test tag. The name of the test tag is not fixed in the sources; it must match the pattern that starts the release workflow and must be clearly not a real version.
+1. Run the whole process on a test tag. Name it `v0.0.0-rehearsal.<n>`: it matches the pattern `v*` and is clearly not a real version.
 2. On a clean machine, follow [How to verify the artifacts](#how-to-verify-the-artifacts). Both `cosign verify-blob` and `gh attestation verify` pass.
 3. Correct this runbook wherever the real process differed: file names, workflow path, commands.
-4. Delete the test tag and its Release afterwards (EXC-083). This is the only case in which a tag is deleted, and it is why the test tag must not look like a real version.
+4. Delete the test tag and its Release afterwards (EXC-083): `gh release delete <tag> --yes`, then `git push origin --delete refs/tags/<tag>`. The signature and the provenance stay in the public Sigstore log. This is the only case in which a tag is deleted, and it is why the test tag must not look like a real version.
 5. Record the result: the workflow run, the commands used and their output.
+
+### Result of 2026-12-24
+
+Tag `v0.0.0-rehearsal.1` on commit `7fa82e5`, [workflow run](https://github.com/sonphfs/excubitorhq/actions/runs/51610363397). The draft held the four archives, one SBOM per archive, the checksum file, its signature and the provenance, with the pre-release flag set. The draft and the tag were deleted afterwards.
+
+| Check | Result |
+| --- | --- |
+| `cosign verify-blob` v3.1.7 on the checksum file | Verified OK |
+| The same on a changed checksum file, and with another repository as identity | Both refused |
+| `sha256sum --check` on the eight archives and SBOMs | All OK |
+| `gh attestation verify` on the four archives, online and with the `*.intoto.jsonl` file | All pass |
+| The same on a damaged archive, and with another workflow as signer | Both refused |
+| Running the Linux arm64 binary | Prints the tag and the commit |
+
+Not covered: the tag was pushed by hand, so release-please and the changelog were not part of it. The cosign and checksum checks ran in a fresh container, but `gh attestation verify` ran on the development machine, so the check on a clean machine is still to be completed. The binaries for the other three platforms were not run.
 
 From beta, a second person must be able to cut one release train alone from this runbook (ROADMAP.md, M1b adoption criteria). A step that needs knowledge not written here is a defect of the runbook.
 
@@ -229,7 +246,7 @@ From beta, a second person must be able to cut one release train alone from this
 - **The four platforms.** EXC-080 does not list them. Proposed and configured: Linux on amd64 and arm64, macOS on arm64, Windows on amd64.
 - **File names.** Configured: `excubitor_<number>_<os>_<arch>.tar.gz` (`.zip` for Windows), the same name with `.spdx.json` for its SBOM, `excubitor_<number>_checksums.txt`, its signature `.sigstore.json`, and `excubitor_<number>.intoto.jsonl`. `<number>` is the version without the `v`.
 - **`*.intoto.jsonl` and Scorecard.** Whether Scorecard's Signed-Releases check accepts the provenance exported by `actions/attest-build-provenance` under that name is unverified ([docs/threat-model.md](docs/threat-model.md)).
-- **Name of the test tag** for the rehearsal, and whether the `v*` tag ruleset allows deleting it.
+- **Deleting the test tag.** Once a ruleset covers `v*` tags (EXC-062), it must still allow deleting `v0.0.0-rehearsal.*`.
 - **Definition of "nothing changed".** Proposed in [docs/versioning.md](docs/versioning.md#release-train).
 - **Failure handling.** The whole table in "When a step fails" is a proposal.
 - **SLSA specification version.** The level descriptions were read from version 1.1 of the specification, which is marked Retired; the changes in version 1.2 have not been reviewed ([docs/openssf.md](docs/openssf.md#open-questions-and-limits)).
