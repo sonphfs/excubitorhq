@@ -17,11 +17,11 @@ The process itself is described in [ADR-0001](0001-adr-process-and-baseline-vers
 
 ## Numbering
 
-Numbers 0001 to 0028 follow the catalogue proposed by the architecture review, so that references to an ADR number in other project documents stay valid. Numbers 0029 to 0031 were added for decisions that the catalogue did not number. Gaps in the written files are expected: the missing numbers are planned ADRs.
+Numbers 0001 to 0028 follow the catalogue proposed by the architecture review, so that references to an ADR number in other project documents stay valid. Numbers 0029 to 0032 were added for decisions that the catalogue did not number. Gaps in the written files are expected: the missing numbers are planned ADRs.
 
 ## Written ADRs
 
-Twelve decisions are written up, all dated 2026-12-24.
+Thirteen decisions are written up, all dated 2026-12-24.
 
 | No. | Title | Decision in one line | Acceptance task | Milestone |
 | --- | --- | --- | --- | --- |
@@ -37,6 +37,7 @@ Twelve decisions are written up, all dated 2026-12-24.
 | [0029](0029-license-and-contribution-terms.md) | License and contribution terms | Apache-2.0, DCO 1.1, no CLA, docs under CC BY 4.0 | EXC-016, EXC-073 | M0 |
 | [0030](0030-authentication-in-first-releases.md) | Authentication in the first releases | Local accounts and tokens at alpha; audit at beta; OIDC at M1c; full RBAC at M3 | EXC-100 | M0 |
 | [0031](0031-database-migrations.md) | Database migrations | goose with a separate `migrate` command; expand and contract | EXC-111, EXC-252 | M0, M1a |
+| [0032](0032-alert-source-integration-model.md) | Alert source integration model | One normalized alert; four ways in; presets as data; no source code on the hot path | EXC-157, EXC-504, EXC-761 | M1a, M1c, M3 |
 
 ## Find a decision by topic
 
@@ -50,6 +51,7 @@ Some topics are part of a wider ADR. This table points to the right file.
 | Silence flow | [0008](0008-alert-group-state-machine-silence-snooze.md) |
 | Sign-in in the first releases | [0030](0030-authentication-in-first-releases.md) |
 | Database migrations | [0031](0031-database-migrations.md) |
+| Alert source integrations | [0032](0032-alert-source-integration-model.md) |
 | Minimum PostgreSQL version | [0001](0001-adr-process-and-baseline-versions.md) |
 | Template and expression language | [0016](0016-expression-language-and-sandbox.md) |
 | Telegram library | [0018](0018-chat-model-telegram-and-slack.md) |
