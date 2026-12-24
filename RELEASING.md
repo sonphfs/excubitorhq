@@ -2,7 +2,7 @@
 
 This is the step-by-step runbook for cutting a release of Excubitor (working name). It is the document of backlog task EXC-083.
 
-> **The release workflow does not exist yet.** The project is in the design phase: the Go code is a build skeleton, and there is no release workflow and no release. This runbook describes the target process that tasks EXC-074 (release-please), EXC-080 (GoReleaser), EXC-081 (signing and provenance), EXC-082 (verification guide) and EXC-083 (this runbook and a rehearsal) will build. Every command or file marked **(not yet available)** depends on something that does not exist today. The runbook is corrected against the real workflow during the rehearsal of EXC-083 and is not final before that.
+> **The release workflow has never run.** The build configuration (EXC-080) and the workflow that signs and attests (EXC-081) exist, but no tag has been pushed and there is no release. release-please (EXC-074), a separate verification guide (EXC-082) and the rehearsal (EXC-083) are still to come. Every command or file marked **(not yet available)** depends on something that does not exist today. The runbook is corrected against the real workflow during the rehearsal of EXC-083 and is not final before that.
 
 Related documents: version numbers, maturity labels and the train rules are in [docs/versioning.md](docs/versioning.md). The supply-chain plan is in [docs/openssf.md](docs/openssf.md#build-provenance). Task codes such as EXC-081 refer to the [backlog](docs/backlog.md). In commands, `<org>/<repo>` stands for the repository path and `<version>` for a tag such as `v0.1.0`.
 
@@ -56,7 +56,7 @@ For the repository, set up once:
 | The `lint`, `test` and `build` checks | EXC-063 | A first version exists: [ci.yml](.github/workflows/ci.yml) |
 | release-please configuration and workflow | EXC-074 | **Not yet available** |
 | GoReleaser configuration (`.goreleaser.yaml`) | EXC-080 | In place: [.goreleaser.yaml](.goreleaser.yaml). CI builds a snapshot on every pull request |
-| Release workflow on `v*` tags, with every action pinned to a commit SHA and read-only `permissions` at the top | EXC-081 | **Not yet available** |
+| Release workflow on `v*` tags, with every action pinned to a commit SHA and read-only `permissions` at the top | EXC-081 | Written: [release.yml](.github/workflows/release.yml). It has never run |
 | Verification guide | EXC-082 | This runbook, section "How to verify the artifacts", until the guide has its own page |
 
 For the person who releases:
@@ -99,20 +99,21 @@ release-please keeps one release pull request open. It collects the changes sinc
 - Do not create or push a release tag by hand. A tag made by hand skips the changelog and the version check.
 - A published tag is never moved or reused. See [When a step fails](#when-a-step-fails).
 
-### 4. Watch the release workflow **(not yet available)**
+### 4. Watch the release workflow
 
 The workflow starts on the `v*` tag (EXC-081) and runs these stages in order:
 
 1. GoReleaser builds the binaries for four platforms, the checksum file and the SPDX SBOM (EXC-080).
 2. Keyless cosign signs the checksum file and writes the bundle `*.sigstore.json`.
 3. `actions/attest-build-provenance` creates the build provenance for the artifacts; the workflow attaches it to the Release as `*.intoto.jsonl`.
-4. The GitHub Release is created with the notes and all files.
+
+The result is a **draft** Release that only maintainers can see. Nothing is public until step 7.
 
 Wait for the workflow to finish green. If it fails, go to [When a step fails](#when-a-step-fails) before doing anything else.
 
 ### 5. Check the Release page
 
-- The Release exists for `<version>` and its notes match the changelog.
+- The draft Release exists for `<version>` and its notes match the changelog.
 - The pre-release flag is right; see [Pre-release flag rule](#pre-release-flag-rule).
 - The files are all there: the binaries for the four platforms, the checksum file, the SBOM, `*.sigstore.json`, `*.intoto.jsonl`.
 - No file is attached that the workflow did not produce. Nothing is uploaded to a Release by hand.
@@ -121,8 +122,9 @@ Wait for the workflow to finish green. If it fails, go to [When a step fails](#w
 
 Follow [How to verify the artifacts](#how-to-verify-the-artifacts) from start to end on a clean machine. Both `cosign verify-blob` and `gh attestation verify` must pass. A release is not announced before this step passes.
 
-### 7. Finish
+### 7. Publish and finish
 
+- Publish the draft: `gh release edit <version> --draft=false`. From then on the version is never changed.
 - If the train reached a milestone, record it in [ROADMAP.md](ROADMAP.md) in the same pull request as the release notes (ROADMAP.md, "Update cadence").
 - If an adoption criterion was not met and the fallback rule applied, the release notes state the real numbers.
 - For a security fix, the release notes describe the fix and name the CVE ([SECURITY.md](SECURITY.md)).
@@ -144,7 +146,7 @@ Follow [How to verify the artifacts](#how-to-verify-the-artifacts) from start to
 
 ## How to verify the artifacts
 
-These commands are for anyone who downloads a release, and for step 6 above. They are written from the design and have not been run: no release exists. File names and the workflow path are placeholders until EXC-080 and EXC-081 fix them, and the commands are corrected during the rehearsal of EXC-083.
+These commands are for anyone who downloads a release, and for step 6 above. They have not been run, because no release exists yet; the rehearsal of EXC-083 checks them. The examples use version 0.1.0 and the Linux archive for amd64: replace them with yours. A maintainer who checks a draft downloads the files with `gh release download <version>`.
 
 Download the binary archive you need, the checksum file and its `*.sigstore.json` bundle from the Release page into one directory.
 
@@ -152,22 +154,22 @@ Download the binary archive you need, the checksum file and its `*.sigstore.json
 
 ```sh
 cosign verify-blob \
-  --bundle <checksum-file>.sigstore.json \
-  --certificate-identity-regexp '^https://github\.com/<org>/<repo>/\.github/workflows/<release-workflow>\.yml@refs/tags/v' \
+  --bundle excubitor_0.1.0_checksums.txt.sigstore.json \
+  --certificate-identity-regexp '^https://github\.com/sonphfs/excubitorhq/\.github/workflows/release\.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  <checksum-file>
+  excubitor_0.1.0_checksums.txt
 ```
 
 **2. Check the archive against the checksum file.** This ties the file you downloaded to the signed list.
 
 ```sh
-sha256sum --check --ignore-missing <checksum-file>
+sha256sum --check --ignore-missing excubitor_0.1.0_checksums.txt
 ```
 
 **3. Verify the build provenance.** This proves the archive was built by a workflow of the project's repository.
 
 ```sh
-gh attestation verify <archive> --repo <org>/<repo>
+gh attestation verify excubitor_0.1.0_linux_amd64.tar.gz --repo sonphfs/excubitorhq
 ```
 
 What a pass means, and what it does not:
@@ -215,7 +217,7 @@ From beta, a second person must be able to cut one release train alone from this
 - **How the version is forced to PATCH or MINOR.** release-please derives the version from commit types by default; here MINOR follows milestones. EXC-074 documents the configuration and the way to set a version for a milestone.
 - **Maintenance status of release-please.** EXC-074 checks and records it, and names the replacement if the tool is no longer maintained. If it is replaced, steps 2 and 3 change.
 - **The four platforms.** EXC-080 does not list them. Proposed and configured: Linux on amd64 and arm64, macOS on arm64, Windows on amd64.
-- **File names.** Configured: `excubitor_<number>_<os>_<arch>.tar.gz` (`.zip` for Windows), the same name with `.spdx.json` for its SBOM, and `excubitor_<number>_checksums.txt`. `<number>` is the version without the `v`. The names of the signature and provenance bundles are not fixed until EXC-081.
+- **File names.** Configured: `excubitor_<number>_<os>_<arch>.tar.gz` (`.zip` for Windows), the same name with `.spdx.json` for its SBOM, `excubitor_<number>_checksums.txt`, its signature `.sigstore.json`, and `excubitor_<number>.intoto.jsonl`. `<number>` is the version without the `v`.
 - **`*.intoto.jsonl` and Scorecard.** Whether Scorecard's Signed-Releases check accepts the provenance exported by `actions/attest-build-provenance` under that name is unverified ([docs/threat-model.md](docs/threat-model.md)).
 - **Name of the test tag** for the rehearsal, and whether the `v*` tag ruleset allows deleting it.
 - **Definition of "nothing changed".** Proposed in [docs/versioning.md](docs/versioning.md#release-train).

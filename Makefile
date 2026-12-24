@@ -64,7 +64,7 @@ osv-scan:
 secret-scan:
 	$(GO) run $(GITLEAKS) git --redact --no-banner .
 
-# Build every release file into dist/ without a tag or an upload. Needs
-# goreleaser and syft on the PATH.
+# Build every release file into dist/ without a tag, a signature or an
+# upload. Needs goreleaser and syft on the PATH.
 release-snapshot:
-	goreleaser release --snapshot --clean
+	goreleaser release --snapshot --clean --skip=sign

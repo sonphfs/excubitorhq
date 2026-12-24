@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Builds, signs and attests a release from a v* tag, and leaves it as a draft
+# (backlog task EXC-081). A person verifies the files and publishes the draft:
+# see RELEASING.md. The name of this file is part of the signing identity that
+# users verify, so renaming it breaks the documented command.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  # A tag created by another workflow does not start this one, so that
+  # workflow starts it on the tag.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, sign and attest
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write # create the draft release and upload its files
+      id-token: write # keyless signing
+      attestations: write # store the build provenance
+    steps:
+      - name: Check out the tag with its history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Refuse a tag that is not on main
+        run: git merge-base --is-ancestor HEAD origin/main
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # A release never uses files that another run has cached.
+          cache: false
+      - name: Install Syft
+        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          syft-version: v1.58.0
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.7
+      - name: Install GoReleaser
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.7
+          install-only: true
+      - name: Build, sign and upload to a draft release
+        id: build
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          goreleaser release --clean
+          echo "checksums=dist/excubitor_${GITHUB_REF_NAME#v}_checksums.txt" >> "$GITHUB_OUTPUT"
+      - name: Attest the build provenance
+        id: provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: ${{ steps.build.outputs.checksums }}
+      - name: Attach the provenance to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          file="excubitor_${GITHUB_REF_NAME#v}.intoto.jsonl"
+          cp "$BUNDLE" "$file"
+          gh release upload "$GITHUB_REF_NAME" "$file"
