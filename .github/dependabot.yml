@@ -2,9 +2,8 @@
 #
 # Dependabot configuration (backlog task EXC-072).
 #
-# Only the github-actions ecosystem is enabled, because the repository has
-# no Go module, Dockerfile or web directory yet. Add gomod and docker when
-# those files exist, and npm when the web directory exists.
+# The repository has no Dockerfile or web directory yet. Add docker and npm
+# when they exist.
 version: 2
 updates:
   - package-ecosystem: "github-actions"
@@ -21,4 +20,19 @@ updates:
           - "*"
     commit-message:
       prefix: "ci"
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: "gomod"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    cooldown:
+      default-days: 7
+    groups:
+      go-modules:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "build"
     open-pull-requests-limit: 5
