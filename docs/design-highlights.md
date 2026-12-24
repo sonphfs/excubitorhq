@@ -73,7 +73,7 @@ Two deployment profiles use the same binary and schema. The Single profile has n
 
 The design is open for review before code is written. The most useful contributions now:
 
-- **Challenge an ADR.** Open a design feedback issue against any record in [docs/adr](adr/README.md); every one has status Proposed.
+- **Challenge an ADR.** Open a design feedback issue against any record in [docs/adr](adr/README.md); every one except the license has status Proposed.
 - **Break the failure table.** Describe a failure that the table above does not cover.
 - **Pick a first task.** The [backlog](backlog.md) marks tasks that suit newcomers.
 
