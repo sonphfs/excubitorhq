@@ -6,13 +6,11 @@ info:
   summary: Design-phase skeleton of the Excubitor REST API.
   description: |
     This document is a design-phase skeleton (backlog task EXC-115). The
-    server answers `/ingest/generic` only: the handlers of `teams` exist,
-    but wait for authentication. Nothing here is stable.
+    server answers `/ingest/generic` only: the handlers of the other
+    resources exist, but wait for authentication. Nothing here is stable.
 
-    It fixes the shared conventions of the API and shows them on one sample
-    resource, `teams`, with full create, read, update and delete. It also
-    lists the three alert ingest endpoints of task EXC-151 as stubs. Every
-    other resource is added in milestone M1a and later.
+    It holds the resources that milestone M1a has added so far, and the
+    three alert ingest endpoints of task EXC-151 as stubs.
 
     Conventions, as proposed for ADR-0014:
 
@@ -38,7 +36,9 @@ servers:
 
 tags:
   - name: teams
-    description: Teams own services, schedules and escalation policies. Sample resource of the skeleton.
+    description: Teams own services, schedules and escalation policies.
+  - name: users
+    description: The people of the organization and how to reach them.
   - name: ingest
     description: Alert ingest. Called by monitoring tools with an integration token.
 
@@ -200,6 +200,254 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
+  /users:
+    get:
+      tags: [users]
+      operationId: listUsers
+      summary: List users
+      description: Returns the users of the organization, ordered by email address, one page at a time.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: One page of users.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags: [users]
+      operationId: createUser
+      summary: Create a user
+      description: The user cannot sign in until a password is set, which arrives with sign-in.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreate'
+      responses:
+        '201':
+          description: The user was created.
+          headers:
+            Location:
+              description: URL of the new user.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/ContentTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /users/{user_id}:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    get:
+      tags: [users]
+      operationId: getUser
+      summary: Get a user
+      responses:
+        '200':
+          description: The user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    patch:
+      tags: [users]
+      operationId: updateUser
+      summary: Update a user
+      description: Changes only the fields present in the request body.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserUpdate'
+      responses:
+        '200':
+          description: The user after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/ContentTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags: [users]
+      operationId: deleteUser
+      summary: Delete a user
+      description: Deletes the contact methods of the user too.
+      responses:
+        '204':
+          description: The user was deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /users/{user_id}/contact_methods:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    get:
+      tags: [users]
+      operationId: listContactMethods
+      summary: List the contact methods of a user
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: One page of contact methods.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContactMethodList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags: [users]
+      operationId: createContactMethod
+      summary: Add an email address
+      description: |
+        Adds an email address, which starts unverified. A Telegram account is
+        not added here: it is linked by its owner (task EXC-214).
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContactMethodCreate'
+      responses:
+        '201':
+          description: The contact method was added.
+          headers:
+            Location:
+              description: URL of the new contact method.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContactMethod'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/ContentTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /users/{user_id}/contact_methods/{contact_method_id}:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+      - $ref: '#/components/parameters/ContactMethodId'
+    delete:
+      tags: [users]
+      operationId: deleteContactMethod
+      summary: Remove a contact method
+      responses:
+        '204':
+          description: The contact method was removed.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
   /ingest/generic:
     post:
       tags: [ingest]
@@ -343,6 +591,22 @@ components:
       in: path
       required: true
       description: Identifier of the team.
+      schema:
+        type: string
+        format: uuid
+    UserId:
+      name: user_id
+      in: path
+      required: true
+      description: Identifier of the user.
+      schema:
+        type: string
+        format: uuid
+    ContactMethodId:
+      name: contact_method_id
+      in: path
+      required: true
+      description: Identifier of the contact method.
       schema:
         type: string
         format: uuid
@@ -534,6 +798,134 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Team'
+        next_cursor:
+          type: string
+          description: Pass it as `cursor` to get the next page. Absent on the last page.
+
+    User:
+      type: object
+      required: [id, email, name, role, time_zone, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          description: Sign-in name. Unique within the organization, stored in lower case.
+          maxLength: 254
+        name:
+          type: string
+          description: The name that other people see.
+          minLength: 1
+          maxLength: 80
+        role:
+          type: string
+          enum: [admin, user]
+        time_zone:
+          type: string
+          description: IANA name, such as Europe/Berlin, or UTC.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    UserCreate:
+      type: object
+      required: [email, name, role, time_zone]
+      properties:
+        email:
+          type: string
+          description: Sign-in name. Unique within the organization, stored in lower case.
+          maxLength: 254
+        name:
+          type: string
+          description: The name that other people see.
+          minLength: 1
+          maxLength: 80
+        role:
+          type: string
+          enum: [admin, user]
+        time_zone:
+          type: string
+          description: IANA name, such as Europe/Berlin, or UTC.
+
+    UserUpdate:
+      type: object
+      properties:
+        email:
+          type: string
+          description: Sign-in name. Unique within the organization, stored in lower case.
+          maxLength: 254
+        name:
+          type: string
+          description: The name that other people see.
+          minLength: 1
+          maxLength: 80
+        role:
+          type: string
+          enum: [admin, user]
+        time_zone:
+          type: string
+          description: IANA name, such as Europe/Berlin, or UTC.
+
+    UserList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/User'
+        next_cursor:
+          type: string
+          description: Pass it as `cursor` to get the next page. Absent on the last page.
+
+    ContactMethod:
+      type: object
+      description: |
+        A way to reach a user. Only the user and admins may see it (task
+        EXC-228). Email does not count as a paging channel.
+      required: [id, type, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [email, telegram]
+        address:
+          type: string
+          description: The email address. Absent for Telegram.
+        verified_at:
+          type: string
+          format: date-time
+          description: Absent while the contact method is not verified. It is not used until then.
+        created_at:
+          type: string
+          format: date-time
+
+    ContactMethodCreate:
+      type: object
+      required: [type, address]
+      properties:
+        type:
+          type: string
+          enum: [email]
+        address:
+          type: string
+          description: Stored in lower case.
+          maxLength: 254
+
+    ContactMethodList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ContactMethod'
         next_cursor:
           type: string
           description: Pass it as `cursor` to get the next page. Absent on the last page.

@@ -24,8 +24,12 @@ var (
 
 func ptr[T any](v T) *T { return &v }
 
-// echo answers with fixed values and keeps the last request.
-type echo struct{ got any }
+// echo answers with fixed values and keeps the last request. The operations
+// on teams have every construct, so it has no others.
+type echo struct {
+	gen.StrictServerInterface
+	got any
+}
 
 func (e *echo) ListTeams(_ context.Context, r gen.ListTeamsRequestObject) (gen.ListTeamsResponseObject, error) {
 	e.got = r
