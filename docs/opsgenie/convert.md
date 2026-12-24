@@ -14,6 +14,8 @@
 | --- | --- | --- |
 | `-in` | none, required | The capture directory. It is only read |
 | `-out` | none, required | The JSON file to create. It must not exist |
+| `-history-from` | none: no history | First day of the on-call history to convert, as `YYYY-MM-DD` in UTC |
+| `-history-to` | the time of the capture | Last day of the history. Needs `-history-from` |
 | `-report` | the `-out` name with `.report.txt` added | The report file to create. It must not exist |
 
 Both files hold data from the account and are readable by their owner only (on Windows they inherit the permissions of the directory). Keep the raw capture after the conversion: it holds more than the JSON document, and a later version may convert more of it.
@@ -32,7 +34,19 @@ Not converted: 2
 
 A line has the type and the identifier of the object, the object it belongs to, the file of the capture that holds it, and the reason. The same entries are in the `skipped` array of the document. An object whose parent was not converted has no line of its own.
 
-The report ends with the kinds of data that this version never converts, among them the on-call history (EXC-144).
+The report ends with the kinds of data that this version never converts.
+
+## On-call history
+
+With `-history-from`, the document also says who was on call when (EXC-144):
+
+```bash
+./bin/excubitor opsgenie convert -in opsgenie-capture -out opsgenie-capture/export.json -history-from 2026-01-01 -history-to 2026-12-31
+```
+
+- The history ends at the time of the capture at the latest. What Opsgenie shows after it is only a plan.
+- Periods are cut at the edges of the chosen time. Periods of the same person in the same rotation that touch are joined, so two turns in a row appear as one.
+- A time that the capture does not hold has a line in the report. The capture saves the last 12 months unless `-history-months` says otherwise ([capture.md](capture.md)).
 
 ## Acceptance criteria
 
@@ -48,3 +62,4 @@ These are the criteria of the conversion step that backlog task EXC-136 asks for
 | C6 | No key or password of an integration is in the document | `TestSecretsOfAnIntegrationAreNotCopied` |
 | C7 | A capture that was changed or is incomplete on disk is refused | `TestConvertRefusesADamagedCapture` |
 | C8 | At least one real capture is converted and its report is reviewed | Not met: EXC-142 |
+| C9 | Every part of the chosen history is in the document or has a line in the report | `TestMissingHistoryIsReported`, `TestNoPeriodIsDroppedSilently` |
