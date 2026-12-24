@@ -2,7 +2,7 @@
 
 This page states the conventions of the REST API and describes the skeleton in [api/openapi.yaml](../../api/openapi.yaml). It prepares the document part of backlog task EXC-115 in the [backlog](../backlog.md). The decision record is [ADR-0014](../adr/0014-api-contract.md), which has the status Proposed.
 
-> **Status: draft, 2026-12-24.** The server implements `/ingest/generic` only. The server stub and the Go client are generated from the spec, and CI fails when they are stale. The conventions are proposals until ADR-0014 is accepted.
+> **Status: draft, 2026-12-24.** The server answers `/ingest/generic` only. The handlers of `teams` exist in `internal/httpapi` and are tested, but wait for authentication. The server stub and the Go client are generated from the spec, and CI fails when they are stale. The conventions are proposals until ADR-0014 is accepted.
 
 ## Conventions
 
@@ -50,13 +50,22 @@ Ingest endpoints have no generated stub: they store the body byte for byte, even
 
 The tests in `internal/httpapi` reject everything else. They also check that every operation has a security scheme, that errors are problem details, that 429 and 503 have `Retry-After`, and that a list takes `cursor` and `limit`. To add a construct, extend the list in `spec_test.go` and exchange a value of it in `contract_test.go`.
 
+## Add a resource
+
+`internal/httpapi/teams.go` is the pattern:
+
+- The handler checks what the generator ignores, such as lengths and limits, and returns a `problem` as its error. Any other error becomes a 503, and its text goes to the log only.
+- `callerOf` gives the organization, which goes first into every call of the store. A resource of another organization is a 404, never a 403.
+- A change runs inside `once`, which takes care of the `Idempotency-Key`. A list uses `readPage` and a cursor on a unique sort key.
+- Tests go through the generated client and a real database.
+
 ## Not yet specified
 
 1. **Ingest path and token.** The system analysis shows ingest at `/v1/integrations/{token}/alerts`. This skeleton uses `/v1/ingest/...` and puts the integration token in a header. Task EXC-153 must settle the URL form of the token for sources that cannot set a header.
-2. **Whether `Idempotency-Key` is required.** The system analysis says "for every write". The skeleton accepts it and does not require it. ADR-0014 names `POST`, `PUT` and `DELETE` and is silent on `PATCH`, which the skeleton uses for updates. How long a key is kept is also open.
+2. **Whether `Idempotency-Key` is required.** The system analysis says "for every write". The API accepts it and does not require it. ADR-0014 names `POST`, `PUT` and `DELETE` and is silent on `PATCH`, which the spec uses for updates.
 3. **Ingest of a broken payload.** EXC-151 says it must not return 5xx and must not be lost. Which status it returns is not decided; the skeleton lists only 202 for a stored payload.
 4. **CSRF protection** for requests made with a session cookie, and the cookie name.
-5. **Problem types.** The list of `type` URIs and their titles.
+5. **Problem types.** `type` is `about:blank` for now, and `code` tells the kind: `malformed_request`, `invalid_field`, `unauthenticated`, `not_found`, `method_not_allowed`, `name_taken`, `idempotency_key_in_use`, `idempotency_key_reused`, `body_too_large`, `unavailable`. Whether each gets a URI of its own is open.
 6. **Limits.** The default and maximum page size (50 and 200 in the skeleton) and field lengths are placeholders.
 7. **Concurrent updates.** No `ETag` or `If-Match` is defined.
 8. **Every other resource**, the sign-in endpoints, the "who is on call" API and the expression test API. They arrive with their M1a tasks.

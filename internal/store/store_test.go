@@ -235,3 +235,57 @@ func TestRetryAndFailure(t *testing.T) {
 		t.Errorf("status %s, reason %s", status, reason)
 	}
 }
+
+func TestOnce(t *testing.T) {
+	t.Parallel()
+	pool := dbtest.Pool(t)
+	s := store.New(pool)
+	ctx, now := t.Context(), time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC)
+	if err := s.EnsureDefault(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	organization := store.Default.OrganizationID
+	request := store.IdempotentRequest{OrganizationID: organization, UserID: organization, Key: "k"}
+	never := func(*store.Store) ([]byte, error) { t.Error("the request ran again"); return nil, nil }
+
+	broken := errors.New("broken")
+	if _, err := s.Once(ctx, request, now, func(tx *store.Store) ([]byte, error) {
+		if _, err := tx.CreateTeam(ctx, organization, "Core", now); err != nil {
+			t.Error(err)
+		}
+		return nil, broken
+	}); !errors.Is(err, broken) {
+		t.Errorf("a failed request: %v", err)
+	}
+
+	// The team of the failed request must be gone, or the name is taken.
+	if _, err := s.Once(ctx, request, now, func(tx *store.Store) ([]byte, error) {
+		if _, err := tx.CreateTeam(ctx, organization, "Core", now); err != nil {
+			t.Error(err)
+		}
+		if _, err := s.Once(ctx, request, now, never); !errors.Is(err, store.ErrKeyInUse) {
+			t.Errorf("a repeat during the request: %v", err)
+		}
+		return []byte(`{"a": 1}`), nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if answer, err := s.Once(ctx, request, now, never); err != nil || string(answer) != `{"a": 1}` {
+		t.Errorf("a repeat: %s, %v", answer, err)
+	}
+	other := request
+	other.Hash[0] = 1
+	if _, err := s.Once(ctx, other, now, never); !errors.Is(err, store.ErrKeyReused) {
+		t.Errorf("another request with the key: %v", err)
+	}
+
+	// A later request with a key removes the expired ones.
+	other.Key = "k2"
+	if _, err := s.Once(ctx, other, now.Add(25*time.Hour), func(*store.Store) ([]byte, error) { return []byte("{}"), nil }); err != nil {
+		t.Fatal(err)
+	}
+	var keys string
+	if err := pool.QueryRow(ctx, "SELECT string_agg(key, ',') FROM idempotency_key").Scan(&keys); err != nil || keys != "k2" {
+		t.Errorf("keys left: %q, %v", keys, err)
+	}
+}
