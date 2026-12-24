@@ -1,0 +1,50 @@
+# API contract
+
+This page states the conventions of the REST API and describes the skeleton in [api/openapi.yaml](../../api/openapi.yaml). It prepares the document part of backlog task EXC-115 in the [backlog](../backlog.md). The decision record is [ADR-0014](../adr/0014-api-contract.md), which has the status Proposed.
+
+> **Status: draft, 2026-12-24.** No server implements this contract. The code generator, `make generate` and the CI check of EXC-115 do not exist yet. Everything here is a proposal until ADR-0014 is accepted.
+
+## Conventions
+
+| Topic | Convention | Source |
+| --- | --- | --- |
+| Style | REST with JSON, described with OpenAPI 3.1 (requirement F1) | [System analysis](../../system-analysis.md), "Integrations and API" |
+| Versioning | Every path is under `/v1`, as in the system analysis and ADR-0014. A breaking change needs a new prefix. The API is not stable before 1.0 | System analysis; ADR-0014 |
+| Paths | Lowercase plural nouns; identifiers in the path are UUIDs: `/teams/{team_id}` | Proposed |
+| Fields | `snake_case`. Timestamps are RFC 3339 strings in UTC. A missing optional field is left out, never sent as `null` | Proposed |
+| Operations | `operationId` is a verb and a noun in camelCase: `listTeams`, `createTeam`, `getTeam`, `updateTeam`, `deleteTeam` | Proposed |
+| Update | `PATCH` with a JSON body that changes only the fields present | Proposed |
+| Errors | RFC 9457 problem details, media type `application/problem+json`, with an `errors` extension that lists invalid fields by JSON Pointer, and the `code` and `request_id` extensions that ADR-0014 proposes | EXC-115 |
+| Pagination | Cursor based: query parameters `cursor` and `limit`; the response has `items` and, when more pages exist, `next_cursor`. The cursor is opaque | EXC-115 |
+| Idempotency | `POST` and `PATCH` requests accept an `Idempotency-Key` header; `DELETE` does not take it, as ADR-0014 proposes. A repeat with the same key returns the stored result. The same key with a different request gets 422; a repeat while the first is running gets 409 | EXC-115; status codes proposed |
+| Authentication | A session cookie or a bearer API token for the configuration API. An integration token for ingest, which is refused everywhere else | [ADR-0030](../adr/0030-authentication-in-first-releases.md) |
+| Overload and outage | 429 and 503 carry `Retry-After`. Ingest returns 413 for a body over the limit (1 MiB by default) | Design corrections D19 and D21 |
+| OpenAPI subset | No `oneOf`, `anyOf`, `allOf`, discriminators, `null` types or webhooks section, so that the pinned generator (oapi-codegen, section 5 of the [implementation analysis](../implementation-analysis.md)) handles the document | Design correction D25 |
+
+Compatibility endpoints that follow another vendor's format, such as the PagerDuty Events API v2 endpoint of requirement N1, stay outside this document ([ADR-0032](../adr/0032-alert-source-integration-model.md)).
+
+## What the skeleton contains
+
+- `info`, one placeholder server and two tags.
+- Three security schemes: `sessionCookie`, `apiToken` and `integrationToken`.
+- Shared components: the `Problem` and `FieldError` schemas, one response per error status, the `Cursor`, `Limit` and `Idempotency-Key` parameters, and the `Retry-After` header.
+- One sample resource with full CRUD, `teams`: list, create, get, update, delete. Its fields match the `team` table of [schema-v0](schema-v0.md).
+- The three ingest endpoints of task EXC-151 as stubs that return 202: `/ingest/generic`, `/ingest/alertmanager` and `/ingest/grafana`. Their request body is a free-form JSON object.
+
+## How it was checked
+
+- The file parses as YAML (checked with Ruby's YAML parser on 2026-12-24).
+- A script confirmed that every `$ref` resolves, every operation has a unique `operationId`, no shared component is unused, and none of the excluded constructs appears.
+- **No OpenAPI linter was run, and no code was generated from the file.** Whether the pinned generator accepts it is checked in EXC-115.
+
+## Not yet specified
+
+1. **Ingest path and token.** The system analysis shows ingest at `/v1/integrations/{token}/alerts`. This skeleton uses `/v1/ingest/...` and puts the integration token in a header. Task EXC-153 must settle the URL form of the token for sources that cannot set a header.
+2. **Whether `Idempotency-Key` is required.** The system analysis says "for every write". The skeleton accepts it and does not require it. ADR-0014 names `POST`, `PUT` and `DELETE` and is silent on `PATCH`, which the skeleton uses for updates. How long a key is kept is also open.
+3. **Ingest of a broken payload.** EXC-151 says it must not return 5xx and must not be lost. Which status it returns is not decided; the skeleton lists only 202 for a stored payload.
+4. **CSRF protection** for requests made with a session cookie, and the cookie name.
+5. **Problem types.** The list of `type` URIs and their titles.
+6. **Limits.** The default and maximum page size (50 and 200 in the skeleton) and field lengths are placeholders.
+7. **Concurrent updates.** No `ETag` or `If-Match` is defined.
+8. **Every other resource**, the sign-in endpoints, the "who is on call" API and the expression test API. They arrive with their M1a tasks.
+9. **Generator details.** The pinned version, and whether the document must be lowered to OpenAPI 3.0 for it.
