@@ -1,0 +1,153 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Lint rules (backlog task EXC-064). The depguard rules are the import rules
+# of docs/adr/0015-package-structure-and-dependency-rules.md; the numbers are
+# those of its table. Changing one is a change to that ADR. "make lint-test"
+# proves on deliberately wrong samples that every rule still catches its case.
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  # The standard set (errcheck, govet, ineffassign, staticcheck, unused) plus:
+  enable:
+    - bodyclose
+    - depguard
+    - errorlint
+    - forbidigo
+    - gosec
+    - nolintlint
+  settings:
+    depguard:
+      rules:
+        pure-core: # rules 1 and 7
+          list-mode: strict
+          files:
+            - "**/internal/schedule/**"
+            - "**/internal/escalation/**"
+            - "**/internal/routing/**"
+            - "**/internal/alert/**"
+          allow:
+            - $gostd
+            - github.com/sonphfs/excubitorhq/internal/clock
+            - github.com/sonphfs/excubitorhq/internal/schedule
+            - github.com/sonphfs/excubitorhq/internal/escalation
+            - github.com/sonphfs/excubitorhq/internal/routing
+            - github.com/sonphfs/excubitorhq/internal/alert
+        pure-core-io: # rule 1; $gostd above would win over a deny list there
+          list-mode: lax
+          files:
+            - "**/internal/schedule/**"
+            - "**/internal/escalation/**"
+            - "**/internal/routing/**"
+            - "**/internal/alert/**"
+          deny:
+            - pkg: net/http
+              desc: the pure core does no I/O (ADR-0015, rule 1)
+            - pkg: database/sql
+              desc: the pure core does no I/O (ADR-0015, rule 1)
+        hot-path: # rule 2
+          list-mode: lax
+          files:
+            - "**/internal/app/ingest/**"
+            - "**/internal/app/engine/**"
+            - "**/internal/app/notifier/**"
+            - "**/internal/alert/**"
+            - "**/internal/schedule/**"
+            - "**/internal/escalation/**"
+            - "**/internal/routing/**"
+            - "**/internal/expr/**"
+            - "**/internal/notify/**"
+          deny:
+            - pkg: github.com/sonphfs/excubitorhq/internal/incident
+              desc: the paging path must not depend on incident code (ADR-0015, rule 2)
+        adapters: # rule 3
+          list-mode: strict
+          files:
+            - "**/internal/notify/**"
+            - "**/internal/importer/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/sonphfs/excubitorhq/internal/notify
+            - github.com/sonphfs/excubitorhq/internal/importer
+            - github.com/sonphfs/excubitorhq/internal/clock
+            - github.com/sonphfs/excubitorhq/internal/platform/outbound
+            - github.com/sonphfs/excubitorhq/internal/platform/obs
+        adapter-tests: # rule 3, where test libraries are allowed
+          list-mode: lax
+          files:
+            - "**/internal/notify/**"
+            - "**/internal/importer/**"
+          deny:
+            - pkg: github.com/sonphfs/excubitorhq/internal/escalation
+              desc: adapters do not know paging state (ADR-0015, rule 3)
+            - pkg: github.com/sonphfs/excubitorhq/internal/store
+              desc: adapters do not read the database (ADR-0015, rule 3)
+        pgx: # rule 4
+          list-mode: lax
+          files:
+            - "!**/internal/store/**"
+            - "!**/internal/platform/db/**"
+            - "!**/internal/platform/queue/**"
+          deny:
+            - pkg: github.com/jackc
+              desc: only store, platform/db and platform/queue use pgx (ADR-0015, rule 4)
+        river: # rule 5
+          list-mode: lax
+          files:
+            - "!**/internal/platform/queue/**"
+          deny:
+            - pkg: github.com/riverqueue
+              desc: use the platform/queue interface (ADR-0015, rule 5)
+        edges: # rule 7
+          list-mode: lax
+          files:
+            - "**/internal/store/**"
+            - "**/internal/notify/**"
+            - "**/internal/auth/**"
+          deny:
+            - pkg: github.com/sonphfs/excubitorhq/internal/httpapi
+              desc: inner packages do not know the edges (ADR-0015, rule 7)
+            - pkg: github.com/sonphfs/excubitorhq/internal/chat
+              desc: inner packages do not know the edges (ADR-0015, rule 7)
+            - pkg: github.com/sonphfs/excubitorhq/internal/apiclient
+              desc: inner packages do not know the edges (ADR-0015, rule 7)
+    forbidigo: # rule 6
+      analyze-types: true
+      forbid:
+        - pattern: ^time\.(Now|Sleep|After|AfterFunc|Tick|NewTicker|NewTimer|Since|Until)$
+          msg: take the time from internal/clock (ADR-0015, rule 6)
+    errcheck:
+      # Printing to the terminal and closing something that was only read.
+      # Closing a written file is not listed: that error loses data.
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+        - (*os.Root).Close
+        - (io.ReadCloser).Close
+    gosec:
+      excludes:
+        - G104 # unhandled errors: errcheck does this, with the list above
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+  exclusions:
+    generated: strict
+    rules:
+      - path: internal/clock/
+        linters: [forbidigo]
+      # Tests read the files that they have just written.
+      - path: _test\.go$
+        linters: [gosec]
+        text: G304|G122
+
+formatters:
+  enable:
+    - gofumpt
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

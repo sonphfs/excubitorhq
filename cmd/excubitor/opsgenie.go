@@ -21,7 +21,7 @@ import (
 
 // apiKeyVariable is the only way to pass the key. A flag would leave it in
 // the shell history and in the process list.
-const apiKeyVariable = "OPSGENIE_API_KEY"
+const apiKeyVariable = "OPSGENIE_API_KEY" //nolint:gosec // the name of the variable, not a key
 
 const opsgenieUsage = `Usage: excubitor opsgenie <command>
 
@@ -166,7 +166,7 @@ func runConvert(args []string, stdout, stderr io.Writer) int {
 // writePrivateFile creates a file that only its owner can read. It fails if
 // the file exists.
 func writePrivateFile(path string, content []byte) (err error) {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // the user names the file on the command line
 	if err != nil {
 		return err
 	}

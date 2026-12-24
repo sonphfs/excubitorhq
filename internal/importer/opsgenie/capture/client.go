@@ -180,5 +180,5 @@ func throttleWait(h http.Header) time.Duration {
 // that several captures of one account do not retry in step.
 func backoff(attempt int) time.Duration {
 	wait := min(firstRetryWait<<attempt, maxRetryWait)
-	return wait + rand.N(wait/4)
+	return wait + rand.N(wait/4) //nolint:gosec // spreads retries, protects nothing
 }
