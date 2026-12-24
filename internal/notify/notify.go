@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package notify defines what a notification channel is. Each channel is an
+// adapter in its own package and knows nothing about paging state.
+package notify
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+// Message is a finished text for one recipient of a channel.
+type Message struct {
+	Recipient string
+	Text      string
+}
+
+// Channel hands messages to a provider.
+type Channel interface {
+	// Send returns the provider's identifier of the message once the
+	// provider has accepted it. A SendError says how to go on after a
+	// failure; any other error may be tried again.
+	Send(ctx context.Context, m Message) (providerMessageID string, err error)
+}
+
+// SendError is a failure with advice from the provider.
+type SendError struct {
+	Reason     string        // safe to store and log: holds no secret
+	Permanent  bool          // the same message would fail again
+	RetryAfter time.Duration // the provider asked to wait this long
+}
+
+func (e *SendError) Error() string { return e.Reason }
+
+// Advice returns the SendError inside err, or one that allows a retry.
+func Advice(err error) *SendError {
+	if e, ok := errors.AsType[*SendError](err); ok {
+		return e
+	}
+	return &SendError{Reason: err.Error()}
+}

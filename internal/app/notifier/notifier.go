@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package notifier sends the notifications of the outbox. A notification is
+// sent at least once: after a crash another process repeats it (ADR-0006).
+package notifier
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/sonphfs/excubitorhq/internal/app"
+	"github.com/sonphfs/excubitorhq/internal/clock"
+	"github.com/sonphfs/excubitorhq/internal/notify"
+	"github.com/sonphfs/excubitorhq/internal/store"
+)
+
+const (
+	pollInterval = time.Second
+	batchSize    = 10 // sent at the same time
+	// lease must be longer than sendTimeout, or a second process sends the
+	// same message while the first is still at it.
+	lease       = 60 * time.Second
+	sendTimeout = 30 * time.Second // one send and its record
+
+	firstRetryWait = 2 * time.Second
+	maxRetryWait   = 5 * time.Minute
+)
+
+// Outbox is the part of the store that the notifier uses.
+type Outbox interface {
+	ClaimNotifications(ctx context.Context, organizationID string, now time.Time, lease time.Duration, limit int) ([]store.Notification, error)
+	MarkSent(ctx context.Context, organizationID string, n store.Notification, now time.Time, providerMessageID string) error
+	MarkRetry(ctx context.Context, organizationID string, n store.Notification, nextAttempt time.Time, reason string) error
+	MarkFailed(ctx context.Context, organizationID string, n store.Notification, now time.Time, reason string) error
+}
+
+// Notifier is the work of the notifier role.
+type Notifier struct {
+	Outbox         Outbox
+	Clock          clock.Clock
+	Logger         *slog.Logger
+	OrganizationID string
+	Channels       map[string]notify.Channel // by the name in notification.channel
+}
+
+// Run works until ctx ends. A send that has begun is finished first, because
+// a message without its record would be sent again.
+func (n *Notifier) Run(ctx context.Context) error {
+	return app.Loop(ctx, n.Clock, pollInterval, n.Logger, func(ctx context.Context, now time.Time) error {
+		for ctx.Err() == nil {
+			claimed, err := n.Outbox.ClaimNotifications(ctx, n.OrganizationID, now, lease, batchSize)
+			if err != nil {
+				return err
+			}
+			var wg sync.WaitGroup
+			failures := make([]error, len(claimed))
+			for i, notification := range claimed {
+				wg.Go(func() { failures[i] = n.send(context.WithoutCancel(ctx), notification) })
+			}
+			wg.Wait()
+			if err := errors.Join(failures...); err != nil {
+				return err
+			}
+			if len(claimed) < batchSize {
+				return nil
+			}
+			if now, err = n.Clock.Sync(ctx); err != nil {
+				return err
+			}
+		}
+		return ctx.Err()
+	})
+}
+
+// send returns an error only if the result could not be recorded.
+func (n *Notifier) send(ctx context.Context, item store.Notification) error {
+	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
+	defer cancel()
+	logger := n.Logger.With("organization_id", n.OrganizationID, "notification_id", item.ID,
+		"channel", item.Channel, "attempt", item.Attempt)
+
+	var id string
+	var err error
+	if channel, ok := n.Channels[item.Channel]; ok {
+		id, err = channel.Send(ctx, notify.Message{Recipient: item.Recipient, Text: item.Message})
+	} else {
+		err = errors.New("the channel is not configured in this process")
+	}
+
+	now := n.Clock.Now()
+	if err == nil {
+		logger.Info("notification sent")
+		return n.recorded(logger, n.Outbox.MarkSent(ctx, n.OrganizationID, item, now, id))
+	}
+	advice := notify.Advice(err)
+	if advice.Permanent {
+		logger.Error("notification failed for good", "error", advice.Reason)
+		return n.recorded(logger, n.Outbox.MarkFailed(ctx, n.OrganizationID, item, now, advice.Reason))
+	}
+	wait := max(retryWait(item.Attempt), advice.RetryAfter)
+	logger.Warn("notification not sent, trying again", "error", advice.Reason, "retry_in_seconds", wait.Seconds())
+	return n.recorded(logger, n.Outbox.MarkRetry(ctx, n.OrganizationID, item, now.Add(wait), advice.Reason))
+}
+
+func (n *Notifier) recorded(logger *slog.Logger, err error) error {
+	if errors.Is(err, store.ErrLeaseLost) {
+		logger.Warn("another process took over the notification; it may be sent twice")
+		return nil
+	}
+	return err
+}
+
+func retryWait(attempt int) time.Duration {
+	wait := firstRetryWait
+	for i := 1; i < attempt && wait < maxRetryWait; i++ {
+		wait *= 2
+	}
+	return min(wait, maxRetryWait)
+}

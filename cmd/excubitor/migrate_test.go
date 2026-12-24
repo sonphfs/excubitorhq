@@ -7,13 +7,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sonphfs/excubitorhq/internal/app/config"
 	"github.com/sonphfs/excubitorhq/internal/platform/db/dbtest"
 )
 
 func TestMigratePreparesAnEmptyDatabase(t *testing.T) {
 	url := dbtest.Empty(t)
 	getenv := func(name string) string {
-		if name == databaseVariable {
+		if name == config.DatabaseURL {
 			return url
 		}
 		return ""

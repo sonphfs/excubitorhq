@@ -10,14 +10,11 @@ import (
 	"io"
 	"time"
 
+	"github.com/sonphfs/excubitorhq/internal/app/config"
 	"github.com/sonphfs/excubitorhq/internal/platform/db"
 	"github.com/sonphfs/excubitorhq/internal/platform/queue"
 	"github.com/sonphfs/excubitorhq/migrations"
 )
-
-// databaseVariable is the only way to pass the URL. It holds a password,
-// which a flag would leave in the process list.
-const databaseVariable = "EXCUBITOR_DATABASE_URL"
 
 // runMigrate creates or upgrades the schema (ADR-0031).
 func runMigrate(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
@@ -26,7 +23,7 @@ func runMigrate(ctx context.Context, args []string, getenv func(string) string, 
 	flags.Usage = func() {
 		fmt.Fprintf(stderr, "Usage: %s=postgres://... excubitor migrate\n\n"+
 			"Creates or upgrades the database schema. It is safe to run again. Do not run\n"+
-			"two at the same time: they do not wait for each other yet.\n", databaseVariable)
+			"two at the same time: they do not wait for each other yet.\n", config.DatabaseURL)
 	}
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -38,9 +35,9 @@ func runMigrate(ctx context.Context, args []string, getenv func(string) string, 
 		fmt.Fprintf(stderr, "excubitor migrate: unexpected argument %q\n", flags.Arg(0))
 		return exitUsage
 	}
-	url := getenv(databaseVariable)
+	url := getenv(config.DatabaseURL)
 	if url == "" {
-		fmt.Fprintf(stderr, "excubitor migrate: set the environment variable %s\n", databaseVariable)
+		fmt.Fprintf(stderr, "excubitor migrate: set the environment variable %s\n", config.DatabaseURL)
 		return exitUsage
 	}
 
