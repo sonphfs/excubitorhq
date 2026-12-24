@@ -1,0 +1,1 @@
+{"title": "Disk is full on db-1", "severity": "critical", "volume": "/var/lib/postgresql", "free_percent": 2}

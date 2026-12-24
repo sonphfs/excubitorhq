@@ -85,6 +85,8 @@ docker run --rm -d -p 5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-a
 EXCUBITOR_TEST_DATABASE_URL='postgres://postgres@localhost:5432/postgres?sslmode=disable' make test
 ```
 
+With the [development environment](development.md) running, `make dev-test` does this for you.
+
 ### Fake clock (EXC-116)
 
 - The `clock` package has a real and a fake implementation.

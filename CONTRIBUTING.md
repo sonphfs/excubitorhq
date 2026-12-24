@@ -86,7 +86,7 @@ The `commit-msg` hook rejects a message that breaks the first-line format, lacks
 
 ## Building and testing
 
-The Go code is a build skeleton for now. With the Go toolchain named in `go.mod` installed:
+[docs/development.md](docs/development.md) sets up a running server in a few minutes. With the Go toolchain named in `go.mod` installed:
 
 - `make lint` runs golangci-lint: formatting with gofumpt, `go vet`, bug patterns and the import rules of [ADR-0015](docs/adr/0015-package-structure-and-dependency-rules.md). It needs [golangci-lint](https://golangci-lint.run/docs/welcome/install/) in the version that [ci.yml](.github/workflows/ci.yml) pins.
 - `make test` runs the tests with the race detector and a shuffled order.

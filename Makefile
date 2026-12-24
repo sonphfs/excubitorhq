@@ -31,7 +31,7 @@ LDFLAGS := -s -w \
 	-X $(PKG)/internal/version.Commit=$(COMMIT) \
 	-X $(PKG)/internal/version.Date=$(DATE)
 
-.PHONY: all generate generate-check lint lint-test check deps-check third-party-licenses test build actionlint govulncheck osv-scan secret-scan release-snapshot
+.PHONY: all generate generate-check lint lint-test check deps-check third-party-licenses dev-up dev-sample dev-logs dev-test dev-down dev-reset test build actionlint govulncheck osv-scan secret-scan release-snapshot
 
 all: lint test build
 
@@ -77,6 +77,10 @@ third-party-licenses:
 test:
 	$(GO) test -race -shuffle=on -coverprofile=coverage.out ./...
 	$(GO) tool cover -func=coverage.out
+
+# The development environment (docs/development.md). Needs Docker.
+dev-up dev-sample dev-logs dev-test dev-down dev-reset:
+	@./dev/dev.sh $(@:dev-%=%)
 
 build:
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o $(BINARY) ./cmd/excubitor

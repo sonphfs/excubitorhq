@@ -2,8 +2,7 @@
 #
 # Dependabot configuration (backlog task EXC-072).
 #
-# The repository has no Dockerfile or web directory yet. Add docker and npm
-# when they exist.
+# The repository has no web directory yet. Add npm when it exists.
 version: 2
 updates:
   - package-ecosystem: "github-actions"
@@ -38,7 +37,9 @@ updates:
     open-pull-requests-limit: 5
 
   - package-ecosystem: "docker"
-    directory: "/cmd/fake-telegram"
+    directories:
+      - "/cmd/fake-telegram"
+      - "/dev"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -48,6 +49,22 @@ updates:
       docker-images:
         patterns:
           - "*"
+    commit-message:
+      prefix: "build"
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: "docker-compose"
+    directory: "/dev"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    cooldown:
+      default-days: 7
+    # The oldest supported major version stays: only its patches are wanted.
+    ignore:
+      - dependency-name: "postgres"
+        update-types:
+          - "version-update:semver-major"
     commit-message:
       prefix: "build"
     open-pull-requests-limit: 5
