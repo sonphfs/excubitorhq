@@ -39,6 +39,8 @@ func (t shortTexts) Unclaimed(g store.GroupDetails, skipped []store.Skip) string
 	return strings.Replace(t.Skipped(g, skipped), "skipped", "unclaimed", 1)
 }
 
+var allTimers = []string{store.EscalationStep, store.SnoozeExpiry, store.AcknowledgementExpiry}
+
 var voice = store.Voice{Channel: "telegram", Recipient: "server", Texts: shortTexts{}}
 
 func toPolicy(e store.Event) store.Decision {
@@ -144,13 +146,13 @@ func (o *office) receive(t *testing.T, at float64, payload string) {
 func (o *office) pass(t *testing.T, from, to float64) {
 	t.Helper()
 	for now := from; now <= to; now += 0.5 {
-		due, err := o.DueTimers(t.Context(), org, minute(now), []string{store.EscalationStep}, store.Timer{}, 100)
+		due, err := o.DueTimers(t.Context(), org, minute(now), allTimers, store.Timer{}, 100)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, timer := range due {
 			if _, err := o.ExecuteTimer(t.Context(), org, timer, minute(now), func(tx *store.Store) error {
-				return tx.RunStep(t.Context(), org, timer, minute(now), voice)
+				return tx.Fire(t.Context(), org, timer, minute(now), voice)
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -283,7 +285,7 @@ func TestAnAcknowledgementAtAnyMoment(t *testing.T) {
 			if !acknowledge("dan") || acknowledge("ann") {
 				t.Error("not exactly the first acknowledgement counts")
 			}
-			if got := o.one(t, runs) + o.one(t, pending); got != "acknowledged0" {
+			if got := o.one(t, runs) + o.one(t, pending); got != "acknowledged1" { // the end of the acknowledgement
 				t.Errorf("runs and pending timers: %s", got)
 			}
 			o.pass(t, at, 10)
@@ -310,14 +312,14 @@ func TestAStaleTimerPagesNobody(t *testing.T) {
 	t.Parallel()
 	o := newOffice(t, 0, "ann", "bob")
 	o.receive(t, 0, "a firing")
-	due, err := o.DueTimers(t.Context(), org, minute(1), []string{store.EscalationStep}, store.Timer{}, 10)
+	due, err := o.DueTimers(t.Context(), org, minute(1), allTimers, store.Timer{}, 10)
 	if err != nil || len(due) != 1 {
 		t.Fatal(due, err)
 	}
 	if _, err := o.Acknowledge(t.Context(), org, groupID(t, o.pool), o.ids["ann"], minute(1)); err != nil {
 		t.Fatal(err)
 	}
-	if err := o.RunStep(t.Context(), org, due[0], minute(1), voice); err != nil {
+	if err := o.Fire(t.Context(), org, due[0], minute(1), voice); err != nil {
 		t.Fatal(err)
 	}
 	o.want(t, "0 ann page 1.1")
@@ -408,7 +410,7 @@ func TestTwoPagesFailTogether(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	if due, err := o.DueTimers(t.Context(), org, minute(0), []string{store.EscalationStep}, store.Timer{}, 2*alerts); err != nil || len(due) != alerts {
+	if due, err := o.DueTimers(t.Context(), org, minute(0), allTimers, store.Timer{}, 2*alerts); err != nil || len(due) != alerts {
 		t.Errorf("%d waits ended, want %d; %v", len(due), alerts, err)
 	}
 }
@@ -448,14 +450,14 @@ func TestAStepRunsOnceEvenIfItRunsTwice(t *testing.T) {
 	t.Parallel()
 	o := newOffice(t, 0, "ann", "bob", "dan")
 	o.receive(t, 0, "a firing")
-	due, err := o.DueTimers(t.Context(), org, minute(1), []string{store.EscalationStep}, store.Timer{}, 10)
+	due, err := o.DueTimers(t.Context(), org, minute(1), allTimers, store.Timer{}, 10)
 	if err != nil || len(due) != 1 {
 		t.Fatal(due, err)
 	}
-	if err := o.RunStep(t.Context(), org, due[0], minute(1), voice); err != nil {
+	if err := o.Fire(t.Context(), org, due[0], minute(1), voice); err != nil {
 		t.Fatal(err)
 	}
-	if err := o.RunStep(t.Context(), org, due[0], minute(1), voice); err == nil {
+	if err := o.Fire(t.Context(), org, due[0], minute(1), voice); err == nil {
 		t.Error("the same step has two timers")
 	}
 	o.want(t, "0 ann page 1.1", "1 bob page 1.2")

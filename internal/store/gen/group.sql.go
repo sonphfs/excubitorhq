@@ -135,7 +135,7 @@ WITH last AS (
     LIMIT 1
 )
 UPDATE alert_group AS g
-SET status = 'firing', resolved_at = NULL, acknowledged_by_user_id = NULL, acknowledged_at = NULL,
+SET status = 'firing', resolved_at = NULL,
     title = $1, severity = $2, labels = $3,
     event_count = g.event_count + 1, last_event_at = $4, updated_at = $5
 FROM last
@@ -191,7 +191,7 @@ WITH open AS (
     FOR NO KEY UPDATE
 )
 UPDATE alert_group AS g
-SET status = 'resolved', resolved_at = $1::timestamptz, last_event_at = $1::timestamptz, updated_at = $2
+SET status = 'resolved', snoozed_until = NULL, unclaimed_at = NULL, resolved_at = $1::timestamptz, last_event_at = $1::timestamptz, updated_at = $2
 FROM open
 WHERE g.organization_id = $3 AND g.id = open.id
 RETURNING g.id, g.suppressed, open.status AS old_status

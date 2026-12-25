@@ -19,10 +19,9 @@ func (e *Engine) voice() store.Voice {
 	return store.Voice{Channel: "telegram", Recipient: e.ChatID, Texts: texts{}}
 }
 
-// EscalationStep runs the step of an escalation that falls due. It is the
-// TimerHandler of store.EscalationStep.
-func (e *Engine) EscalationStep(ctx context.Context, tx *store.Store, t store.Timer, now time.Time) error {
-	return tx.RunStep(ctx, e.OrganizationID, t, now, e.voice())
+// fire is the TimerHandler of every kind that the store knows.
+func (e *Engine) fire(ctx context.Context, tx *store.Store, t store.Timer, now time.Time) error {
+	return tx.Fire(ctx, e.OrganizationID, t, now, e.voice())
 }
 
 // texts words the messages T1, T2, T4 and T5 of docs/specs/messages.md. The
@@ -54,7 +53,7 @@ func (texts) Unclaimed(g store.GroupDetails, skipped []store.Skip) string {
 	var text strings.Builder
 	fmt.Fprintf(&text, "UNCLAIMED %s\n%s\n\n", g.Severity, g.Title)
 	if g.Policy == "" {
-		text.WriteString("The escalation policy was deleted before anybody acknowledged.\n")
+		text.WriteString("No escalation policy pages anybody for this alert.\n")
 	} else {
 		fmt.Fprintf(&text, "Nobody acknowledged. Policy %s ended in loop %d of %d.\n", g.Policy, min(g.At.Loop, g.Loops), g.Loops)
 	}

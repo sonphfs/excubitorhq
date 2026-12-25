@@ -27,7 +27,8 @@ func groupLog(t *testing.T, pool *pgxpool.Pool) string {
 	return log
 }
 
-// acknowledge stands in for the work of a person until EXC-191.
+// acknowledge writes to the table and the log, also what the store would
+// refuse.
 func acknowledge(t *testing.T, pool *pgxpool.Pool, groupID, userID string, at time.Time) {
 	t.Helper()
 	if _, err := pool.Exec(t.Context(), "UPDATE alert_group SET status = 'acknowledged' WHERE id = $1", groupID); err != nil {

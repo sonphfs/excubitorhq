@@ -19,8 +19,10 @@ const reopenWindow = 5 * time.Minute
 
 // The states of an alert. A group has two more: acknowledged and snoozed.
 const (
-	firing   = "firing"
-	resolved = "resolved"
+	firing       = "firing"
+	resolved     = "resolved"
+	acknowledged = "acknowledged"
+	snoozed      = "snoozed"
 )
 
 // Alert is what the mapping of an integration makes of a payload.

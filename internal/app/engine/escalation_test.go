@@ -34,7 +34,7 @@ func TestTheTextsOfAnEscalation(t *testing.T) {
 		{texts{}.Page(g), "FIRING critical\nDisk full\n\n" + about + "Labels: a=1, b=2\nEscalation: step 1 of 3, loop 2 of 2\nAlert group: g1"},
 		{texts{}.Skipped(g, skipped), "STEP SKIPPED\nDisk full\n\n" + reasons + "Service: db\nAlert group: g1"},
 		{texts{}.Unclaimed(g, skipped), "UNCLAIMED critical\nDisk full\n\nNobody acknowledged. Policy Night ended in loop 2 of 2.\n" + reasons + about + "Alert group: g1"},
-		{texts{}.Unclaimed(deleted, nil), "UNCLAIMED critical\nDisk full\n\nThe escalation policy was deleted before anybody acknowledged.\n" + about + "Alert group: g1"},
+		{texts{}.Unclaimed(deleted, nil), "UNCLAIMED critical\nDisk full\n\nNo escalation policy pages anybody for this alert.\n" + about + "Alert group: g1"},
 	} {
 		if tt.got != tt.want {
 			t.Errorf("text:\n%s\nwant\n%s", tt.got, tt.want)
