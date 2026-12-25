@@ -46,6 +46,23 @@ func TestIntegrationFromCreationToDeletion(t *testing.T) {
 	f.clock.Advance(time.Hour)
 	v.Name, v.UpdatedAt = "Prometheus", at.Add(time.Hour)
 	same(t, "rename", must(ann.UpdateIntegrationWithResponse(ctx, v.Id, nil, apiclient.IntegrationUpdate{Name: ptr("Prometheus")})).JSON200, &v)
+	update := func(expression string) *apiclient.UpdateIntegrationResponse {
+		return must(ann.UpdateIntegrationWithResponse(ctx, v.Id, nil, apiclient.IntegrationUpdate{MappingExpression: &expression}))
+	}
+	v.MappingExpression = ptr("Alert{title: payload.name}")
+	same(t, "a mapping", update(*v.MappingExpression).JSON200, &v)
+	refused := update("Alert{\n  title: name}").ApplicationproblemJSON422
+	wantCode(t, "a mapping with a mistake", refused, "invalid_field")
+	if errs := *refused.Errors; errs[0].Pointer != "/mapping_expression" || !strings.HasPrefix(errs[0].Detail, "line 2, column 10: undeclared reference to 'name'") {
+		t.Errorf("errors %+v", errs)
+	}
+	wantCode(t, "a mapping that is too long", update(`Alert{title: "`+strings.Repeat("x", 10000)+`"}`).ApplicationproblemJSON422, "invalid_field")
+	wantCode(t, "a mistake in a new integration", must(ann.CreateIntegrationWithResponse(ctx, nil, apiclient.IntegrationCreate{
+		ServiceId: service.Id, Name: "Other", SourceType: "generic", MappingExpression: ptr("1"),
+	})).ApplicationproblemJSON422, "invalid_field")
+	same(t, "the mapping is still there", must(ann.GetIntegrationWithResponse(ctx, v.Id)).JSON200, &v)
+	v.MappingExpression = nil
+	same(t, "no mapping", update("").JSON200, &v)
 	page := must(ann.ListIntegrationsWithResponse(ctx, nil)).JSON200
 	same(t, "names", []string{page.Items[0].Name, page.Items[1].Name}, []string{"Default", "Prometheus"})
 
@@ -57,6 +74,21 @@ func TestIntegrationFromCreationToDeletion(t *testing.T) {
 	same(t, "the list", len(must(ann.ListIntegrationsWithResponse(ctx, nil)).JSON200.Items), 1)
 	same(t, "the name is free", add("Prometheus", service.Id, "generic").StatusCode(), 201)
 	wantCode(t, "delete the default one", must(ann.DeleteIntegrationWithResponse(ctx, uuid.MustParse(defaultIntegration))).ApplicationproblemJSON409, "in_use")
+}
+
+func TestTryAMapping(t *testing.T) {
+	t.Parallel()
+	ann := newFixture(t).client(t, "ann")
+	try := func(expression, payload string) *apiclient.TestMappingResponse {
+		return must(ann.TestMappingWithResponse(t.Context(), apiclient.MappingTest{MappingExpression: expression, Payload: payload}))
+	}
+	same(t, "an alert", try(`Alert{title: payload.name, severity: "info", labels: {"id": string(payload.id)}, fingerprint: "f"}`, `{"name":"x","id":1234567890123456789}`).JSON200,
+		&apiclient.MappingTestResult{Alert: &apiclient.NormalizedAlert{
+			Title: "x", Severity: "info", Status: "firing", Labels: map[string]any{"id": "1234567890123456789"}, Fingerprint: "f",
+		}})
+	same(t, "a payload without the field", try(`Alert{title: payload.name}`, `{}`).JSON200, &apiclient.MappingTestResult{Error: ptr("no such key: name")})
+	wantCode(t, "a mistake", try(`Alert{`, `{}`).ApplicationproblemJSON422, "invalid_field")
+	wantCode(t, "no expression", try(``, `{}`).ApplicationproblemJSON422, "invalid_field")
 }
 
 // A token made by the API works at the ingest endpoint for as long as it

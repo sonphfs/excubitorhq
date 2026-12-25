@@ -20,8 +20,10 @@ A3 also says that an alert with the same fingerprint that arrives within 5 minut
 **Fingerprint.**
 
 - The `engine` role computes the fingerprint when it normalizes the event with the integration's mapping ([ADR-0032](0032-alert-source-integration-model.md)). Ingest does not compute it.
-- By default it is a hash of the integration and of the set of labels the mapping selects (A3). A mapping may produce its own value.
-- Proposed, because the sources do not fix it: SHA-256 over the label names and values, sorted by name and length-prefixed, written as lowercase hex.
+- By default it is a hash of the set of labels the mapping selects (A3). A mapping may produce its own value.
+- Proposed, because the sources do not fix it: SHA-256 over the label names and values, sorted by name and length-prefixed, written as lowercase hex. The integration is not part of the hash, because the unique index already has it.
+- An alert without labels is identified by its title. Otherwise all such alerts of an integration would be one group, and only the first would page (EXC-155).
+- A fingerprint from a mapping that is longer than 256 bytes is replaced by its SHA-256. To cut it could make two alerts one.
 - A fingerprint has meaning only inside one integration. The same value from two integrations gives two groups.
 
 **One open group per fingerprint.** A partial unique index makes a second open group impossible, whatever the workers do. Table and column names are fixed by schema v0 (EXC-103); the shape is:
@@ -92,7 +94,6 @@ Arrival order is the only order. The engine does not reorder events by timestamp
 - **Batch size.** A setting. Its default comes from EXC-091.
 - **An event that keeps failing.** It blocks only its own integration. Whether it is set aside after a number of attempts is not decided.
 - **Reopen window per integration.** The sources give one default and do not say whether it can be set per integration.
-- **Length limit** of a fingerprint produced by a mapping.
 
 ## Consequences
 

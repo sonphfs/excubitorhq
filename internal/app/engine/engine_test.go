@@ -18,26 +18,31 @@ import (
 var start = time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC)
 
 func TestEveryPayloadBecomesAMessage(t *testing.T) {
+	const received = "Received: 2027-01-04 09:00:00 UTC"
+	const mapping = `Alert{title: payload.name, severity: "info", status: payload.state, labels: {"b": "2", "a": payload.name}, fingerprint: "f"}`
 	e := &Engine{ChatID: "42"}
 	for _, tt := range []struct {
-		payload, wantText, wantProblem string
+		mapping, payload, want, wantAlert, wantProblem string
 	}{
-		{`{"title":"Disk is full","severity":"critical"}`, "Disk is full", ""},
-		{`{"title":" a\u0000b "}`, "ab", ""},
-		{`{"title":""}`, "could not be read", "missing or empty"},
-		{`{}`, "could not be read", "missing or empty"},
-		{`{"title":5}`, "could not be read", "not a JSON object"},
-		{`[1]`, "could not be read", "not a JSON object"},
-		{`not json`, "could not be read", "not a JSON object"},
-		{``, "could not be read", "not a JSON object"},
+		{"", `{"title":"Disk is full"}`, "FIRING critical\nDisk is full\n\n" + received, `"title":"Disk is full"`, ""},
+		{
+			mapping, `{"name":"x","state":"resolved"}`, "RESOLVED info\nx\n\nLabels: a=x, b=2\n" + received,
+			`{"title":"x","severity":"info","status":"resolved","labels":{"a":"x","b":"2"},"fingerprint":"f"}`, "",
+		},
+		{"", `{}`, "FIRING critical\nAn alert arrived that could not be read: no such key: title\n\n" + received, "", "no such key: title"},
+		{"", `not json`, "could not be read", "", "not valid JSON"},
+		{"", ``, "could not be read", "", "not valid JSON"},
+		{"mistake", `{}`, "could not be read", "", "line 1, column 1: undeclared reference"}, // a new version of CEL may refuse what is stored
 	} {
-		d := e.decide(store.Event{ReceivedAt: start, Payload: []byte(tt.payload)})
-		if d.Recipient != "42" || d.Channel != "telegram" || !strings.HasPrefix(d.Message, "FIRING\n") ||
-			!strings.Contains(d.Message, tt.wantText) || !strings.Contains(d.Message, "2027-01-04 09:00:00 UTC") {
+		d := e.decide(t.Context(), store.Event{ReceivedAt: start, Payload: []byte(tt.payload), MappingExpression: tt.mapping})
+		if d.Recipient != "42" || d.Channel != "telegram" || !strings.Contains(d.Message, tt.want) {
 			t.Errorf("%s: %+v", tt.payload, d)
 		}
 		if (d.MappingError == "") != (tt.wantProblem == "") || !strings.Contains(d.MappingError, tt.wantProblem) {
 			t.Errorf("%s: mapping error %q, want %q", tt.payload, d.MappingError, tt.wantProblem)
+		}
+		if (d.Alert == nil) != (tt.wantAlert == "") || !strings.Contains(string(d.Alert), tt.wantAlert) {
+			t.Errorf("%s: alert %s, want %s", tt.payload, d.Alert, tt.wantAlert)
 		}
 	}
 }

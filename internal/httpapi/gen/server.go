@@ -91,6 +91,45 @@ func (e IntegrationCreateSourceType) Valid() bool {
 	}
 }
 
+// Defines values for NormalizedAlertSeverity.
+const (
+	Critical NormalizedAlertSeverity = "critical"
+	Info     NormalizedAlertSeverity = "info"
+	Warning  NormalizedAlertSeverity = "warning"
+)
+
+// Valid indicates whether the value is a known member of the NormalizedAlertSeverity enum.
+func (e NormalizedAlertSeverity) Valid() bool {
+	switch e {
+	case Critical:
+		return true
+	case Info:
+		return true
+	case Warning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NormalizedAlertStatus.
+const (
+	Firing   NormalizedAlertStatus = "firing"
+	Resolved NormalizedAlertStatus = "resolved"
+)
+
+// Valid indicates whether the value is a known member of the NormalizedAlertStatus enum.
+func (e NormalizedAlertStatus) Valid() bool {
+	switch e {
+	case Firing:
+		return true
+	case Resolved:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for OnCallWarningCode.
 const (
 	NoPagingChannel OnCallWarningCode = "no_paging_channel"
@@ -297,6 +336,11 @@ type Integration struct {
 	CreatedAt time.Time          `json:"created_at"`
 	Id        openapi_types.UUID `json:"id"`
 
+	// MappingExpression A CEL expression that makes an `Alert` out of `payload`, for
+	// example `Alert{title: payload.name}`. Absent if the
+	// source type decides how a payload is read.
+	MappingExpression *string `json:"mapping_expression,omitempty"`
+
 	// Name Unique within the organization.
 	Name string `json:"name"`
 
@@ -313,6 +357,11 @@ type IntegrationSourceType string
 
 // IntegrationCreate defines model for IntegrationCreate.
 type IntegrationCreate struct {
+	// MappingExpression A CEL expression that makes an `Alert` out of `payload`, for
+	// example `Alert{title: payload.name}`. Without it the
+	// source type decides how a payload is read.
+	MappingExpression *string `json:"mapping_expression,omitempty"`
+
 	// Name Unique within the organization.
 	Name string `json:"name"`
 
@@ -364,11 +413,33 @@ type IntegrationTokenList struct {
 
 // IntegrationUpdate defines model for IntegrationUpdate.
 type IntegrationUpdate struct {
+	// MappingExpression A CEL expression that makes an `Alert` out of `payload`, for
+	// example `Alert{title: payload.name}`. An empty text
+	// lets the source type decide again.
+	MappingExpression *string `json:"mapping_expression,omitempty"`
+
 	// Name Unique within the organization.
 	Name *string `json:"name,omitempty"`
 
 	// ServiceId The service that the alerts are about.
 	ServiceId *openapi_types.UUID `json:"service_id,omitempty"`
+}
+
+// MappingTest defines model for MappingTest.
+type MappingTest struct {
+	// MappingExpression The CEL expression to try. A mistake in it is a 422 with its line and column.
+	MappingExpression string `json:"mapping_expression"`
+
+	// Payload The body as the source sends it.
+	Payload string `json:"payload"`
+}
+
+// MappingTestResult defines model for MappingTestResult.
+type MappingTestResult struct {
+	Alert *NormalizedAlert `json:"alert,omitempty"`
+
+	// Error Why the payload gives no alert. Absent if it gives one.
+	Error *string `json:"error,omitempty"`
 }
 
 // NewIntegrationToken defines model for NewIntegrationToken.
@@ -385,6 +456,30 @@ type NewIntegrationToken struct {
 	// Token The secret that the source sends.
 	Token string `json:"token"`
 }
+
+// NormalizedAlert defines model for NormalizedAlert.
+type NormalizedAlert struct {
+	// Fingerprint Alerts of an integration with the same fingerprint are the same
+	// alert. By default it is a hash of the labels, or of the title if
+	// there are none.
+	Fingerprint string `json:"fingerprint"`
+
+	// Labels Names with a text each.
+	Labels map[string]any `json:"labels"`
+
+	// Severity Critical, unless the expression gives another of these values.
+	Severity NormalizedAlertSeverity `json:"severity"`
+
+	// Status Firing, unless the expression gives `resolved`.
+	Status NormalizedAlertStatus `json:"status"`
+	Title  string                `json:"title"`
+}
+
+// NormalizedAlertSeverity Critical, unless the expression gives another of these values.
+type NormalizedAlertSeverity string
+
+// NormalizedAlertStatus Firing, unless the expression gives `resolved`.
+type NormalizedAlertStatus string
 
 // OnCall defines model for OnCall.
 type OnCall struct {
@@ -1024,6 +1119,9 @@ type UpdateIntegrationJSONRequestBody = IntegrationUpdate
 // CreateIntegrationTokenJSONRequestBody defines body for CreateIntegrationToken for application/json ContentType.
 type CreateIntegrationTokenJSONRequestBody = IntegrationTokenCreate
 
+// TestMappingJSONRequestBody defines body for TestMapping for application/json ContentType.
+type TestMappingJSONRequestBody = MappingTest
+
 // CreateScheduleJSONRequestBody defines body for CreateSchedule for application/json ContentType.
 type CreateScheduleJSONRequestBody = ScheduleCreate
 
@@ -1083,6 +1181,9 @@ type ServerInterface interface {
 	// DeleteIntegrationToken Revoke a token
 	// (DELETE /integrations/{integration_id}/tokens/{token_id})
 	DeleteIntegrationToken(w http.ResponseWriter, r *http.Request, integrationId IntegrationId, tokenId TokenId)
+	// TestMapping Try a mapping expression on a payload
+	// (POST /mapping_tests)
+	TestMapping(w http.ResponseWriter, r *http.Request)
 	// ListSchedules List schedules
 	// (GET /schedules)
 	ListSchedules(w http.ResponseWriter, r *http.Request, params ListSchedulesParams)
@@ -1223,6 +1324,12 @@ func (_ Unimplemented) CreateIntegrationToken(w http.ResponseWriter, r *http.Req
 // DeleteIntegrationToken Revoke a token
 // (DELETE /integrations/{integration_id}/tokens/{token_id})
 func (_ Unimplemented) DeleteIntegrationToken(w http.ResponseWriter, r *http.Request, integrationId IntegrationId, tokenId TokenId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// TestMapping Try a mapping expression on a payload
+// (POST /mapping_tests)
+func (_ Unimplemented) TestMapping(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1711,6 +1818,20 @@ func (siw *ServerInterfaceWrapper) DeleteIntegrationToken(w http.ResponseWriter,
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DeleteIntegrationToken(w, r, integrationId, tokenId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// TestMapping operation middleware
+func (siw *ServerInterfaceWrapper) TestMapping(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TestMapping(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3151,6 +3272,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/integrations/{integration_id}/tokens/{token_id}", wrapper.DeleteIntegrationToken)
 	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/mapping_tests", wrapper.TestMapping)
+	})
 
 	return r
 }
@@ -4345,6 +4469,158 @@ type DeleteIntegrationToken503ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response DeleteIntegrationToken503ApplicationProblemPlusJSONResponse) VisitDeleteIntegrationTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int32"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TestMappingRequestObject struct {
+	Body *TestMappingJSONRequestBody
+}
+
+type TestMappingResponseObject interface {
+	VisitTestMappingResponse(w http.ResponseWriter) error
+}
+
+type TestMapping200JSONResponse MappingTestResult
+
+func (response TestMapping200JSONResponse) VisitTestMappingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TestMapping400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response TestMapping400ApplicationProblemPlusJSONResponse) VisitTestMappingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TestMapping401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response TestMapping401ApplicationProblemPlusJSONResponse) VisitTestMappingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TestMapping403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response TestMapping403ApplicationProblemPlusJSONResponse) VisitTestMappingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TestMapping413ApplicationProblemPlusJSONResponse struct {
+	ContentTooLargeApplicationProblemPlusJSONResponse
+}
+
+func (response TestMapping413ApplicationProblemPlusJSONResponse) VisitTestMappingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ContentTooLargeApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TestMapping422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableContentApplicationProblemPlusJSONResponse
+}
+
+func (response TestMapping422ApplicationProblemPlusJSONResponse) VisitTestMappingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableContentApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TestMapping429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response TestMapping429ApplicationProblemPlusJSONResponse) VisitTestMappingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int32"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TestMapping503ApplicationProblemPlusJSONResponse struct {
+	ServiceUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response TestMapping503ApplicationProblemPlusJSONResponse) VisitTestMappingResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -8822,6 +9098,9 @@ type StrictServerInterface interface {
 	// DeleteIntegrationToken Revoke a token
 	// (DELETE /integrations/{integration_id}/tokens/{token_id})
 	DeleteIntegrationToken(ctx context.Context, request DeleteIntegrationTokenRequestObject) (DeleteIntegrationTokenResponseObject, error)
+	// TestMapping Try a mapping expression on a payload
+	// (POST /mapping_tests)
+	TestMapping(ctx context.Context, request TestMappingRequestObject) (TestMappingResponseObject, error)
 	// ListSchedules List schedules
 	// (GET /schedules)
 	ListSchedules(ctx context.Context, request ListSchedulesRequestObject) (ListSchedulesResponseObject, error)
@@ -9181,6 +9460,37 @@ func (sh *strictHandler) DeleteIntegrationToken(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeleteIntegrationTokenResponseObject); ok {
 		if err := validResponse.VisitDeleteIntegrationTokenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// TestMapping operation middleware
+func (sh *strictHandler) TestMapping(w http.ResponseWriter, r *http.Request) {
+	var request TestMappingRequestObject
+
+	var body TestMappingJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.TestMapping(ctx, request.(TestMappingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "TestMapping")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(TestMappingResponseObject); ok {
+		if err := validResponse.VisitTestMappingResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

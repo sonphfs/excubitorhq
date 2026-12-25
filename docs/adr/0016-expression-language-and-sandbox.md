@@ -22,6 +22,19 @@ The security review added that "CEL is safe" holds only with a budget, and that 
 - **One language.** CEL is used for payload mapping, routing conditions and escalation conditions.
 - **Library.** `cel.dev/cel-go`, pinned to an exact version.
 - **Checked on save.** Expressions are compiled and type-checked when configuration is saved. Compiled programs are cached.
+- **What an expression sees and makes.** It sees one variable, `payload`, the decoded JSON, and makes one value of the type `Alert` with the fields `title`, `severity`, `status`, `labels` and `fingerprint` (EXC-155):
+
+  ```cel
+  Alert{
+    title: payload.name,
+    severity: payload.priority == "P1" ? "critical" : "warning",
+    labels: {"host": payload.host},
+  }
+  ```
+
+  A type of its own lets the check on save find a misspelled field or a number in the place of a text. Besides the standard functions there are those for texts, optional fields (`payload.?host.orValue("")`), `cel.bind`, and macros over maps such as `transformMap`.
+- **Whole numbers stay whole.** A number without a fraction becomes an `int`, any other a `double`, so that `string(payload.id)` does not turn a long identifier into `1.2e+18`.
+- **Doubt makes an alert louder.** Only `title` is required. A severity that is missing or unknown counts as `critical`, and such a status as `firing`. A payload that cannot be read is stored with the reason and still pages.
 - **Sandbox.** Limits on cost, input size, nesting depth and output length. No function performs I/O.
 - **Measured at the real ceiling.** The time limit is measured with a payload at the default body limit of 1 MiB before it is written into documentation. 50 ms is a proposal, not a measurement.
 - **Presets.** Ready-made presets ship for generic webhooks, Alertmanager and Grafana. Adding a preset needs one CEL file and one golden test, with no Go change (EXC-157).

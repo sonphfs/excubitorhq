@@ -63,3 +63,30 @@ func TestTheTokenOfTheEnvironment(t *testing.T) {
 	}
 	check(current, store.ErrNotFound)
 }
+
+func TestTheEngineGetsTheMappingAndStoresTheAlert(t *testing.T) {
+	t.Parallel()
+	s, pool := setup(t)
+	const mapping = `Alert{title: payload.name}`
+	if _, err := pool.Exec(t.Context(), "UPDATE integration SET mapping_expression = $1, source_type = 'grafana'", mapping); err != nil {
+		t.Fatal(err)
+	}
+	insert(t, s, `{"name":"x"}`)
+	insert(t, s, `{}`)
+	var got []store.Event
+	count, err := s.ProcessInbox(t.Context(), store.Default.OrganizationID, start, 10, func(e store.Event) store.Decision {
+		got = append(got, e)
+		if len(got) == 1 {
+			return store.Decision{Channel: "telegram", Recipient: "42", Message: "x", Alert: []byte(`{"title":"x"}`)}
+		}
+		return store.Decision{Channel: "telegram", Recipient: "42", Message: "?", MappingError: "no name"}
+	})
+	if err != nil || count != 2 || got[0].MappingExpression != mapping || got[0].SourceType != "grafana" {
+		t.Fatalf("%d events, %v, %+v", count, err, got)
+	}
+	var rows string
+	err = pool.QueryRow(t.Context(), `SELECT string_agg(concat_ws(' ', outcome, normalized->>'title', mapping_error, convert_from(raw_payload, 'UTF8')), '; ' ORDER BY id) FROM alert_event`).Scan(&rows)
+	if want := `applied x {"name":"x"}; unmappable no name {}`; err != nil || rows != want {
+		t.Errorf("got %q, %v; want %q", rows, err, want)
+	}
+}

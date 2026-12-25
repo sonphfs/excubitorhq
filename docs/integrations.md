@@ -19,7 +19,7 @@ Excubitor does not ship one connector per tool. Every alert, from any source, is
 | Preset over the webhook | Generic webhook (any tool that can send JSON over HTTP) | Planned (EXC-157) | M1a |
 | Preset over the webhook | Prometheus Alertmanager | Planned (EXC-157) | M1a |
 | Preset over the webhook | Grafana alerting | Planned (EXC-157) | M1a |
-| Preset over the webhook | A mapping written by the user for one integration, tested against a sample payload | Planned (EXC-155) | M1a |
+| Preset over the webhook | A mapping written by the user for one integration, tested against a sample payload | Built, but the API that sets it waits for sign-in (EXC-225) | M1a |
 | Compatibility endpoint | Any tool that can send to PagerDuty Events API v2 and lets you set the URL; Alertmanager `pagerduty_configs` is the acceptance case | Planned (EXC-503, EXC-504) | M1c |
 | Built-in transport | Heartbeats: a job that stops reporting raises an alert | Planned (requirement A5) | M1c |
 | Built-in transport | Email: one address per integration | Planned (EXC-761) | M3 |

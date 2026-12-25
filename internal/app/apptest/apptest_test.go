@@ -101,7 +101,7 @@ func TestAnotherReplicaTakesOverAfterTheLease(t *testing.T) {
 	release[first]()
 	c.Settle(t)
 	c.Tick(t, time.Minute)
-	if got := c.Statuses(t); got != "sent 1" || c.Sent()["FIRING\nDisk is full\n\nReceived: 2027-01-04 09:00:00 UTC"] != 2 {
+	if got := c.Statuses(t); got != "sent 1" || c.Sent()["FIRING critical\nDisk is full\n\nReceived: 2027-01-04 09:00:00 UTC"] != 2 {
 		t.Errorf("notifications: %s, sent: %v; want one row and the one duplicate of ADR-0006", got, c.Sent())
 	}
 }
