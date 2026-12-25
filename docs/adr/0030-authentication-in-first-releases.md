@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-24. Acceptance is tracked by task EXC-100 (milestone M0), together with ADR-0020 on secrets and tokens. Passwords, sessions and the first admin exist since EXC-225 (2026-12-26), and API tokens since EXC-226. The API is not served yet.
+Proposed, 2026-12-24. Acceptance is tracked by task EXC-100 (milestone M0), together with ADR-0020 on secrets and tokens. Passwords, sessions and the first admin exist since EXC-225 (2026-12-26), API tokens since EXC-226, and permissions since EXC-228. The API is not served yet.
 
 ## Context
 
@@ -40,6 +40,19 @@ Rules that hold from M1a:
 A new password does not end the API tokens of the user, because scripts depend on them. They are revoked one by one, and an API token cannot create another one.
 
 The limit is counted in each process, so two replicas allow twice as many. Behind a proxy every client has the address of the proxy until trusted proxies exist (EXC-357). Until then somebody who knows an email address can keep its owner from signing in for 15 minutes at a time. Running sessions are not affected.
+
+**Permissions of the 2 roles, as built with EXC-228.** A proposal: the sources name no table.
+
+| Permission | Who | Operations |
+| --- | --- | --- |
+| `public` | Anybody | Sign in |
+| `signed_in` | Every user | Read the configuration, create and delete overrides of a schedule, test a mapping, manage their own session, password and API tokens |
+| `self_or_admin` | The user in the path, and admins | Change the name and time zone of a user, and see and change contact methods |
+| `admin` | Admins | Everything else that changes something, tokens of integrations, the role and email address of a user, and payloads that could not be read |
+
+- Every operation in `api/openapi.yaml` declares its permission as `x-permission`. The code holds the same table, and a test compares them.
+- The policy function `auth.Allowed` runs before every handler. It refuses an operation without an entry.
+- The role is read again for each request, so a change counts at once.
 
 ## Consequences
 

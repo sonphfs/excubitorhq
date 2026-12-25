@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/sonphfs/excubitorhq/internal/apiclient"
+	"github.com/sonphfs/excubitorhq/internal/auth"
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/httpapi"
 	"github.com/sonphfs/excubitorhq/internal/platform/db/dbtest"
@@ -26,9 +27,9 @@ const otherOrganization = "00000000-0000-4000-8000-00000000000b"
 
 // callers maps a token to the caller it stands for.
 var callers = map[string]httpapi.Caller{
-	"ann": {OrganizationID: store.Default.OrganizationID, UserID: "00000000-0000-4000-8000-0000000000a1"},
-	"bob": {OrganizationID: store.Default.OrganizationID, UserID: "00000000-0000-4000-8000-0000000000a2"},
-	"eve": {OrganizationID: otherOrganization, UserID: "00000000-0000-4000-8000-0000000000e1"},
+	"ann": {OrganizationID: store.Default.OrganizationID, UserID: "00000000-0000-4000-8000-0000000000a1", Role: auth.Admin},
+	"bob": {OrganizationID: store.Default.OrganizationID, UserID: "00000000-0000-4000-8000-0000000000a2", Role: auth.Admin},
+	"eve": {OrganizationID: otherOrganization, UserID: "00000000-0000-4000-8000-0000000000e1", Role: auth.Admin},
 }
 
 type fixture struct {

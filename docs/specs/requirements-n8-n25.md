@@ -472,7 +472,7 @@ The requirements are defined, but these details are not. Each needs a decision b
 
 | No. | Requirement | Detail | What the sources say | Who decides |
 | --- | --- | --- | --- | --- |
-| O1 | N8 | Names and permissions of the 2 roles | "admin" is named; EXC-435 speaks of "regular members". No permission table exists. The draft of schema v0 (EXC-103) proposes `admin` and `user` | ADR on authentication (EXC-100) |
+| O1 | N8 | Names and permissions of the 2 roles | "admin" is named; EXC-435 speaks of "regular members". ADR-0030 proposes `admin` and `user` with a table of permissions, built with EXC-228 | ADR on authentication (EXC-100) |
 | O2 | N8 | argon2id parameters, session lifetime, sign-in rate limit | Proposed in ADR-0030, with EXC-225. There is no one-time code: the command creates the admin | ADR on authentication (EXC-100); EXC-225 |
 | O3 | N8 | How a user who is not the first admin gets a first password | Not given | EXC-225 |
 | O4 | N9 | Who is "permitted" to act on a page: any linked user of the organization, or only members of the owning team | ADR-0018 and EXC-215 say "linked and has permission" | ADR on authentication (EXC-100) |

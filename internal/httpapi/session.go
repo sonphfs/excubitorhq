@@ -45,7 +45,7 @@ func Authenticate(s *store.Store, c clock.Clock) func(*http.Request) (Caller, er
 			if errors.Is(err, store.ErrNotFound) {
 				return Caller{}, errUnauthenticated
 			}
-			return Caller{OrganizationID: who.OrganizationID, UserID: who.UserID}, err
+			return Caller{OrganizationID: who.OrganizationID, UserID: who.UserID, Role: who.Role}, err
 		}
 		cookie, err := r.Cookie(sessionCookie)
 		if err != nil {
@@ -62,7 +62,7 @@ func Authenticate(s *store.Store, c clock.Clock) func(*http.Request) (Caller, er
 			return Caller{}, newProblem(r.Context(), http.StatusForbidden, "csrf_token_invalid",
 				"A change with a session needs the header "+csrfHeader+" with the csrf_token of the session.")
 		}
-		return Caller{OrganizationID: who.OrganizationID, UserID: who.UserID, session: cookie.Value}, nil
+		return Caller{OrganizationID: who.OrganizationID, UserID: who.UserID, Role: who.Role, session: cookie.Value}, nil
 	}
 }
 

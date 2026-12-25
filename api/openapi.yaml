@@ -22,6 +22,9 @@ info:
     - Lists use cursor pagination: the `cursor` and `limit` query
       parameters, and a response envelope with `items` and `next_cursor`.
     - `POST` and `PATCH` requests accept an `Idempotency-Key` header.
+    - `x-permission` says who may use an operation: `public`, `signed_in`,
+      `self_or_admin` (the user that the path names, and admins) or `admin`.
+      Anybody else gets 403.
     - The document stays inside a subset of OpenAPI 3.1 that the pinned code
       generator handles. A test rejects everything else.
 
@@ -65,6 +68,7 @@ paths:
     post:
       tags: [session]
       operationId: createSession
+      x-permission: public
       summary: Sign in
       description: |
         Checks a password and starts a session of 7 days. The answer sets the
@@ -103,6 +107,7 @@ paths:
     get:
       tags: [session]
       operationId: getSession
+      x-permission: signed_in
       summary: Get the signed-in user
       description: Also returns the CSRF token, for a page that was loaded again.
       security:
@@ -132,6 +137,7 @@ paths:
     delete:
       tags: [session]
       operationId: deleteSession
+      x-permission: signed_in
       summary: Sign out
       security:
         - sessionCookie: []
@@ -158,6 +164,7 @@ paths:
     post:
       tags: [session]
       operationId: changePassword
+      x-permission: signed_in
       summary: Change your own password
       description: Ends every session of the user, also this one.
       requestBody:
@@ -189,6 +196,7 @@ paths:
     get:
       tags: [api_tokens]
       operationId: listApiTokens
+      x-permission: signed_in
       summary: List your own API tokens
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -213,6 +221,7 @@ paths:
     post:
       tags: [api_tokens]
       operationId: createApiToken
+      x-permission: signed_in
       summary: Create an API token for yourself
       description: |
         The token can do what you can do, and has no end yet. It needs a
@@ -258,6 +267,7 @@ paths:
     delete:
       tags: [api_tokens]
       operationId: deleteApiToken
+      x-permission: signed_in
       summary: Revoke one of your API tokens
       description: The next request with the token is refused.
       responses:
@@ -280,6 +290,7 @@ paths:
     get:
       tags: [teams]
       operationId: listTeams
+      x-permission: signed_in
       summary: List teams
       description: Returns the teams of the organization, ordered by name, one page at a time.
       parameters:
@@ -305,6 +316,7 @@ paths:
     post:
       tags: [teams]
       operationId: createTeam
+      x-permission: admin
       summary: Create a team
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -349,6 +361,7 @@ paths:
     get:
       tags: [teams]
       operationId: getTeam
+      x-permission: signed_in
       summary: Get a team
       responses:
         '200':
@@ -370,6 +383,7 @@ paths:
     patch:
       tags: [teams]
       operationId: updateTeam
+      x-permission: admin
       summary: Update a team
       description: Changes only the fields present in the request body.
       parameters:
@@ -408,6 +422,7 @@ paths:
     delete:
       tags: [teams]
       operationId: deleteTeam
+      x-permission: admin
       summary: Delete a team
       description: |
         Fails with 409 while a service, schedule or escalation policy still
@@ -433,6 +448,7 @@ paths:
     get:
       tags: [users]
       operationId: listUsers
+      x-permission: signed_in
       summary: List users
       description: Returns the users of the organization, ordered by email address, one page at a time.
       parameters:
@@ -458,6 +474,7 @@ paths:
     post:
       tags: [users]
       operationId: createUser
+      x-permission: admin
       summary: Create a user
       description: The user cannot sign in until a password is set, which arrives with sign-in.
       parameters:
@@ -503,6 +520,7 @@ paths:
     get:
       tags: [users]
       operationId: getUser
+      x-permission: signed_in
       summary: Get a user
       responses:
         '200':
@@ -524,6 +542,7 @@ paths:
     patch:
       tags: [users]
       operationId: updateUser
+      x-permission: self_or_admin
       summary: Update a user
       description: Changes only the fields present in the request body.
       parameters:
@@ -562,6 +581,7 @@ paths:
     delete:
       tags: [users]
       operationId: deleteUser
+      x-permission: admin
       summary: Delete a user
       description: Deletes the contact methods of the user too.
       responses:
@@ -586,6 +606,7 @@ paths:
     get:
       tags: [users]
       operationId: listContactMethods
+      x-permission: self_or_admin
       summary: List the contact methods of a user
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -612,6 +633,7 @@ paths:
     post:
       tags: [users]
       operationId: createContactMethod
+      x-permission: self_or_admin
       summary: Add an email address
       description: |
         Adds an email address, which starts unverified. A Telegram account is
@@ -662,6 +684,7 @@ paths:
     delete:
       tags: [users]
       operationId: deleteContactMethod
+      x-permission: self_or_admin
       summary: Remove a contact method
       responses:
         '204':
@@ -683,6 +706,7 @@ paths:
     get:
       tags: [teams]
       operationId: listTeamMembers
+      x-permission: signed_in
       summary: List the members of a team
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -714,6 +738,7 @@ paths:
     put:
       tags: [teams]
       operationId: putTeamMember
+      x-permission: admin
       summary: Add a member or change their role
       description: A repeat changes nothing, so it takes no `Idempotency-Key`.
       requestBody:
@@ -748,6 +773,7 @@ paths:
     delete:
       tags: [teams]
       operationId: deleteTeamMember
+      x-permission: admin
       summary: Remove a member from a team
       responses:
         '204':
@@ -767,6 +793,7 @@ paths:
     get:
       tags: [services]
       operationId: listServices
+      x-permission: signed_in
       summary: List services
       description: Returns the services of the organization, ordered by name, one page at a time.
       parameters:
@@ -792,6 +819,7 @@ paths:
     post:
       tags: [services]
       operationId: createService
+      x-permission: admin
       summary: Create a service
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -836,6 +864,7 @@ paths:
     get:
       tags: [services]
       operationId: getService
+      x-permission: signed_in
       summary: Get a service
       responses:
         '200':
@@ -857,6 +886,7 @@ paths:
     patch:
       tags: [services]
       operationId: updateService
+      x-permission: admin
       summary: Update a service
       description: |
         Changes only the fields present in the request body. An empty `tier` or
@@ -897,6 +927,7 @@ paths:
     delete:
       tags: [services]
       operationId: deleteService
+      x-permission: admin
       summary: Delete a service
       responses:
         '204':
@@ -918,6 +949,7 @@ paths:
     get:
       tags: [chat_channels]
       operationId: listChatChannels
+      x-permission: signed_in
       summary: List chat channels
       description: Returns the chat channels of the organization, ordered by their identifiers, one page at a time.
       parameters:
@@ -943,6 +975,7 @@ paths:
     post:
       tags: [chat_channels]
       operationId: createChatChannel
+      x-permission: admin
       summary: Create a chat channel
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -987,6 +1020,7 @@ paths:
     get:
       tags: [chat_channels]
       operationId: getChatChannel
+      x-permission: signed_in
       summary: Get a chat channel
       responses:
         '200':
@@ -1008,6 +1042,7 @@ paths:
     patch:
       tags: [chat_channels]
       operationId: updateChatChannel
+      x-permission: admin
       summary: Update a chat channel
       description: Only the title can change. Another chat is another chat channel.
       parameters:
@@ -1046,6 +1081,7 @@ paths:
     delete:
       tags: [chat_channels]
       operationId: deleteChatChannel
+      x-permission: admin
       summary: Delete a chat channel
       responses:
         '204':
@@ -1067,6 +1103,7 @@ paths:
     get:
       tags: [escalation_policies]
       operationId: listEscalationPolicies
+      x-permission: signed_in
       summary: List escalation policies
       description: Returns the escalation policies of the organization, ordered by name, one page at a time.
       parameters:
@@ -1092,6 +1129,7 @@ paths:
     post:
       tags: [escalation_policies]
       operationId: createEscalationPolicy
+      x-permission: admin
       summary: Create an escalation policy
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -1136,6 +1174,7 @@ paths:
     get:
       tags: [escalation_policies]
       operationId: getEscalationPolicy
+      x-permission: signed_in
       summary: Get an escalation policy
       responses:
         '200':
@@ -1157,6 +1196,7 @@ paths:
     patch:
       tags: [escalation_policies]
       operationId: updateEscalationPolicy
+      x-permission: admin
       summary: Update an escalation policy
       description: |
         Changes only the fields present in the request body. An escalation that
@@ -1197,6 +1237,7 @@ paths:
     delete:
       tags: [escalation_policies]
       operationId: deleteEscalationPolicy
+      x-permission: admin
       summary: Delete an escalation policy
       responses:
         '204':
@@ -1218,6 +1259,7 @@ paths:
     get:
       tags: [schedules]
       operationId: listSchedules
+      x-permission: signed_in
       summary: List schedules
       description: Returns the schedules of the organization, ordered by identifier, one page at a time.
       parameters:
@@ -1243,6 +1285,7 @@ paths:
     post:
       tags: [schedules]
       operationId: createSchedule
+      x-permission: admin
       summary: Create a schedule
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -1287,6 +1330,7 @@ paths:
     get:
       tags: [schedules]
       operationId: getSchedule
+      x-permission: signed_in
       summary: Get a schedule
       responses:
         '200':
@@ -1308,6 +1352,7 @@ paths:
     patch:
       tags: [schedules]
       operationId: updateSchedule
+      x-permission: admin
       summary: Update a schedule
       description: |
         Changes only the fields present in the request body. `rotation` is
@@ -1348,6 +1393,7 @@ paths:
     delete:
       tags: [schedules]
       operationId: deleteSchedule
+      x-permission: admin
       summary: Delete a schedule
       responses:
         '204':
@@ -1371,6 +1417,7 @@ paths:
     get:
       tags: [schedules]
       operationId: listOverrides
+      x-permission: signed_in
       summary: List the overrides of a schedule
       description: Returns the overrides that have not ended yet, in the order of time.
       parameters:
@@ -1398,6 +1445,7 @@ paths:
     post:
       tags: [schedules]
       operationId: createOverride
+      x-permission: signed_in
       summary: Create an override
       description: |
         Puts a user on call for a time, in place of the rotation. It takes
@@ -1449,6 +1497,7 @@ paths:
     delete:
       tags: [schedules]
       operationId: deleteOverride
+      x-permission: signed_in
       summary: Delete an override
       responses:
         '204':
@@ -1470,6 +1519,7 @@ paths:
     get:
       tags: [schedules]
       operationId: getOnCall
+      x-permission: signed_in
       summary: Say who is on call
       description: |
         For the present and the future, applies the overrides and the
@@ -1503,6 +1553,7 @@ paths:
     get:
       tags: [integrations]
       operationId: listIntegrations
+      x-permission: signed_in
       summary: List integrations
       description: Returns the integrations of the organization, ordered by name, one page at a time.
       parameters:
@@ -1528,6 +1579,7 @@ paths:
     post:
       tags: [integrations]
       operationId: createIntegration
+      x-permission: admin
       summary: Create an integration
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -1572,6 +1624,7 @@ paths:
     get:
       tags: [integrations]
       operationId: getIntegration
+      x-permission: signed_in
       summary: Get an integration
       responses:
         '200':
@@ -1593,6 +1646,7 @@ paths:
     patch:
       tags: [integrations]
       operationId: updateIntegration
+      x-permission: admin
       summary: Update an integration
       description: Changes only the fields present in the request body. The source type stays.
       parameters:
@@ -1631,6 +1685,7 @@ paths:
     delete:
       tags: [integrations]
       operationId: deleteIntegration
+      x-permission: admin
       summary: Delete an integration
       description: |
         Its tokens stop working at once. Alerts that were accepted before are
@@ -1658,6 +1713,7 @@ paths:
     get:
       tags: [integrations]
       operationId: listIntegrationTokens
+      x-permission: admin
       summary: List the tokens of an integration
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -1684,6 +1740,7 @@ paths:
     post:
       tags: [integrations]
       operationId: createIntegrationToken
+      x-permission: admin
       summary: Create a token, or replace the present ones
       description: |
         To replace a token without losing alerts, set
@@ -1727,6 +1784,7 @@ paths:
     delete:
       tags: [integrations]
       operationId: deleteIntegrationToken
+      x-permission: admin
       summary: Revoke a token
       description: The token in the settings of the server can only be changed there.
       responses:
@@ -1751,6 +1809,7 @@ paths:
     get:
       tags: [integrations]
       operationId: listUnmappableEvents
+      x-permission: admin
       summary: List the payloads that could not be read
       description: |
         Returns the newest first, without the payloads themselves. Each of
@@ -1785,6 +1844,7 @@ paths:
     get:
       tags: [integrations]
       operationId: getUnmappableEvent
+      x-permission: admin
       summary: Get a payload that could not be read
       description: Pass the payload to `/mapping_tests` to correct the mapping.
       responses:
@@ -1811,6 +1871,7 @@ paths:
     post:
       tags: [integrations]
       operationId: testMapping
+      x-permission: signed_in
       summary: Try a mapping expression on a payload
       description: |
         Reads the payload as an integration with this expression would, and

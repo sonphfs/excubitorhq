@@ -128,6 +128,10 @@ func (a *api) UpdateUser(ctx context.Context, r gen.UpdateUserRequestObject) (ge
 	if err := f.problem(ctx); err != nil {
 		return nil, err
 	}
+	// The address is what a user signs in with, and the role is what they may do.
+	if (r.Body.Role != nil || r.Body.Email != nil) && callerOf(ctx).Role != auth.Admin {
+		return nil, newProblem(ctx, http.StatusForbidden, "forbidden", "Only an admin can change the role or the email address of a user.")
+	}
 	id := r.UserId.String()
 	user, err := once(ctx, a, r.Params.IdempotencyKey, "updateUser", id, r.Body, func(s *store.Store) (gen.User, error) {
 		return result(ctx, toUser, userError)(s.UpdateUser(ctx, callerOf(ctx).OrganizationID, id, a.Clock.Now(), func(u *store.User) {
