@@ -1,0 +1,7 @@
+{
+  "title": "Disk is full",
+  "severity": "critical",
+  "status": "firing",
+  "labels": {},
+  "fingerprint": "868f4174afd0bf0896ff8a76338c1c238fd6ab5aecd645f450375ac849317476"
+}

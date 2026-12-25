@@ -90,3 +90,17 @@ func TestTheEngineGetsTheMappingAndStoresTheAlert(t *testing.T) {
 		t.Errorf("got %q, %v; want %q", rows, err, want)
 	}
 }
+
+func TestTheSourceTypeOfTheDefaultIntegrationIsASetting(t *testing.T) {
+	t.Parallel()
+	s, _ := setup(t)
+	for i, sourceType := range []string{"generic", "grafana", "grafana"} {
+		if err := s.EnsureDefault(t.Context(), sourceType, start.Add(time.Duration(i)*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v, err := s.Source(t.Context(), store.Default.OrganizationID, store.Default.ID)
+	if err != nil || v.SourceType != "grafana" || !v.UpdatedAt.Equal(start.Add(time.Hour)) {
+		t.Errorf("got %+v, %v", v, err)
+	}
+}

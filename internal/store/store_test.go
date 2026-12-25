@@ -31,7 +31,7 @@ func setup(t *testing.T) (*store.Store, *pgxpool.Pool) {
 	}
 	s := store.New(pool)
 	for range 2 { // every start of the server repeats it
-		if err := s.EnsureDefault(t.Context(), start); err != nil {
+		if err := s.EnsureDefault(t.Context(), "generic", start); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -309,7 +309,7 @@ func TestOnce(t *testing.T) {
 	pool := dbtest.Pool(t)
 	s := store.New(pool)
 	ctx, now := t.Context(), time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC)
-	if err := s.EnsureDefault(ctx, now); err != nil {
+	if err := s.EnsureDefault(ctx, "generic", now); err != nil {
 		t.Fatal(err)
 	}
 	request := store.IdempotentRequest{OrganizationID: org, UserID: org, Key: "k"}

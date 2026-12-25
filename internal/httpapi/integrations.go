@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -24,7 +25,7 @@ const (
 
 func toIntegration(v store.Source) gen.Integration {
 	return gen.Integration{
-		Id: uuid.MustParse(v.ID), ServiceId: optionalID(v.ServiceID), Name: v.Name, SourceType: gen.IntegrationSourceType(v.SourceType),
+		Id: uuid.MustParse(v.ID), ServiceId: optionalID(v.ServiceID), Name: v.Name, SourceType: v.SourceType,
 		MappingExpression: optional(v.MappingExpression),
 		CreatedAt:         v.CreatedAt, UpdatedAt: v.UpdatedAt,
 	}
@@ -118,8 +119,8 @@ func (a *api) ListIntegrations(ctx context.Context, r gen.ListIntegrationsReques
 func (a *api) CreateIntegration(ctx context.Context, r gen.CreateIntegrationRequestObject) (gen.CreateIntegrationResponseObject, error) {
 	var f fields
 	f.text("/name", r.Body.Name, maxIntegrationName)
-	if !r.Body.SourceType.Valid() {
-		f.add("/source_type", "must be generic, alertmanager or grafana")
+	if _, found := expr.Preset(r.Body.SourceType); !found {
+		f.add("/source_type", "must be one of: "+strings.Join(expr.Presets(), ", "))
 	}
 	if err := f.optionalMapping("/mapping_expression", r.Body.MappingExpression); err != nil {
 		return nil, err
@@ -128,7 +129,7 @@ func (a *api) CreateIntegration(ctx context.Context, r gen.CreateIntegrationRequ
 		return nil, err
 	}
 	integration, err := once(ctx, a, r.Params.IdempotencyKey, "createIntegration", "", r.Body, func(s *store.Store) (gen.Integration, error) {
-		v := store.Source{ServiceID: r.Body.ServiceId.String(), Name: r.Body.Name, SourceType: string(r.Body.SourceType)}
+		v := store.Source{ServiceID: r.Body.ServiceId.String(), Name: r.Body.Name, SourceType: r.Body.SourceType}
 		set(&v.MappingExpression, r.Body.MappingExpression)
 		return result(ctx, toIntegration, integrationError)(s.CreateSource(ctx, callerOf(ctx).OrganizationID, v, a.Clock.Now()))
 	})

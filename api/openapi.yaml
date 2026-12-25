@@ -2247,8 +2247,9 @@ components:
           maxLength: 100
         source_type:
           type: string
-          description: The format of the payloads.
-          enum: [generic, alertmanager, grafana]
+          description: |
+            The preset that reads the payloads: `generic`, `alertmanager`,
+            `grafana`, or another one that the server has.
         mapping_expression:
           type: string
           description: |
@@ -2278,8 +2279,9 @@ components:
           maxLength: 100
         source_type:
           type: string
-          description: The format of the payloads.
-          enum: [generic, alertmanager, grafana]
+          description: |
+            The preset that reads the payloads: `generic`, `alertmanager`,
+            `grafana`, or another one that the server has.
         mapping_expression:
           type: string
           description: |

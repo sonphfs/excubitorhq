@@ -134,7 +134,7 @@ func TestRealPayloads(t *testing.T) {
 		"alertmanager-firing": "alertmanager", "alertmanager-resolved": "alertmanager",
 		"grafana-firing": "grafana", "grafana-resolved": "grafana",
 	} {
-		body, err := os.ReadFile("testdata/" + file + ".json")
+		body, err := os.ReadFile("../../expr/presets/" + strings.Replace(file, "-", "/", 1) + ".payload.json")
 		if err != nil {
 			t.Fatal(err)
 		}

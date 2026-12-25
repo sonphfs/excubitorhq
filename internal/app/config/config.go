@@ -11,8 +11,10 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/sonphfs/excubitorhq/internal/app"
+	"github.com/sonphfs/excubitorhq/internal/expr"
 	"github.com/sonphfs/excubitorhq/internal/notify/telegram"
 )
 
@@ -22,6 +24,7 @@ const (
 	DatabasePollOnly = "EXCUBITOR_DATABASE_POLL_ONLY"
 	ListenAddress    = "EXCUBITOR_LISTEN_ADDRESS"
 	IngestToken      = "EXCUBITOR_INGEST_TOKEN" //nolint:gosec // the name of the variable, not a token
+	IngestSourceType = "EXCUBITOR_INGEST_SOURCE_TYPE"
 	IngestMaxBody    = "EXCUBITOR_INGEST_MAX_BODY_BYTES"
 	TelegramBotToken = "EXCUBITOR_TELEGRAM_BOT_TOKEN" //nolint:gosec // the name of the variable, not a token
 	TelegramChatID   = "EXCUBITOR_TELEGRAM_CHAT_ID"
@@ -32,9 +35,10 @@ const (
 )
 
 // Help lists the variables for the usage text of a command.
-const Help = "  " + DatabaseURL + "\n    \tPostgreSQL, for example postgres://user:password@localhost:5432/excubitor\n" +
+var Help = "  " + DatabaseURL + "\n    \tPostgreSQL, for example postgres://user:password@localhost:5432/excubitor\n" +
 	"  " + DatabasePollOnly + "\n    \ttrue if the database is behind PgBouncer in transaction mode (default \"false\")\n" +
 	"  " + IngestToken + "\n    \ttoken that alert sources send, at least 32 characters (role ingest)\n" +
+	"  " + IngestSourceType + "\n    \tpreset that reads the alerts sent with this token: " + strings.Join(expr.Presets(), ", ") + "\n    \t(default \"generic\")\n" +
 	"  " + IngestMaxBody + "\n    \tlargest payload of an alert source, from 1024 to 16777216 (default \"1048576\", 1 MiB)\n" +
 	"  " + TelegramBotToken + "\n    \ttoken of the Telegram bot (role notifier)\n" +
 	"  " + TelegramChatID + "\n    \tTelegram chat that receives every alert (role engine)\n" +
@@ -57,6 +61,7 @@ type Config struct {
 	DatabasePollOnly bool
 	ListenAddress    string
 	IngestToken      string
+	IngestSourceType string
 	IngestMaxBody    int64
 	TelegramBotToken string
 	TelegramChatID   string
@@ -73,6 +78,7 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 		DatabaseURL:      getenv(DatabaseURL),
 		ListenAddress:    getenv(ListenAddress),
 		IngestToken:      getenv(IngestToken),
+		IngestSourceType: getenv(IngestSourceType),
 		IngestMaxBody:    defaultBody,
 		TelegramBotToken: getenv(TelegramBotToken),
 		TelegramChatID:   getenv(TelegramChatID),
@@ -103,6 +109,12 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 	require(c.TelegramBotToken, TelegramBotToken, app.Notifier)
 	if c.IngestToken != "" && len(c.IngestToken) < minTokenLength {
 		problems = append(problems, fmt.Errorf("%s must have at least %d characters", IngestToken, minTokenLength))
+	}
+	if c.IngestSourceType == "" {
+		c.IngestSourceType = "generic"
+	}
+	if _, found := expr.Preset(c.IngestSourceType); !found {
+		problems = append(problems, fmt.Errorf("%s must be one of: %s", IngestSourceType, strings.Join(expr.Presets(), ", ")))
 	}
 	if text := getenv(IngestMaxBody); text != "" {
 		var err error

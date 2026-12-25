@@ -81,8 +81,9 @@ var Default = Integration{
 }
 
 // EnsureDefault creates the default organization and integration if they are
-// missing.
-func (s *Store) EnsureDefault(ctx context.Context, now time.Time) error {
+// missing. sourceType, a setting of the server, says how the integration
+// reads payloads.
+func (s *Store) EnsureDefault(ctx context.Context, sourceType string, now time.Time) error {
 	err := s.inTx(ctx, func(q *gen.Queries) error {
 		err := q.EnsureOrganization(ctx, gen.EnsureOrganizationParams{
 			OrganizationID: Default.OrganizationID, Name: "Default", CreatedAt: now,
@@ -91,7 +92,7 @@ func (s *Store) EnsureDefault(ctx context.Context, now time.Time) error {
 			return err
 		}
 		return q.EnsureIntegration(ctx, gen.EnsureIntegrationParams{
-			OrganizationID: Default.OrganizationID, ID: Default.ID, Name: "Default", SourceType: "generic", CreatedAt: now,
+			OrganizationID: Default.OrganizationID, ID: Default.ID, Name: "Default", SourceType: sourceType, CreatedAt: now,
 		})
 	})
 	if err != nil {

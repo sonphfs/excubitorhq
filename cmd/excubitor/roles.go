@@ -70,7 +70,7 @@ func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metri
 			if err := ensurePartitions(ctx, dbClock.Now()); err != nil {
 				return err
 			}
-			if err := s.EnsureDefault(ctx, dbClock.Now()); err != nil {
+			if err := s.EnsureDefault(ctx, c.IngestSourceType, dbClock.Now()); err != nil {
 				return err
 			}
 			if err := s.SetDefaultToken(ctx, c.IngestToken, dbClock.Now()); err != nil {

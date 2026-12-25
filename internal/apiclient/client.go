@@ -64,48 +64,6 @@ func (e IngestAcceptedStatus) Valid() bool {
 	}
 }
 
-// Defines values for IntegrationSourceType.
-const (
-	IntegrationSourceTypeAlertmanager IntegrationSourceType = "alertmanager"
-	IntegrationSourceTypeGeneric      IntegrationSourceType = "generic"
-	IntegrationSourceTypeGrafana      IntegrationSourceType = "grafana"
-)
-
-// Valid indicates whether the value is a known member of the IntegrationSourceType enum.
-func (e IntegrationSourceType) Valid() bool {
-	switch e {
-	case IntegrationSourceTypeAlertmanager:
-		return true
-	case IntegrationSourceTypeGeneric:
-		return true
-	case IntegrationSourceTypeGrafana:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for IntegrationCreateSourceType.
-const (
-	IntegrationCreateSourceTypeAlertmanager IntegrationCreateSourceType = "alertmanager"
-	IntegrationCreateSourceTypeGeneric      IntegrationCreateSourceType = "generic"
-	IntegrationCreateSourceTypeGrafana      IntegrationCreateSourceType = "grafana"
-)
-
-// Valid indicates whether the value is a known member of the IntegrationCreateSourceType enum.
-func (e IntegrationCreateSourceType) Valid() bool {
-	switch e {
-	case IntegrationCreateSourceTypeAlertmanager:
-		return true
-	case IntegrationCreateSourceTypeGeneric:
-		return true
-	case IntegrationCreateSourceTypeGrafana:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for NormalizedAlertSeverity.
 const (
 	Critical NormalizedAlertSeverity = "critical"
@@ -374,13 +332,11 @@ type Integration struct {
 	// ServiceId The service that the alerts are about. Absent for the default integration.
 	ServiceId *openapi_types.UUID `json:"service_id,omitempty"`
 
-	// SourceType The format of the payloads.
-	SourceType IntegrationSourceType `json:"source_type"`
-	UpdatedAt  time.Time             `json:"updated_at"`
+	// SourceType The preset that reads the payloads: `generic`, `alertmanager`,
+	// `grafana`, or another one that the server has.
+	SourceType string    `json:"source_type"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
-
-// IntegrationSourceType The format of the payloads.
-type IntegrationSourceType string
 
 // IntegrationCreate defines model for IntegrationCreate.
 type IntegrationCreate struct {
@@ -395,12 +351,10 @@ type IntegrationCreate struct {
 	// ServiceId The service that the alerts are about.
 	ServiceId openapi_types.UUID `json:"service_id"`
 
-	// SourceType The format of the payloads.
-	SourceType IntegrationCreateSourceType `json:"source_type"`
+	// SourceType The preset that reads the payloads: `generic`, `alertmanager`,
+	// `grafana`, or another one that the server has.
+	SourceType string `json:"source_type"`
 }
-
-// IntegrationCreateSourceType The format of the payloads.
-type IntegrationCreateSourceType string
 
 // IntegrationList defines model for IntegrationList.
 type IntegrationList struct {

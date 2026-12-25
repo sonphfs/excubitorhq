@@ -27,7 +27,7 @@ func TestIntegrationFromCreationToDeletion(t *testing.T) {
 	ctx := t.Context()
 	team := create(t, ann, "Payments", nil).JSON201
 	service := must(ann.CreateServiceWithResponse(ctx, nil, apiclient.ServiceCreate{TeamId: team.Id, Name: "Checkout"})).JSON201
-	add := func(name string, service uuid.UUID, source apiclient.IntegrationCreateSourceType) *apiclient.CreateIntegrationResponse {
+	add := func(name string, service uuid.UUID, source string) *apiclient.CreateIntegrationResponse {
 		return must(ann.CreateIntegrationWithResponse(ctx, nil, apiclient.IntegrationCreate{ServiceId: service, Name: name, SourceType: source}))
 	}
 	created := add("Prometheus EU", service.Id, "alertmanager")

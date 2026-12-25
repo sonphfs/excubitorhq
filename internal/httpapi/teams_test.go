@@ -46,7 +46,7 @@ func newFixture(t *testing.T) *fixture {
 	pool := dbtest.Pool(t)
 	s := store.New(pool)
 	f := &fixture{store: s, clock: clock.NewFake(at), log: &strings.Builder{}, close: pool.Close}
-	if err := s.EnsureDefault(t.Context(), at); err != nil {
+	if err := s.EnsureDefault(t.Context(), "generic", at); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(t.Context(), `INSERT INTO organization (id, name, created_at, updated_at) VALUES ($1, 'Other', $2, $2)`, otherOrganization, at); err != nil {

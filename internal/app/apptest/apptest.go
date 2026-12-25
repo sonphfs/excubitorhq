@@ -100,7 +100,7 @@ func NewConnected(t testing.TB, count int, connection Connection) *Cluster {
 	if err := db.EnsurePartitions(t.Context(), pool, Start); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Store.EnsureDefault(t.Context(), Start); err != nil {
+	if err := c.Store.EnsureDefault(t.Context(), "generic", Start); err != nil {
 		t.Fatal(err)
 	}
 	for i := range count {
