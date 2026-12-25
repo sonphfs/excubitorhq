@@ -37,6 +37,17 @@ type Policy struct {
 	targetNames []string // of the steps, for messages
 }
 
+// StepError says which step of a policy could not be stored.
+type StepError struct {
+	Index int // 0 is the first
+	Err   error
+}
+
+func (e *StepError) Error() string { return fmt.Sprintf("step %d: %v", e.Index+1, e.Err) }
+
+// Unwrap returns the reason, such as ErrNoReference.
+func (e *StepError) Unwrap() error { return e.Err }
+
 // CreatePolicy stores a new policy with its steps.
 func (s *Store) CreatePolicy(ctx context.Context, organizationID string, v Policy, now time.Time) (Policy, error) {
 	if v.AckTimeout == 0 {
@@ -54,7 +65,7 @@ func (s *Store) CreatePolicy(ctx context.Context, organizationID string, v Polic
 		if err := insertSteps(ctx, q, organizationID, row.ID, v.Steps); err != nil {
 			return err
 		}
-		created, err = getPolicy(ctx, q, organizationID, row.ID)
+		created, err = toPolicy(ctx, q, organizationID, row, nil)
 		return err
 	})
 	return created, err
@@ -77,7 +88,7 @@ func insertSteps(ctx context.Context, q *gen.Queries, organizationID, policyID s
 			p.TargetChatChannelID = &step.TargetID
 		}
 		if err := q.InsertStep(ctx, p); err != nil {
-			return translate(err)
+			return &StepError{Index: i, Err: translate(err)}
 		}
 	}
 	return nil
@@ -90,22 +101,83 @@ func (s *Store) Policy(ctx context.Context, organizationID, id string) (Policy, 
 
 func getPolicy(ctx context.Context, q *gen.Queries, organizationID, id string) (Policy, error) {
 	row, err := q.GetPolicy(ctx, gen.GetPolicyParams{OrganizationID: organizationID, ID: id})
+	return toPolicy(ctx, q, organizationID, row, err)
+}
+
+func toPolicy(ctx context.Context, q *gen.Queries, organizationID string, row gen.EscalationPolicy, err error) (Policy, error) {
 	if err != nil {
 		return Policy{}, translate(err)
 	}
-	p := Policy{ID: row.ID, TeamID: row.TeamID, Name: row.Name, AckTimeout: time.Duration(row.AckTimeoutSeconds) * time.Second, CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC()}
-	p.Repeat = int(row.RepeatCount)
-	steps, err := q.ListSteps(ctx, gen.ListStepsParams{OrganizationID: organizationID, EscalationPolicyID: id})
+	policies, err := withSteps(ctx, q, organizationID, []gen.EscalationPolicy{row})
 	if err != nil {
-		return Policy{}, translate(err)
+		return Policy{}, err
+	}
+	return policies[0], nil
+}
+
+// withSteps reads the steps of some policies.
+func withSteps(ctx context.Context, q *gen.Queries, organizationID string, rows []gen.EscalationPolicy) ([]Policy, error) {
+	policies, ids, index := make([]Policy, len(rows)), make([]string, len(rows)), map[string]int{}
+	for i, row := range rows {
+		ids[i], index[row.ID] = row.ID, i
+		policies[i] = Policy{
+			ID: row.ID, TeamID: row.TeamID, Name: row.Name, AckTimeout: time.Duration(row.AckTimeoutSeconds) * time.Second,
+			Policy: escalation.Policy{Repeat: int(row.RepeatCount)}, CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(),
+		}
+	}
+	steps, err := q.ListSteps(ctx, gen.ListStepsParams{OrganizationID: organizationID, EscalationPolicyIds: ids})
+	if err != nil {
+		return nil, translate(err)
 	}
 	for _, step := range steps {
+		p := &policies[index[step.EscalationPolicyID]]
 		p.Steps = append(p.Steps, escalation.Step{
 			Kind: escalation.TargetKind(step.TargetKind), TargetID: step.TargetID, Wait: time.Duration(step.WaitSeconds) * time.Second,
 		})
 		p.targetNames = append(p.targetNames, step.TargetName)
 	}
-	return p, nil
+	return policies, nil
+}
+
+// Policies returns up to limit policies in the order of their names,
+// starting after the given one.
+func (s *Store) Policies(ctx context.Context, organizationID, after string, limit int32) ([]Policy, error) {
+	rows, err := s.queries.ListPolicies(ctx, gen.ListPoliciesParams{OrganizationID: organizationID, AfterName: after, MaxRows: limit})
+	if err != nil {
+		return nil, translate(err)
+	}
+	return withSteps(ctx, s.queries, organizationID, rows)
+}
+
+// UpdatePolicy lets change edit a policy. It may replace Steps, but not
+// change an element. A run that is under way reads the policy again at its
+// next step.
+func (s *Store) UpdatePolicy(ctx context.Context, organizationID, id string, now time.Time, change func(*Policy)) (Policy, error) {
+	return update(ctx, s, change, func(q *gen.Queries) (Policy, error) {
+		row, err := q.LockPolicy(ctx, gen.LockPolicyParams{OrganizationID: organizationID, ID: id})
+		return toPolicy(ctx, q, organizationID, row, err)
+	}, func(q *gen.Queries, v Policy) (Policy, error) {
+		row, err := q.UpdatePolicy(ctx, gen.UpdatePolicyParams{
+			OrganizationID: organizationID, ID: id, TeamID: v.TeamID, Name: v.Name, RepeatCount: int32(v.Repeat), UpdatedAt: now, //nolint:gosec // the table allows 0 to 5
+			AckTimeoutSeconds: int32(v.AckTimeout / time.Second), //nolint:gosec // the table allows a day
+		})
+		if err != nil {
+			return Policy{}, translate(err)
+		}
+		if err := q.DeleteSteps(ctx, gen.DeleteStepsParams{OrganizationID: organizationID, EscalationPolicyID: id}); err != nil {
+			return Policy{}, translate(err)
+		}
+		if err := insertSteps(ctx, q, organizationID, id, v.Steps); err != nil {
+			return Policy{}, err
+		}
+		return toPolicy(ctx, q, organizationID, row, nil)
+	})
+}
+
+// DeletePolicy removes a policy. It is ErrInUse while an integration points
+// to it.
+func (s *Store) DeletePolicy(ctx context.Context, organizationID, id string) error {
+	return deleted(s.queries.DeletePolicy(ctx, gen.DeletePolicyParams{OrganizationID: organizationID, ID: id}))
 }
 
 // GroupDetails is what a message about an alert group can say.

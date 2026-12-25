@@ -16,7 +16,7 @@ import (
 const maxTeamName = 100
 
 func toTeam(t store.Team) gen.Team {
-	return gen.Team{Id: uuid.MustParse(t.ID), Name: t.Name, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt}
+	return gen.Team{Id: uuid.MustParse(t.ID), Name: t.Name, SharedChatChannelId: optionalID(t.SharedChannel), CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt}
 }
 
 func teamError(ctx context.Context, err error) error {
@@ -26,7 +26,9 @@ func teamError(ctx context.Context, err error) error {
 	case errors.Is(err, store.ErrTaken):
 		return newProblem(ctx, http.StatusConflict, "name_taken", "Another team has this name.")
 	case errors.Is(err, store.ErrInUse):
-		return newProblem(ctx, http.StatusConflict, "in_use", "The team still owns a service or a schedule.")
+		return newProblem(ctx, http.StatusConflict, "in_use", "The team still owns a service, a schedule or an escalation policy, or a policy pages it.")
+	case errors.Is(err, store.ErrNoReference):
+		return (&fields{{Pointer: "/shared_chat_channel_id", Detail: "is not a chat channel of the organization"}}).problem(ctx)
 	}
 	return err
 }
@@ -70,16 +72,22 @@ func (a *api) UpdateTeam(ctx context.Context, r gen.UpdateTeamRequestObject) (ge
 	if r.Body.Name != nil {
 		f.text("/name", *r.Body.Name, maxTeamName)
 	}
+	if shared := r.Body.SharedChatChannelId; shared != nil && *shared != "" {
+		channel, err := uuid.Parse(*shared)
+		if err != nil {
+			f.add("/shared_chat_channel_id", "must be an identifier or empty")
+		}
+		r.Body.SharedChatChannelId = new(channel.String())
+	}
 	if err := f.problem(ctx); err != nil {
 		return nil, err
 	}
 	id := r.TeamId.String()
 	team, err := once(ctx, a, r.Params.IdempotencyKey, "updateTeam", id, r.Body, func(s *store.Store) (gen.Team, error) {
-		organization := callerOf(ctx).OrganizationID
-		if r.Body.Name == nil { // nothing to change
-			return result(ctx, toTeam, teamError)(s.Team(ctx, organization, id))
-		}
-		return result(ctx, toTeam, teamError)(s.RenameTeam(ctx, organization, id, *r.Body.Name, a.Clock.Now()))
+		return result(ctx, toTeam, teamError)(s.UpdateTeam(ctx, callerOf(ctx).OrganizationID, id, a.Clock.Now(), func(v *store.Team) {
+			set(&v.Name, r.Body.Name)
+			set(&v.SharedChannel, r.Body.SharedChatChannelId)
+		}))
 	})
 	if err != nil {
 		return nil, err

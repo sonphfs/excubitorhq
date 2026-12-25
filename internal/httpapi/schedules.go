@@ -82,6 +82,8 @@ func scheduleError(ctx context.Context, err error) error {
 		return newProblem(ctx, http.StatusNotFound, "not_found", "This schedule does not exist.")
 	case errors.Is(err, store.ErrTaken):
 		return newProblem(ctx, http.StatusConflict, "name_taken", "Another schedule of the team has this name.")
+	case errors.Is(err, store.ErrInUse):
+		return newProblem(ctx, http.StatusConflict, "in_use", "An escalation policy still pages by this schedule.")
 	case errors.Is(err, store.ErrNoUser):
 		return (&fields{{Pointer: "/rotation/participants", Detail: "names a user that is not in the organization"}}).problem(ctx)
 	case errors.Is(err, store.ErrNoReference):

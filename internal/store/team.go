@@ -11,17 +11,18 @@ import (
 
 // Team owns services, schedules and escalation policies.
 type Team struct {
-	ID        string
-	Name      string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID            string
+	Name          string
+	SharedChannel string // a chat channel; may be empty
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 func toTeam(row gen.Team, err error) (Team, error) {
 	if err != nil {
 		return Team{}, translate(err)
 	}
-	return Team{ID: row.ID, Name: row.Name, CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC()}, nil
+	return Team{ID: row.ID, Name: row.Name, SharedChannel: orEmpty(row.SharedChatChannelID), CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC()}, nil
 }
 
 // CreateTeam stores a new team.
@@ -43,11 +44,15 @@ func (s *Store) Teams(ctx context.Context, organizationID, after string, limit i
 	return all(rows, err, toTeam)
 }
 
-// RenameTeam changes the name of a team.
-func (s *Store) RenameTeam(ctx context.Context, organizationID, id, name string, now time.Time) (Team, error) {
-	return toTeam(s.queries.UpdateTeamName(ctx, gen.UpdateTeamNameParams{
-		OrganizationID: organizationID, ID: id, Name: name, UpdatedAt: now,
-	}))
+// UpdateTeam lets change edit the name and the shared channel of a team.
+func (s *Store) UpdateTeam(ctx context.Context, organizationID, id string, now time.Time, change func(*Team)) (Team, error) {
+	return update(ctx, s, change, func(q *gen.Queries) (Team, error) {
+		return toTeam(q.LockTeam(ctx, gen.LockTeamParams{OrganizationID: organizationID, ID: id}))
+	}, func(q *gen.Queries, v Team) (Team, error) {
+		return toTeam(q.UpdateTeam(ctx, gen.UpdateTeamParams{
+			OrganizationID: organizationID, ID: id, Name: v.Name, SharedChatChannelID: orNull(v.SharedChannel), UpdatedAt: now,
+		}))
+	})
 }
 
 // DeleteTeam removes a team.

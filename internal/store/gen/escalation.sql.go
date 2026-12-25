@@ -37,6 +37,37 @@ func (q *Queries) AcknowledgeGroup(ctx context.Context, arg AcknowledgeGroupPara
 	return id, err
 }
 
+const deletePolicy = `-- name: DeletePolicy :execrows
+DELETE FROM escalation_policy WHERE organization_id = $1 AND id = $2
+`
+
+type DeletePolicyParams struct {
+	OrganizationID string
+	ID             string
+}
+
+func (q *Queries) DeletePolicy(ctx context.Context, arg DeletePolicyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePolicy, arg.OrganizationID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteSteps = `-- name: DeleteSteps :exec
+DELETE FROM escalation_step WHERE organization_id = $1 AND escalation_policy_id = $2
+`
+
+type DeleteStepsParams struct {
+	OrganizationID     string
+	EscalationPolicyID string
+}
+
+func (q *Queries) DeleteSteps(ctx context.Context, arg DeleteStepsParams) error {
+	_, err := q.db.Exec(ctx, deleteSteps, arg.OrganizationID, arg.EscalationPolicyID)
+	return err
+}
+
 const endRunOfGroup = `-- name: EndRunOfGroup :exec
 UPDATE escalation_run SET ended_at = $3, end_reason = $4
 WHERE organization_id = $1 AND alert_group_id = $2 AND ended_at IS NULL
@@ -126,30 +157,6 @@ func (q *Queries) GetActiveRun(ctx context.Context, arg GetActiveRunParams) (Esc
 		&i.StartedAt,
 		&i.EndedAt,
 		&i.EndReason,
-	)
-	return i, err
-}
-
-const getChatChannel = `-- name: GetChatChannel :one
-SELECT organization_id, id, provider, external_chat_id, title, created_at, updated_at FROM chat_channel WHERE organization_id = $1 AND id = $2
-`
-
-type GetChatChannelParams struct {
-	OrganizationID string
-	ID             string
-}
-
-func (q *Queries) GetChatChannel(ctx context.Context, arg GetChatChannelParams) (ChatChannel, error) {
-	row := q.db.QueryRow(ctx, getChatChannel, arg.OrganizationID, arg.ID)
-	var i ChatChannel
-	err := row.Scan(
-		&i.OrganizationID,
-		&i.ID,
-		&i.Provider,
-		&i.ExternalChatID,
-		&i.Title,
-		&i.CreatedAt,
-		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -585,8 +592,50 @@ func (q *Queries) ListPagingMethods(ctx context.Context, arg ListPagingMethodsPa
 	return items, nil
 }
 
+const listPolicies = `-- name: ListPolicies :many
+SELECT organization_id, id, team_id, name, repeat_count, created_at, updated_at, ack_timeout_seconds FROM escalation_policy
+WHERE organization_id = $1 AND name > $2
+ORDER BY name
+LIMIT $3
+`
+
+type ListPoliciesParams struct {
+	OrganizationID string
+	AfterName      string
+	MaxRows        int32
+}
+
+func (q *Queries) ListPolicies(ctx context.Context, arg ListPoliciesParams) ([]EscalationPolicy, error) {
+	rows, err := q.db.Query(ctx, listPolicies, arg.OrganizationID, arg.AfterName, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EscalationPolicy
+	for rows.Next() {
+		var i EscalationPolicy
+		if err := rows.Scan(
+			&i.OrganizationID,
+			&i.ID,
+			&i.TeamID,
+			&i.Name,
+			&i.RepeatCount,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.AckTimeoutSeconds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSteps = `-- name: ListSteps :many
-SELECT t.position, t.wait_seconds, t.target_kind,
+SELECT t.escalation_policy_id, t.wait_seconds, t.target_kind,
     coalesce(t.target_schedule_id, t.target_user_id, t.target_team_id, t.target_chat_channel_id)::uuid AS target_id,
     coalesce(s.name, u.name, m.name, c.title, '')::text AS target_name
 FROM escalation_step AS t
@@ -594,25 +643,25 @@ LEFT JOIN schedule AS s ON s.organization_id = t.organization_id AND s.id = t.ta
 LEFT JOIN users AS u ON u.organization_id = t.organization_id AND u.id = t.target_user_id
 LEFT JOIN team AS m ON m.organization_id = t.organization_id AND m.id = t.target_team_id
 LEFT JOIN chat_channel AS c ON c.organization_id = t.organization_id AND c.id = t.target_chat_channel_id
-WHERE t.organization_id = $1 AND t.escalation_policy_id = $2
-ORDER BY t.position
+WHERE t.organization_id = $1 AND t.escalation_policy_id = ANY ($2::uuid[])
+ORDER BY t.escalation_policy_id, t.position
 `
 
 type ListStepsParams struct {
-	OrganizationID     string
-	EscalationPolicyID string
+	OrganizationID      string
+	EscalationPolicyIds []string
 }
 
 type ListStepsRow struct {
-	Position    int32
-	WaitSeconds int32
-	TargetKind  string
-	TargetID    string
-	TargetName  string
+	EscalationPolicyID string
+	WaitSeconds        int32
+	TargetKind         string
+	TargetID           string
+	TargetName         string
 }
 
 func (q *Queries) ListSteps(ctx context.Context, arg ListStepsParams) ([]ListStepsRow, error) {
-	rows, err := q.db.Query(ctx, listSteps, arg.OrganizationID, arg.EscalationPolicyID)
+	rows, err := q.db.Query(ctx, listSteps, arg.OrganizationID, arg.EscalationPolicyIds)
 	if err != nil {
 		return nil, err
 	}
@@ -621,7 +670,7 @@ func (q *Queries) ListSteps(ctx context.Context, arg ListStepsParams) ([]ListSte
 	for rows.Next() {
 		var i ListStepsRow
 		if err := rows.Scan(
-			&i.Position,
+			&i.EscalationPolicyID,
 			&i.WaitSeconds,
 			&i.TargetKind,
 			&i.TargetID,
@@ -635,6 +684,31 @@ func (q *Queries) ListSteps(ctx context.Context, arg ListStepsParams) ([]ListSte
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockPolicy = `-- name: LockPolicy :one
+SELECT organization_id, id, team_id, name, repeat_count, created_at, updated_at, ack_timeout_seconds FROM escalation_policy WHERE organization_id = $1 AND id = $2 FOR UPDATE
+`
+
+type LockPolicyParams struct {
+	OrganizationID string
+	ID             string
+}
+
+func (q *Queries) LockPolicy(ctx context.Context, arg LockPolicyParams) (EscalationPolicy, error) {
+	row := q.db.QueryRow(ctx, lockPolicy, arg.OrganizationID, arg.ID)
+	var i EscalationPolicy
+	err := row.Scan(
+		&i.OrganizationID,
+		&i.ID,
+		&i.TeamID,
+		&i.Name,
+		&i.RepeatCount,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AckTimeoutSeconds,
+	)
+	return i, err
 }
 
 const lockWaitOfPage = `-- name: LockWaitOfPage :exec
@@ -754,4 +828,44 @@ func (q *Queries) SnoozeGroup(ctx context.Context, arg SnoozeGroupParams) (strin
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+const updatePolicy = `-- name: UpdatePolicy :one
+UPDATE escalation_policy SET team_id = $3, name = $4, repeat_count = $5, ack_timeout_seconds = $6, updated_at = $7
+WHERE organization_id = $1 AND id = $2
+RETURNING organization_id, id, team_id, name, repeat_count, created_at, updated_at, ack_timeout_seconds
+`
+
+type UpdatePolicyParams struct {
+	OrganizationID    string
+	ID                string
+	TeamID            string
+	Name              string
+	RepeatCount       int32
+	AckTimeoutSeconds int32
+	UpdatedAt         time.Time
+}
+
+func (q *Queries) UpdatePolicy(ctx context.Context, arg UpdatePolicyParams) (EscalationPolicy, error) {
+	row := q.db.QueryRow(ctx, updatePolicy,
+		arg.OrganizationID,
+		arg.ID,
+		arg.TeamID,
+		arg.Name,
+		arg.RepeatCount,
+		arg.AckTimeoutSeconds,
+		arg.UpdatedAt,
+	)
+	var i EscalationPolicy
+	err := row.Scan(
+		&i.OrganizationID,
+		&i.ID,
+		&i.TeamID,
+		&i.Name,
+		&i.RepeatCount,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AckTimeoutSeconds,
+	)
+	return i, err
 }
