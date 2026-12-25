@@ -27,8 +27,14 @@ const (
 	// maxFingerprint keeps a fingerprint far below what an index of
 	// PostgreSQL accepts.
 	maxFingerprint = 256
-	// maxReason is the length of an error, in characters.
-	maxReason = 300
+
+	// In characters. The message of a channel has limits of its own.
+	maxReason     = 300
+	maxTitle      = 500
+	maxLabelName  = 100
+	maxLabelValue = 500
+
+	maxLabels = 100
 )
 
 // Alert is what every payload becomes, whatever tool sent it (ADR-0032).
@@ -44,7 +50,7 @@ type Alert struct {
 // as critical and an unknown status as firing: a mistake in a mapping may
 // make an alert louder, never quieter.
 func (a Alert) normalize() (Alert, error) {
-	a.Title = clean(a.Title)
+	a.Title = cut(clean(a.Title), maxTitle)
 	if a.Title == "" {
 		return Alert{}, errors.New("the alert has no title")
 	}
@@ -61,6 +67,8 @@ func (a Alert) normalize() (Alert, error) {
 		}
 	}
 	a.Labels = labels
+	// The fingerprint sees the labels before they are cut, because the end
+	// of a text can be all that tells two alerts apart.
 	switch a.Fingerprint = clean(a.Fingerprint); {
 	case a.Fingerprint == "":
 		a.Fingerprint = a.defaultFingerprint()
@@ -68,7 +76,20 @@ func (a Alert) normalize() (Alert, error) {
 		// To cut it could make two alerts one.
 		a.Fingerprint = hash(a.Fingerprint)
 	}
+	a.Labels = shorten(labels)
 	return a, nil
+}
+
+// shorten keeps the first labels in the order of their names.
+func shorten(labels map[string]string) map[string]string {
+	short := make(map[string]string, min(len(labels), maxLabels))
+	for _, name := range slices.Sorted(maps.Keys(labels)) {
+		if len(short) == maxLabels {
+			break
+		}
+		short[cut(name, maxLabelName)] = cut(labels[name], maxLabelValue)
+	}
+	return short
 }
 
 // defaultFingerprint identifies the alert by its labels (ADR-0007). Without
