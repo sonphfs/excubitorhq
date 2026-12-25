@@ -7,6 +7,7 @@ package token
 import (
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"regexp"
 )
 
@@ -22,6 +23,10 @@ func Hash(token string) []byte {
 	hash := sha256.Sum256([]byte(token))
 	return hash[:]
 }
+
+// Text returns a hash of a secret as text. It is for a value that a caller may
+// see and that must not tell the secret.
+func Text(secret string) string { return base64.RawURLEncoding.EncodeToString(Hash(secret)) }
 
 // Prefix returns the start of a token that New made. It is not secret.
 func Prefix(token string) string {

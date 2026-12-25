@@ -83,7 +83,7 @@ Reason for the requirement: design correction D1. Phase 1 of the original design
 | AC-N8-03 | M1a | An admin with a known password | The `users` data is read from a database dump | The stored value is an argon2id hash and the raw password is not in the dump | EXC-225; EXC-229 | EXC-225, EXC-229 |
 | AC-N8-04 | M1a | A successful sign-in | The response headers are inspected | The session cookie has the attributes HttpOnly, Secure and SameSite | EXC-225 | EXC-225 |
 | AC-N8-05 | M1a | A valid session cookie | A state-changing request is sent with the cookie and without the CSRF proof | The request is refused and nothing changes | EXC-225 | EXC-225 |
-| AC-N8-06 | M1a | An existing account | Wrong passwords are submitted repeatedly from one client | After the configured number of attempts the client is refused for a period, also with the right password | EXC-225. Proposed: the number and the period are configuration values | EXC-225 |
+| AC-N8-06 | M1a | An existing account | Wrong passwords are submitted repeatedly from one client | After 5 attempts the client is refused for up to 15 minutes, also with the right password | EXC-225. Proposed: the number and the period are constants (ADR-0030) | EXC-225 |
 | AC-N8-07 | M1a | The whole OpenAPI spec | A test calls every operation without credentials | No administrative operation returns 2xx | EXC-229 | EXC-229 |
 | AC-N8-08 | M1a | A pull request that adds an endpoint with no permission declaration | CI runs | CI fails | EXC-228 | EXC-228 |
 | AC-N8-09 | M1a | An API token that works | The token is revoked and used again | The second call is refused | EXC-226 | EXC-226 |
@@ -473,7 +473,7 @@ The requirements are defined, but these details are not. Each needs a decision b
 | No. | Requirement | Detail | What the sources say | Who decides |
 | --- | --- | --- | --- | --- |
 | O1 | N8 | Names and permissions of the 2 roles | "admin" is named; EXC-435 speaks of "regular members". No permission table exists. The draft of schema v0 (EXC-103) proposes `admin` and `user` | ADR on authentication (EXC-100) |
-| O2 | N8 | argon2id parameters, session lifetime, sign-in rate limit, lifetime of the one-time code | Not given | ADR on authentication (EXC-100); EXC-225 |
+| O2 | N8 | argon2id parameters, session lifetime, sign-in rate limit | Proposed in ADR-0030, with EXC-225. There is no one-time code: the command creates the admin | ADR on authentication (EXC-100); EXC-225 |
 | O3 | N8 | How a user who is not the first admin gets a first password | Not given | EXC-225 |
 | O4 | N9 | Who is "permitted" to act on a page: any linked user of the organization, or only members of the owning team | ADR-0018 and EXC-215 say "linked and has permission" | ADR on authentication (EXC-100) |
 | O5 | N9 | Lifetime of the linking code; how a user requests a code when the alpha has no web UI | Not given | EXC-211, EXC-214 |

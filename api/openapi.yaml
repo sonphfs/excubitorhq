@@ -35,6 +35,8 @@ servers:
     description: Placeholder. Replace the host with the address of your installation.
 
 tags:
+  - name: session
+    description: Sign in and out with a password.
   - name: teams
     description: Teams own services, schedules and escalation policies.
   - name: users
@@ -57,6 +59,130 @@ security:
   - apiToken: []
 
 paths:
+  /session:
+    post:
+      tags: [session]
+      operationId: createSession
+      summary: Sign in
+      description: |
+        Checks a password and starts a session of 7 days. The answer sets the
+        session cookie. After 5 wrong passwords for one email address from
+        one network address, the answer is 429 for up to 15 minutes, also for
+        the right password.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionCreate'
+      responses:
+        '201':
+          description: The session has started.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SetCookie'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    get:
+      tags: [session]
+      operationId: getSession
+      summary: Get the signed-in user
+      description: Also returns the CSRF token, for a page that was loaded again.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The user of the session.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags: [session]
+      operationId: deleteSession
+      summary: Sign out
+      security:
+        - sessionCookie: []
+      responses:
+        '204':
+          description: The session has ended.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SetCookie'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /session/password:
+    post:
+      tags: [session]
+      operationId: changePassword
+      summary: Change your own password
+      description: Ends every session of the user, also this one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordChange'
+      responses:
+        '204':
+          description: The new password is set. Sign in again.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SetCookie'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
   /teams:
     get:
       tags: [teams]
@@ -1806,12 +1932,11 @@ components:
     sessionCookie:
       type: apiKey
       in: cookie
-      name: excubitor_session
+      name: __Host-excubitor_session
       description: |
         Session of a signed-in user. The cookie is HttpOnly, Secure and
-        SameSite. Write requests made with a session also need CSRF
-        protection; its mechanism is not yet specified. The cookie name is a
-        proposal.
+        SameSite=Strict. Every request that is not a `GET` also needs the
+        header `X-CSRF-Token` with the `csrf_token` of the session.
     apiToken:
       type: http
       scheme: bearer
@@ -1971,6 +2096,14 @@ components:
         format: uuid
 
   headers:
+    SetCookie:
+      description: Sets or deletes the session cookie.
+      schema:
+        type: string
+    NoStore:
+      description: Always `no-store`.
+      schema:
+        type: string
     RetryAfter:
       description: Number of seconds to wait before sending the request again.
       schema:
@@ -2073,6 +2206,32 @@ components:
             $ref: '#/components/schemas/Problem'
 
   schemas:
+    SessionCreate:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+        password:
+          type: string
+    Session:
+      type: object
+      required: [user, csrf_token]
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        csrf_token:
+          type: string
+          description: Send it as `X-CSRF-Token` with every request that is not a `GET`.
+    PasswordChange:
+      type: object
+      required: [current_password, new_password]
+      properties:
+        current_password:
+          type: string
+        new_password:
+          type: string
+          description: At least 12 characters and at most 256 bytes.
     Problem:
       type: object
       description: Problem details as defined by RFC 9457.

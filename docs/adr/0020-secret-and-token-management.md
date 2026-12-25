@@ -73,7 +73,7 @@ Token types and when they arrive. The prefix strings are proposed; the sources r
 
 **Open points.**
 
-- Whether session values use the same hash column pattern or a signed cookie. The threat model lists sessions under "stored as hashes".
+- None. Session values use the same hash column pattern (EXC-225).
 
 ## Consequences
 

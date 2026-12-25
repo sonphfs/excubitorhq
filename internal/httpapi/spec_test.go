@@ -212,8 +212,9 @@ func (s *spec) operation(at, method string, value any) {
 		security, _ = s.root["security"].([]any)
 	}
 	names := s.parameters(at, operation["parameters"])
-	// OpenAPI has no security scheme for a token in the path.
-	if len(security) == 0 && !slices.Contains(names, "token") {
+	// OpenAPI has no security scheme for a token in the path. A sign-in is
+	// how to get one.
+	if len(security) == 0 && !slices.Contains(names, "token") && id != "createSession" {
 		s.report(at, "has no security scheme")
 	}
 	if strings.HasPrefix(id, "list") && (!slices.Contains(names, "cursor") || !slices.Contains(names, "limit")) {
