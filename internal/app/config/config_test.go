@@ -23,16 +23,16 @@ func TestLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.ListenAddress != ":8080" || c.TelegramAPI != "https://api.telegram.org" ||
-		c.InternalAddress != "127.0.0.1:9464" || c.LogLevel != slog.LevelInfo || c.LogText || c.DatabasePollOnly {
+		c.InternalAddress != "127.0.0.1:9464" || c.LogLevel != slog.LevelInfo || c.LogText || c.DatabasePollOnly || c.IngestMaxBody != 1<<20 {
 		t.Errorf("defaults = %+v", c)
 	}
 
 	// Every problem is named at once, and no value is shown.
-	_, err = Load(from(map[string]string{IngestToken: "short-secret", TelegramAPI: "ftp://x", LogLevel: "loud", LogFormat: "xml", DatabasePollOnly: "1"}), app.AllRoles())
+	_, err = Load(from(map[string]string{IngestToken: "short-secret", TelegramAPI: "ftp://x", LogLevel: "loud", LogFormat: "xml", DatabasePollOnly: "1", IngestMaxBody: "1023"}), app.AllRoles())
 	if err == nil {
 		t.Fatal("wrong settings were accepted")
 	}
-	for _, name := range []string{DatabaseURL, IngestToken, TelegramBotToken, TelegramChatID, TelegramAPI, LogLevel, LogFormat, DatabasePollOnly} {
+	for _, name := range []string{DatabaseURL, IngestToken, TelegramBotToken, TelegramChatID, TelegramAPI, LogLevel, LogFormat, DatabasePollOnly, IngestMaxBody} {
 		if !strings.Contains(err.Error(), name) {
 			t.Errorf("the error does not name %s: %v", name, err)
 		}
@@ -46,6 +46,13 @@ func TestLoad(t *testing.T) {
 		t.Errorf("settings = %+v, %v", c, err)
 	}
 
+	for text, ok := range map[string]bool{"1024": true, "16777216": true, "16777217": false, "1MB": false, "-1": false, "99999999999999999999": false} {
+		complete[IngestMaxBody] = text
+		if _, err := Load(from(complete), app.AllRoles()); (err == nil) != ok {
+			t.Errorf("a body limit of %s: %v", text, err)
+		}
+	}
+
 	// A role asks only for what it uses.
 	if _, err := Load(from(map[string]string{DatabaseURL: "postgres://x"}), []app.Role{app.API}); err != nil {
 		t.Error(err)
@@ -53,7 +60,7 @@ func TestLoad(t *testing.T) {
 }
 
 func TestHelpNamesEveryVariable(t *testing.T) {
-	for _, name := range []string{DatabaseURL, ListenAddress, IngestToken, TelegramBotToken, TelegramChatID, TelegramAPI, InternalAddress, LogLevel, LogFormat, DatabasePollOnly} {
+	for _, name := range []string{DatabaseURL, ListenAddress, IngestToken, TelegramBotToken, TelegramChatID, TelegramAPI, InternalAddress, LogLevel, LogFormat, DatabasePollOnly, IngestMaxBody} {
 		if !strings.Contains(Help, name) {
 			t.Errorf("the help text lacks %s", name)
 		}

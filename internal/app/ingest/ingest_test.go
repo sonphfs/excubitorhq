@@ -22,6 +22,8 @@ import (
 
 const token = "a-made-up-token-of-32-characters" //nolint:gosec // not a real token
 
+const maxPayload = 1 << 20
+
 // fakeStore knows one token.
 type fakeStore struct {
 	payloads            []string
@@ -71,6 +73,11 @@ func TestAnswers(t *testing.T) {
 		{name: "empty", path: "generic", auth: good, want: 202, stored: 1, lookups: 1},
 		{name: "largest payload", path: "generic", auth: good, body: strings.Repeat("a", maxPayload), want: 202, stored: 1, lookups: 1},
 		{name: "too large", path: "generic", auth: good, body: strings.Repeat("a", maxPayload+1), want: 413, lookups: 1},
+		{name: "deepest JSON", path: "generic", auth: good, body: strings.Repeat("[", maxDepth) + strings.Repeat("]", maxDepth), want: 202, stored: 1, lookups: 1},
+		{name: "too deep", path: "generic", auth: good, body: " \n" + strings.Repeat(`{"a":`, maxDepth+1), want: 400, lookups: 1},
+		{name: "wide is not deep", path: "generic", auth: good, body: "[" + strings.Repeat("[{}],", 1000) + "0]", want: 202, stored: 1, lookups: 1},
+		{name: "brackets in strings", path: "generic", auth: good, body: `{"a\\\"[":"` + strings.Repeat(`[\"{`, maxDepth) + `"}`, want: 202, stored: 1, lookups: 1},
+		{name: "brackets in other text", path: "generic", auth: good, body: "log: " + strings.Repeat("[", maxDepth+1), want: 202, stored: 1, lookups: 1},
 		{name: "no token", path: "generic", want: 401},
 		{name: "short token", path: "generic", auth: "Bearer wrong", want: 401},
 		{name: "wrong token", path: "generic", auth: good + "x", want: 401, lookups: 1},
@@ -85,7 +92,7 @@ func TestAnswers(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			s := &fakeStore{lookupErr: tt.lookupErr, storeErr: tt.storeErr}
 			var log bytes.Buffer
-			h := &Handler{Tokens: s, Events: s, Clock: clock.NewSystem(), Logger: slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))}
+			h := &Handler{Tokens: s, Events: s, Clock: clock.NewSystem(), Logger: slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug})), MaxBody: maxPayload}
 			method := tt.method
 			if method == "" {
 				method = "POST"
@@ -139,7 +146,7 @@ func TestRealPayloads(t *testing.T) {
 		r := httptest.NewRequest("POST", Path+path, bytes.NewReader(body))
 		r.Header.Set("Authorization", "Bearer "+token)
 		w := httptest.NewRecorder()
-		(&Handler{Tokens: s, Events: s, Clock: clock.NewSystem(), Logger: slog.New(slog.DiscardHandler)}).ServeHTTP(w, r)
+		(&Handler{Tokens: s, Events: s, Clock: clock.NewSystem(), Logger: slog.New(slog.DiscardHandler), MaxBody: maxPayload}).ServeHTTP(w, r)
 		if w.Code != 202 || len(s.payloads) != 1 || s.payloads[0] != string(body) {
 			t.Errorf("%s: status %d, %d stored", file, w.Code, len(s.payloads))
 		}
@@ -149,7 +156,7 @@ func TestRealPayloads(t *testing.T) {
 // The handler is written by hand, so this test ties it to the spec.
 func TestTheGeneratedClientCanSendAnAlert(t *testing.T) {
 	s := &fakeStore{}
-	server := httptest.NewServer(&Handler{Tokens: s, Events: s, Clock: clock.NewSystem(), Logger: slog.New(slog.DiscardHandler)})
+	server := httptest.NewServer(&Handler{Tokens: s, Events: s, Clock: clock.NewSystem(), Logger: slog.New(slog.DiscardHandler), MaxBody: maxPayload})
 	defer server.Close()
 	client, err := apiclient.NewClientWithResponses(server.URL + "/v1")
 	if err != nil {
@@ -184,5 +191,19 @@ func TestTheGeneratedClientCanSendAnAlert(t *testing.T) {
 	want := `{"labels":{"disk":"a"},"title":"Disk is full"}`
 	if len(s.payloads) != 2 || s.payloads[0] != want || s.payloads[1] != want {
 		t.Errorf("stored %q, want %q twice", s.payloads, want)
+	}
+}
+
+type slowBody struct{}
+
+func (slowBody) Read([]byte) (int, error) { return 0, os.ErrDeadlineExceeded }
+
+func TestABodyThatDoesNotArrive(t *testing.T) {
+	s := &fakeStore{}
+	r := httptest.NewRequest("POST", Path+"generic/"+token, slowBody{})
+	w := httptest.NewRecorder()
+	(&Handler{Tokens: s, Events: s, Clock: clock.NewSystem(), Logger: slog.New(slog.DiscardHandler), MaxBody: maxPayload}).ServeHTTP(w, r)
+	if w.Code != 408 || len(s.payloads) != 0 {
+		t.Errorf("status %d, %d stored", w.Code, len(s.payloads))
 	}
 }

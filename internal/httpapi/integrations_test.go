@@ -71,7 +71,7 @@ func TestReplaceATokenWithoutLosingAlerts(t *testing.T) {
 	}
 	events := ingest.NewBatcher(f.store)
 	go events.Run(ctx)
-	server := httptest.NewServer(&ingest.Handler{Tokens: f.store, Events: events, Clock: f.clock, Logger: slog.New(slog.NewTextHandler(f.log, &slog.HandlerOptions{Level: slog.LevelDebug}))})
+	server := httptest.NewServer(&ingest.Handler{Tokens: f.store, Events: events, Clock: f.clock, Logger: slog.New(slog.NewTextHandler(f.log, &slog.HandlerOptions{Level: slog.LevelDebug})), MaxBody: 1000})
 	defer server.Close()
 	send := func(token string) int {
 		t.Helper()
