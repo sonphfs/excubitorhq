@@ -939,6 +939,39 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
+  /schedules/{schedule_id}/on_call:
+    parameters:
+      - $ref: '#/components/parameters/ScheduleId'
+    get:
+      tags: [schedules]
+      operationId: getOnCall
+      summary: Say who is on call
+      description: |
+        Applies the overrides and the rotation as they are now. The answer also
+        warns about people with a shift in the next 24 hours, counted from now,
+        who cannot be paged.
+      parameters:
+        - $ref: '#/components/parameters/At'
+      responses:
+        '200':
+          description: Who is on call at that instant.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OnCall'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
   /ingest/generic:
     post:
       tags: [ingest]
@@ -1125,6 +1158,16 @@ components:
       schema:
         type: string
         format: uuid
+    At:
+      name: at
+      in: query
+      required: false
+      description: |
+        An instant from now up to 90 days ahead. Without it, the answer is
+        for now.
+      schema:
+        type: string
+        format: date-time
 
   headers:
     RetryAfter:
@@ -1722,6 +1765,46 @@ components:
         next_cursor:
           type: string
           description: Pass it as `cursor` to get the next page. Absent on the last page.
+
+    OnCall:
+      type: object
+      required: [at, warnings]
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: The instant of the answer.
+        user_id:
+          type: string
+          format: uuid
+          description: Who is on call. Absent when nobody is.
+        override_id:
+          type: string
+          format: uuid
+          description: The override that puts the user on call. Absent for the rotation.
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/OnCallWarning'
+
+    OnCallWarning:
+      type: object
+      required: [code, user_id, start, detail]
+      properties:
+        code:
+          type: string
+          description: no_paging_channel means that the user has no verified paging channel. Email does not count.
+          enum: [no_paging_channel]
+        user_id:
+          type: string
+          format: uuid
+        start:
+          type: string
+          format: date-time
+          description: When the shift of the user begins, or now if it has begun.
+        detail:
+          type: string
+          description: The warning in words, with the name of the user.
 
     IngestPayload:
       type: object

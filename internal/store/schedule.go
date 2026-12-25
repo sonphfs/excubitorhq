@@ -196,3 +196,35 @@ func (s *Store) Overrides(ctx context.Context, organizationID, scheduleID string
 func (s *Store) DeleteOverride(ctx context.Context, organizationID, scheduleID, id string) error {
 	return deleted(s.queries.DeleteOverride(ctx, gen.DeleteOverrideParams{OrganizationID: organizationID, ScheduleID: scheduleID, ID: id}))
 }
+
+// Rules returns a schedule in the form of the calculator, with the overrides
+// that matter from one instant to another. The second result has the IDs of
+// these overrides, in the same order.
+func (s *Store) Rules(ctx context.Context, organizationID, id string, from, to time.Time) (schedule.Schedule, []string, error) {
+	v, err := s.Schedule(ctx, organizationID, id)
+	if err != nil {
+		return schedule.Schedule{}, nil, err
+	}
+	rows, err := s.queries.ListOverridesBetween(ctx, gen.ListOverridesBetweenParams{
+		OrganizationID: organizationID, ScheduleID: id, StartsAt: from, EndsAt: to,
+	})
+	if err != nil {
+		return schedule.Schedule{}, nil, translate(err)
+	}
+	rules := schedule.Schedule{TimeZone: v.TimeZone, Layers: []schedule.Layer{v.Rotation}}
+	var ids []string
+	for _, row := range rows {
+		rules.Overrides = append(rules.Overrides, schedule.Override{Participant: row.UserID, Start: row.StartsAt, End: row.EndsAt})
+		ids = append(ids, row.ID)
+	}
+	return rules, ids, nil
+}
+
+// CanBePaged returns those of the users who have a verified paging channel.
+func (s *Store) CanBePaged(ctx context.Context, organizationID string, userIDs []string) ([]string, error) {
+	ids, err := s.queries.ListUsersThatCanBePaged(ctx, gen.ListUsersThatCanBePagedParams{OrganizationID: organizationID, UserIds: userIDs})
+	if err != nil {
+		return nil, translate(err)
+	}
+	return ids, nil
+}

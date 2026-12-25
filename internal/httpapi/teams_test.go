@@ -36,6 +36,8 @@ type fixture struct {
 	clock *clock.Fake
 	log   *strings.Builder
 	close func() // closes the connections to the database
+	exec  func(sql string, args ...any) error
+	serve func(clock.Clock) string // starts another server and returns its URL
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -49,15 +51,22 @@ func newFixture(t *testing.T) *fixture {
 	if _, err := pool.Exec(t.Context(), `INSERT INTO organization (id, name, created_at, updated_at) VALUES ($1, 'Other', $2, $2)`, otherOrganization, at); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(httpapi.New(httpapi.Config{
-		Store: s, Clock: f.clock, Logger: slog.New(slog.NewTextHandler(f.log, nil)),
-		Authenticate: func(r *http.Request) (httpapi.Caller, bool) {
-			c, ok := callers[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
-			return c, ok
-		},
-	}))
-	t.Cleanup(server.Close)
-	f.url = server.URL + "/v1"
+	f.exec = func(sql string, args ...any) error {
+		_, err := pool.Exec(t.Context(), sql, args...)
+		return err
+	}
+	f.serve = func(c clock.Clock) string {
+		server := httptest.NewServer(httpapi.New(httpapi.Config{
+			Store: s, Clock: c, Logger: slog.New(slog.NewTextHandler(f.log, nil)),
+			Authenticate: func(r *http.Request) (httpapi.Caller, bool) {
+				c, ok := callers[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
+				return c, ok
+			},
+		}))
+		t.Cleanup(server.Close)
+		return server.URL + "/v1"
+	}
+	f.url = f.serve(f.clock)
 	return f
 }
 
