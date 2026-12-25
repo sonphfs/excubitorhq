@@ -6,29 +6,24 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/mail"
-	"strings"
 
 	"github.com/google/uuid"
 
+	"github.com/sonphfs/excubitorhq/internal/auth"
 	"github.com/sonphfs/excubitorhq/internal/httpapi/gen"
 	"github.com/sonphfs/excubitorhq/internal/schedule"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
-const (
-	maxUserName = 80
-	maxEmail    = 254
-)
+const maxUserName = 80
 
 // email checks an address and returns it in lower case.
 func (f *fields) email(pointer, address string) string {
-	parsed, err := mail.ParseAddress(address)
-	// ParseAddress also takes a name with an address, and spaces around it.
-	if err != nil || parsed.Address != address || len(address) > maxEmail {
-		f.add(pointer, "must be an email address such as ann@example.com, with at most 254 characters")
+	normal, err := auth.NormalizeEmail(address)
+	if err != nil {
+		f.add(pointer, err.Error())
 	}
-	return strings.ToLower(address)
+	return normal
 }
 
 func (f *fields) role(pointer string, role gen.UserRole) {

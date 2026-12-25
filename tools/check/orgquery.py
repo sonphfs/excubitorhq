@@ -21,6 +21,7 @@ import subprocess
 import sys
 
 ALLOWED = {
+    "GetUserOfSession": "a request sends only its session, and the session tells the organization",
     "GetIntegrationOfToken": "an alert source sends only its token, and the token tells the organization",
 }
 
