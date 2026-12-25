@@ -5,24 +5,29 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
+	"github.com/sonphfs/excubitorhq/internal/expr"
 	"github.com/sonphfs/excubitorhq/internal/httpapi/gen"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
 const (
-	maxIntegrationName = 100
-	maxOverlap         = 7 * 24 * 60 // minutes
+	maxIntegrationName   = 100
+	maxMappingExpression = 10000
+	maxOverlap           = 7 * 24 * 60 // minutes
 )
 
 func toIntegration(v store.Source) gen.Integration {
 	return gen.Integration{
 		Id: uuid.MustParse(v.ID), ServiceId: optionalID(v.ServiceID), Name: v.Name, SourceType: gen.IntegrationSourceType(v.SourceType),
-		CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
+		MappingExpression: optional(v.MappingExpression),
+		CreatedAt:         v.CreatedAt, UpdatedAt: v.UpdatedAt,
 	}
 }
 
@@ -54,6 +59,53 @@ func tokenError(ctx context.Context, err error) error {
 	return err
 }
 
+// mapping compiles an expression. It is nil if the expression is not valid.
+func (f *fields) mapping(pointer, expression string) (*expr.Mapping, error) {
+	if utf8.RuneCountInString(expression) > maxMappingExpression {
+		f.add(pointer, fmt.Sprintf("must have at most %d characters", maxMappingExpression))
+		return nil, nil
+	}
+	mapping, err := expr.Compile(expression)
+	if mistake, ok := errors.AsType[*expr.CompileError](err); ok {
+		f.add(pointer, mistake.Error())
+		return nil, nil
+	}
+	return mapping, err
+}
+
+// optionalMapping checks an expression that may be missing or empty.
+func (f *fields) optionalMapping(pointer string, expression *string) error {
+	if expression == nil || *expression == "" {
+		return nil
+	}
+	_, err := f.mapping(pointer, *expression)
+	return err
+}
+
+func (a *api) TestMapping(ctx context.Context, r gen.TestMappingRequestObject) (gen.TestMappingResponseObject, error) {
+	var f fields
+	mapping, err := f.mapping("/mapping_expression", r.Body.MappingExpression)
+	if err != nil {
+		return nil, err
+	}
+	if err := f.problem(ctx); err != nil {
+		return nil, err
+	}
+	alert, err := mapping.Read(ctx, []byte(r.Body.Payload))
+	if err != nil {
+		reason := err.Error()
+		return gen.TestMapping200JSONResponse{Error: &reason}, nil
+	}
+	labels := make(map[string]any, len(alert.Labels))
+	for name, value := range alert.Labels {
+		labels[name] = value
+	}
+	return gen.TestMapping200JSONResponse{Alert: &gen.NormalizedAlert{
+		Title: alert.Title, Severity: gen.NormalizedAlertSeverity(alert.Severity), Status: gen.NormalizedAlertStatus(alert.Status),
+		Labels: labels, Fingerprint: alert.Fingerprint,
+	}}, nil
+}
+
 func (a *api) ListIntegrations(ctx context.Context, r gen.ListIntegrationsRequestObject) (gen.ListIntegrationsResponseObject, error) {
 	items, next, err := list(ctx, r.Params.Cursor, r.Params.Limit, toIntegration, func(after string, limit int32) ([]store.Source, error) {
 		return a.Store.Sources(ctx, callerOf(ctx).OrganizationID, after, limit)
@@ -70,11 +122,15 @@ func (a *api) CreateIntegration(ctx context.Context, r gen.CreateIntegrationRequ
 	if !r.Body.SourceType.Valid() {
 		f.add("/source_type", "must be generic, alertmanager or grafana")
 	}
+	if err := f.optionalMapping("/mapping_expression", r.Body.MappingExpression); err != nil {
+		return nil, err
+	}
 	if err := f.problem(ctx); err != nil {
 		return nil, err
 	}
 	integration, err := once(ctx, a, r.Params.IdempotencyKey, "createIntegration", "", r.Body, func(s *store.Store) (gen.Integration, error) {
 		v := store.Source{ServiceID: r.Body.ServiceId.String(), Name: r.Body.Name, SourceType: string(r.Body.SourceType)}
+		set(&v.MappingExpression, r.Body.MappingExpression)
 		return result(ctx, toIntegration, integrationError)(s.CreateSource(ctx, callerOf(ctx).OrganizationID, v, a.Clock.Now()))
 	})
 	if err != nil {
@@ -97,6 +153,9 @@ func (a *api) UpdateIntegration(ctx context.Context, r gen.UpdateIntegrationRequ
 	if r.Body.Name != nil {
 		f.text("/name", *r.Body.Name, maxIntegrationName)
 	}
+	if err := f.optionalMapping("/mapping_expression", r.Body.MappingExpression); err != nil {
+		return nil, err
+	}
 	if err := f.problem(ctx); err != nil {
 		return nil, err
 	}
@@ -107,6 +166,7 @@ func (a *api) UpdateIntegration(ctx context.Context, r gen.UpdateIntegrationRequ
 				v.ServiceID = r.Body.ServiceId.String()
 			}
 			set(&v.Name, r.Body.Name)
+			set(&v.MappingExpression, r.Body.MappingExpression)
 		}))
 	})
 	if err != nil {

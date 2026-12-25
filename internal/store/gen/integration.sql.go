@@ -140,18 +140,19 @@ func (q *Queries) GetIntegrationOfToken(ctx context.Context, arg GetIntegrationO
 }
 
 const insertIntegration = `-- name: InsertIntegration :one
-INSERT INTO integration (organization_id, id, service_id, name, source_type, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $6)
+INSERT INTO integration (organization_id, id, service_id, name, source_type, mapping_expression, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
 RETURNING organization_id, id, name, source_type, mapping_expression, disabled_at, created_at, updated_at, service_id, deleted_at
 `
 
 type InsertIntegrationParams struct {
-	OrganizationID string
-	ID             string
-	ServiceID      *string
-	Name           string
-	SourceType     string
-	CreatedAt      time.Time
+	OrganizationID    string
+	ID                string
+	ServiceID         *string
+	Name              string
+	SourceType        string
+	MappingExpression *string
+	CreatedAt         time.Time
 }
 
 func (q *Queries) InsertIntegration(ctx context.Context, arg InsertIntegrationParams) (Integration, error) {
@@ -161,6 +162,7 @@ func (q *Queries) InsertIntegration(ctx context.Context, arg InsertIntegrationPa
 		arg.ServiceID,
 		arg.Name,
 		arg.SourceType,
+		arg.MappingExpression,
 		arg.CreatedAt,
 	)
 	var i Integration
@@ -366,17 +368,18 @@ func (q *Queries) SetIntegrationToken(ctx context.Context, arg SetIntegrationTok
 }
 
 const updateIntegration = `-- name: UpdateIntegration :one
-UPDATE integration SET service_id = $3, name = $4, updated_at = $5
+UPDATE integration SET service_id = $3, name = $4, mapping_expression = $5, updated_at = $6
 WHERE organization_id = $1 AND id = $2
 RETURNING organization_id, id, name, source_type, mapping_expression, disabled_at, created_at, updated_at, service_id, deleted_at
 `
 
 type UpdateIntegrationParams struct {
-	OrganizationID string
-	ID             string
-	ServiceID      *string
-	Name           string
-	UpdatedAt      time.Time
+	OrganizationID    string
+	ID                string
+	ServiceID         *string
+	Name              string
+	MappingExpression *string
+	UpdatedAt         time.Time
 }
 
 func (q *Queries) UpdateIntegration(ctx context.Context, arg UpdateIntegrationParams) (Integration, error) {
@@ -385,6 +388,7 @@ func (q *Queries) UpdateIntegration(ctx context.Context, arg UpdateIntegrationPa
 		arg.ID,
 		arg.ServiceID,
 		arg.Name,
+		arg.MappingExpression,
 		arg.UpdatedAt,
 	)
 	var i Integration

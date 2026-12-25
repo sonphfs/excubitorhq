@@ -9,11 +9,14 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/sonphfs/excubitorhq/internal/app"
 	"github.com/sonphfs/excubitorhq/internal/clock"
+	"github.com/sonphfs/excubitorhq/internal/expr"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
@@ -47,6 +50,8 @@ type Engine struct {
 	// RecordShifts stores the shifts of one schedule that have ended. It
 	// returns false if there was nothing to do.
 	RecordShifts func(ctx context.Context, organizationID string, now time.Time) (bool, error)
+
+	mappings expr.Cache
 }
 
 // Run works until ctx ends.
@@ -60,7 +65,9 @@ func (e *Engine) Run(ctx context.Context) error {
 			nextPartitions = now.Add(partitionInterval)
 		}
 		for {
-			count, err := e.Inbox.ProcessInbox(ctx, e.OrganizationID, now, batchSize, e.decide)
+			count, err := e.Inbox.ProcessInbox(ctx, e.OrganizationID, now, batchSize, func(event store.Event) store.Decision {
+				return e.decide(ctx, event)
+			})
 			if err != nil {
 				return err
 			}
@@ -90,32 +97,50 @@ func (e *Engine) recordShifts(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-func (e *Engine) decide(event store.Event) store.Decision {
+func (e *Engine) decide(ctx context.Context, event store.Event) store.Decision {
 	d := store.Decision{Channel: "telegram", Recipient: e.ChatID}
-	title, problem := readTitle(event.Payload)
-	if problem != "" {
+	alert, err := e.read(ctx, event)
+	if err == nil {
+		d.Alert, err = json.Marshal(alert)
+	}
+	if err != nil {
 		// Someone meant to raise an alarm. A page without a title is better
 		// than no page.
-		d.MappingError = problem
-		title = "An alert arrived that could not be read: " + problem
+		d.Alert, d.MappingError = nil, err.Error()
+		alert = expr.Alert{Status: expr.Firing, Severity: expr.Critical, Title: "An alert arrived that could not be read: " + d.MappingError}
 	}
-	d.Message = "FIRING\n" + title + "\n\nReceived: " + event.ReceivedAt.UTC().Format("2006-01-02 15:04:05 UTC")
+	d.Message = message(alert, event.ReceivedAt)
 	return d
 }
 
-// readTitle finds the title of a generic payload. The full mapping is
-// backlog task EXC-155.
-func readTitle(payload []byte) (title, problem string) {
-	var fields struct {
-		Title string `json:"title"`
+func (e *Engine) read(ctx context.Context, event store.Event) (expr.Alert, error) {
+	expression := event.MappingExpression
+	if expression == "" {
+		expression = titleOnly
 	}
-	if err := json.Unmarshal(payload, &fields); err != nil {
-		return "", "the payload is not a JSON object with a text field \"title\""
+	mapping, err := e.mappings.Compile(expression)
+	if err != nil {
+		return expr.Alert{}, err
 	}
-	// PostgreSQL cannot store a zero byte in text.
-	title = strings.TrimSpace(strings.ReplaceAll(fields.Title, "\x00", ""))
-	if title == "" {
-		return "", "the field \"title\" is missing or empty"
+	return mapping.Read(ctx, event.Payload)
+}
+
+// titleOnly reads every payload that has no mapping of its own, until there
+// are presets (backlog task EXC-157).
+const titleOnly = `Alert{title: payload.title}`
+
+// message is a plain text. The layout of docs/specs/messages.md follows with
+// EXC-216.
+func message(a expr.Alert, receivedAt time.Time) string {
+	var text strings.Builder
+	text.WriteString(strings.ToUpper(a.Status) + " " + a.Severity + "\n" + a.Title + "\n\n")
+	if len(a.Labels) > 0 {
+		var labels []string
+		for _, name := range slices.Sorted(maps.Keys(a.Labels)) {
+			labels = append(labels, name+"="+a.Labels[name])
+		}
+		text.WriteString("Labels: " + strings.Join(labels, ", ") + "\n")
 	}
-	return title, ""
+	text.WriteString("Received: " + receivedAt.UTC().Format("2006-01-02 15:04:05 UTC"))
+	return text.String()
 }

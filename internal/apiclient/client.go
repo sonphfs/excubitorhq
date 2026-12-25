@@ -106,6 +106,45 @@ func (e IntegrationCreateSourceType) Valid() bool {
 	}
 }
 
+// Defines values for NormalizedAlertSeverity.
+const (
+	Critical NormalizedAlertSeverity = "critical"
+	Info     NormalizedAlertSeverity = "info"
+	Warning  NormalizedAlertSeverity = "warning"
+)
+
+// Valid indicates whether the value is a known member of the NormalizedAlertSeverity enum.
+func (e NormalizedAlertSeverity) Valid() bool {
+	switch e {
+	case Critical:
+		return true
+	case Info:
+		return true
+	case Warning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NormalizedAlertStatus.
+const (
+	Firing   NormalizedAlertStatus = "firing"
+	Resolved NormalizedAlertStatus = "resolved"
+)
+
+// Valid indicates whether the value is a known member of the NormalizedAlertStatus enum.
+func (e NormalizedAlertStatus) Valid() bool {
+	switch e {
+	case Firing:
+		return true
+	case Resolved:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for OnCallWarningCode.
 const (
 	NoPagingChannel OnCallWarningCode = "no_paging_channel"
@@ -324,6 +363,11 @@ type Integration struct {
 	CreatedAt time.Time          `json:"created_at"`
 	Id        openapi_types.UUID `json:"id"`
 
+	// MappingExpression A CEL expression that makes an `Alert` out of `payload`, for
+	// example `Alert{title: payload.name}`. Absent if the
+	// source type decides how a payload is read.
+	MappingExpression *string `json:"mapping_expression,omitempty"`
+
 	// Name Unique within the organization.
 	Name string `json:"name"`
 
@@ -340,6 +384,11 @@ type IntegrationSourceType string
 
 // IntegrationCreate defines model for IntegrationCreate.
 type IntegrationCreate struct {
+	// MappingExpression A CEL expression that makes an `Alert` out of `payload`, for
+	// example `Alert{title: payload.name}`. Without it the
+	// source type decides how a payload is read.
+	MappingExpression *string `json:"mapping_expression,omitempty"`
+
 	// Name Unique within the organization.
 	Name string `json:"name"`
 
@@ -391,11 +440,33 @@ type IntegrationTokenList struct {
 
 // IntegrationUpdate defines model for IntegrationUpdate.
 type IntegrationUpdate struct {
+	// MappingExpression A CEL expression that makes an `Alert` out of `payload`, for
+	// example `Alert{title: payload.name}`. An empty text
+	// lets the source type decide again.
+	MappingExpression *string `json:"mapping_expression,omitempty"`
+
 	// Name Unique within the organization.
 	Name *string `json:"name,omitempty"`
 
 	// ServiceId The service that the alerts are about.
 	ServiceId *openapi_types.UUID `json:"service_id,omitempty"`
+}
+
+// MappingTest defines model for MappingTest.
+type MappingTest struct {
+	// MappingExpression The CEL expression to try. A mistake in it is a 422 with its line and column.
+	MappingExpression string `json:"mapping_expression"`
+
+	// Payload The body as the source sends it.
+	Payload string `json:"payload"`
+}
+
+// MappingTestResult defines model for MappingTestResult.
+type MappingTestResult struct {
+	Alert *NormalizedAlert `json:"alert,omitempty"`
+
+	// Error Why the payload gives no alert. Absent if it gives one.
+	Error *string `json:"error,omitempty"`
 }
 
 // NewIntegrationToken defines model for NewIntegrationToken.
@@ -412,6 +483,30 @@ type NewIntegrationToken struct {
 	// Token The secret that the source sends.
 	Token string `json:"token"`
 }
+
+// NormalizedAlert defines model for NormalizedAlert.
+type NormalizedAlert struct {
+	// Fingerprint Alerts of an integration with the same fingerprint are the same
+	// alert. By default it is a hash of the labels, or of the title if
+	// there are none.
+	Fingerprint string `json:"fingerprint"`
+
+	// Labels Names with a text each.
+	Labels map[string]any `json:"labels"`
+
+	// Severity Critical, unless the expression gives another of these values.
+	Severity NormalizedAlertSeverity `json:"severity"`
+
+	// Status Firing, unless the expression gives `resolved`.
+	Status NormalizedAlertStatus `json:"status"`
+	Title  string                `json:"title"`
+}
+
+// NormalizedAlertSeverity Critical, unless the expression gives another of these values.
+type NormalizedAlertSeverity string
+
+// NormalizedAlertStatus Firing, unless the expression gives `resolved`.
+type NormalizedAlertStatus string
 
 // OnCall defines model for OnCall.
 type OnCall struct {
@@ -1078,6 +1173,9 @@ type UpdateIntegrationJSONRequestBody = IntegrationUpdate
 // CreateIntegrationTokenJSONRequestBody defines body for CreateIntegrationToken for application/json ContentType.
 type CreateIntegrationTokenJSONRequestBody = IntegrationTokenCreate
 
+// TestMappingJSONRequestBody defines body for TestMapping for application/json ContentType.
+type TestMappingJSONRequestBody = MappingTest
+
 // CreateScheduleJSONRequestBody defines body for CreateSchedule for application/json ContentType.
 type CreateScheduleJSONRequestBody = ScheduleCreate
 
@@ -1403,6 +1501,28 @@ type ClientInterface interface {
 	//
 	// Corresponds with DELETE /integrations/{integration_id}/tokens/{token_id} (the `DeleteIntegrationToken` operationId).
 	DeleteIntegrationToken(ctx context.Context, integrationId IntegrationId, tokenId TokenId, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// TestMappingWithBody Try a mapping expression on a payload
+	//
+	// Reads the payload as an integration with this expression would, and
+	// stores nothing. Takes no `Idempotency-Key`, because a repetition has
+	// no effect.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /mapping_tests (the `TestMapping` operationId).
+	TestMappingWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// TestMapping Try a mapping expression on a payload
+	//
+	// Reads the payload as an integration with this expression would, and
+	// stores nothing. Takes no `Idempotency-Key`, because a repetition has
+	// no effect.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /mapping_tests (the `TestMapping` operationId).
+	TestMapping(ctx context.Context, body TestMappingJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListSchedules List schedules
 	//
@@ -2157,6 +2277,48 @@ func (c *Client) CreateIntegrationToken(ctx context.Context, integrationId Integ
 // Corresponds with DELETE /integrations/{integration_id}/tokens/{token_id} (the `DeleteIntegrationToken` operationId).
 func (c *Client) DeleteIntegrationToken(ctx context.Context, integrationId IntegrationId, tokenId TokenId, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDeleteIntegrationTokenRequest(c.Server, integrationId, tokenId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// TestMappingWithBody Try a mapping expression on a payload
+//
+// Reads the payload as an integration with this expression would, and
+// stores nothing. Takes no `Idempotency-Key`, because a repetition has
+// no effect.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /mapping_tests (the `TestMapping` operationId).
+func (c *Client) TestMappingWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewTestMappingRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// TestMapping Try a mapping expression on a payload
+//
+// Reads the payload as an integration with this expression would, and
+// stores nothing. Takes no `Idempotency-Key`, because a repetition has
+// no effect.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /mapping_tests (the `TestMapping` operationId).
+func (c *Client) TestMapping(ctx context.Context, body TestMappingJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewTestMappingRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -3559,6 +3721,46 @@ func NewDeleteIntegrationTokenRequest(server string, integrationId IntegrationId
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewTestMappingRequest calls the generic TestMapping builder with application/json body
+func NewTestMappingRequest(server string, body TestMappingJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewTestMappingRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewTestMappingRequestWithBody constructs an http.Request for the TestMapping method, with any body, and a specified content type
+func NewTestMappingRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/mapping_tests"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -5421,6 +5623,28 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with DELETE /integrations/{integration_id}/tokens/{token_id} (the `DeleteIntegrationToken` operationId).
 	DeleteIntegrationTokenWithResponse(ctx context.Context, integrationId IntegrationId, tokenId TokenId, reqEditors ...RequestEditorFn) (*DeleteIntegrationTokenResponse, error)
 
+	// TestMappingWithBodyWithResponse Try a mapping expression on a payload
+	//
+	// Reads the payload as an integration with this expression would, and
+	// stores nothing. Takes no `Idempotency-Key`, because a repetition has
+	// no effect.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /mapping_tests (the `TestMapping` operationId).
+	TestMappingWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*TestMappingResponse, error)
+
+	// TestMappingWithResponse Try a mapping expression on a payload
+	//
+	// Reads the payload as an integration with this expression would, and
+	// stores nothing. Takes no `Idempotency-Key`, because a repetition has
+	// no effect.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /mapping_tests (the `TestMapping` operationId).
+	TestMappingWithResponse(ctx context.Context, body TestMappingJSONRequestBody, reqEditors ...RequestEditorFn) (*TestMappingResponse, error)
+
 	// ListSchedulesWithResponse List schedules
 	//
 	// Returns the schedules of the organization, ordered by identifier, one page at a time.
@@ -7153,6 +7377,110 @@ func (r DeleteIntegrationTokenResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r DeleteIntegrationTokenResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// TestMappingResponse429Headers the declared response headers of an HTTP 429 response for TestMapping
+type TestMappingResponse429Headers struct {
+	RetryAfter *int32
+}
+
+// TestMappingResponse503Headers the declared response headers of an HTTP 503 response for TestMapping
+type TestMappingResponse503Headers struct {
+	RetryAfter *int32
+}
+
+type TestMappingResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *MappingTestResult
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *ContentTooLarge
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *UnprocessableContent
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *TooManyRequests
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *ServiceUnavailable
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *TestMappingResponse429Headers
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *TestMappingResponse503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r TestMappingResponse) GetJSON200() *MappingTestResult {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r TestMappingResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r TestMappingResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r TestMappingResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r TestMappingResponse) GetApplicationproblemJSON413() *ContentTooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r TestMappingResponse) GetApplicationproblemJSON422() *UnprocessableContent {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r TestMappingResponse) GetApplicationproblemJSON429() *TooManyRequests {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r TestMappingResponse) GetApplicationproblemJSON503() *ServiceUnavailable {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r TestMappingResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r TestMappingResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r TestMappingResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r TestMappingResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -10548,6 +10876,40 @@ func (c *ClientWithResponses) DeleteIntegrationTokenWithResponse(ctx context.Con
 	return ParseDeleteIntegrationTokenResponse(rsp)
 }
 
+// TestMappingWithBodyWithResponse Try a mapping expression on a payload
+//
+// Reads the payload as an integration with this expression would, and
+// stores nothing. Takes no `Idempotency-Key`, because a repetition has
+// no effect.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /mapping_tests (the `TestMapping` operationId).
+func (c *ClientWithResponses) TestMappingWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*TestMappingResponse, error) {
+	rsp, err := c.TestMappingWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseTestMappingResponse(rsp)
+}
+
+// TestMappingWithResponse Try a mapping expression on a payload
+//
+// Reads the payload as an integration with this expression would, and
+// stores nothing. Takes no `Idempotency-Key`, because a repetition has
+// no effect.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /mapping_tests (the `TestMapping` operationId).
+func (c *ClientWithResponses) TestMappingWithResponse(ctx context.Context, body TestMappingJSONRequestBody, reqEditors ...RequestEditorFn) (*TestMappingResponse, error) {
+	rsp, err := c.TestMapping(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseTestMappingResponse(rsp)
+}
+
 // ListSchedulesWithResponse List schedules
 //
 // Returns the schedules of the organization, ordered by identifier, one page at a time.
@@ -12443,6 +12805,104 @@ func ParseDeleteIntegrationTokenResponse(rsp *http.Response) (*DeleteIntegration
 		response.Headers429 = &headers
 	case rsp.StatusCode == 503:
 		var headers DeleteIntegrationTokenResponse503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseTestMappingResponse parses an HTTP response from a TestMappingWithResponse call
+func ParseTestMappingResponse(rsp *http.Response) (*TestMappingResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &TestMappingResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MappingTestResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest ContentTooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest UnprocessableContent
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest TooManyRequests
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers TestMappingResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	case rsp.StatusCode == 503:
+		var headers TestMappingResponse503Headers
 		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
 			var value int32
 			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {

@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-24. Acceptance is tracked by task EXC-110 (milestone M0), which merges this ADR with the repository skeleton; the lint rules are task EXC-064. The skeleton exists: `cmd/excubitor`, `migrations`, `internal/app`, `internal/clock`, `internal/importer`, `internal/notify`, `internal/platform/db`, `internal/platform/obs`, `internal/platform/queue`, `internal/store` and `internal/version`. The rest of the tree below is a plan.
+Proposed, 2026-12-24. Acceptance is tracked by task EXC-110 (milestone M0), which merges this ADR with the repository skeleton; the lint rules are task EXC-064. The skeleton exists: `cmd/excubitor`, `migrations`, `internal/app`, `internal/clock`, `internal/expr`, `internal/importer`, `internal/notify`, `internal/platform/db`, `internal/platform/obs`, `internal/platform/queue`, `internal/store` and `internal/version`. The rest of the tree below is a plan.
 
 ## Context
 

@@ -111,7 +111,7 @@ func (q *Queries) ListUnprocessedEvents(ctx context.Context, arg ListUnprocessed
 }
 
 const lockIntegrationWithEvents = `-- name: LockIntegrationWithEvents :one
-SELECT i.id
+SELECT i.id, i.source_type, i.mapping_expression
 FROM integration AS i
 WHERE i.organization_id = $1
   AND EXISTS (
@@ -123,18 +123,24 @@ LIMIT 1
 FOR NO KEY UPDATE OF i SKIP LOCKED
 `
 
+type LockIntegrationWithEventsRow struct {
+	ID                string
+	SourceType        string
+	MappingExpression *string
+}
+
 // Locks one integration that has work, so that two engines never mix up the
 // order of its events.
-func (q *Queries) LockIntegrationWithEvents(ctx context.Context, organizationID string) (string, error) {
+func (q *Queries) LockIntegrationWithEvents(ctx context.Context, organizationID string) (LockIntegrationWithEventsRow, error) {
 	row := q.db.QueryRow(ctx, lockIntegrationWithEvents, organizationID)
-	var id string
-	err := row.Scan(&id)
-	return id, err
+	var i LockIntegrationWithEventsRow
+	err := row.Scan(&i.ID, &i.SourceType, &i.MappingExpression)
+	return i, err
 }
 
 const markEventProcessed = `-- name: MarkEventProcessed :exec
 UPDATE alert_event
-SET processed_at = $4, outcome = $5, mapping_error = $6
+SET processed_at = $4, outcome = $5, normalized = $6, mapping_error = $7
 WHERE organization_id = $1 AND id = $2 AND received_at = $3
 `
 
@@ -144,6 +150,7 @@ type MarkEventProcessedParams struct {
 	ReceivedAt     time.Time
 	ProcessedAt    *time.Time
 	Outcome        *string
+	Normalized     []byte
 	MappingError   *string
 }
 
@@ -154,6 +161,7 @@ func (q *Queries) MarkEventProcessed(ctx context.Context, arg MarkEventProcessed
 		arg.ReceivedAt,
 		arg.ProcessedAt,
 		arg.Outcome,
+		arg.Normalized,
 		arg.MappingError,
 	)
 	return err

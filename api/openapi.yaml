@@ -1222,6 +1222,43 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
+  /mapping_tests:
+    post:
+      tags: [integrations]
+      operationId: testMapping
+      summary: Try a mapping expression on a payload
+      description: |
+        Reads the payload as an integration with this expression would, and
+        stores nothing. Takes no `Idempotency-Key`, because a repetition has
+        no effect.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MappingTest'
+      responses:
+        '200':
+          description: The alert, or the reason why there is none.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MappingTestResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/ContentTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
   /ingest/generic:
     post:
       tags: [ingest]
@@ -2212,6 +2249,13 @@ components:
           type: string
           description: The format of the payloads.
           enum: [generic, alertmanager, grafana]
+        mapping_expression:
+          type: string
+          description: |
+            A CEL expression that makes an `Alert` out of `payload`, for
+            example `Alert{title: payload.name}`. Absent if the
+            source type decides how a payload is read.
+          maxLength: 10000
         created_at:
           type: string
           format: date-time
@@ -2236,6 +2280,13 @@ components:
           type: string
           description: The format of the payloads.
           enum: [generic, alertmanager, grafana]
+        mapping_expression:
+          type: string
+          description: |
+            A CEL expression that makes an `Alert` out of `payload`, for
+            example `Alert{title: payload.name}`. Without it the
+            source type decides how a payload is read.
+          maxLength: 10000
 
     IntegrationUpdate:
       type: object
@@ -2249,6 +2300,13 @@ components:
           description: Unique within the organization.
           minLength: 1
           maxLength: 100
+        mapping_expression:
+          type: string
+          description: |
+            A CEL expression that makes an `Alert` out of `payload`, for
+            example `Alert{title: payload.name}`. An empty text
+            lets the source type decide again.
+          maxLength: 10000
 
     IntegrationList:
       type: object
@@ -2261,6 +2319,53 @@ components:
         next_cursor:
           type: string
           description: Pass it as `cursor` to get the next page. Absent on the last page.
+
+    MappingTest:
+      type: object
+      required: [mapping_expression, payload]
+      properties:
+        mapping_expression:
+          type: string
+          description: The CEL expression to try. A mistake in it is a 422 with its line and column.
+          minLength: 1
+          maxLength: 10000
+        payload:
+          type: string
+          description: The body as the source sends it.
+
+    MappingTestResult:
+      type: object
+      properties:
+        alert:
+          $ref: '#/components/schemas/NormalizedAlert'
+        error:
+          type: string
+          description: Why the payload gives no alert. Absent if it gives one.
+
+    NormalizedAlert:
+      type: object
+      required: [title, severity, status, labels, fingerprint]
+      properties:
+        title:
+          type: string
+        severity:
+          type: string
+          description: Critical, unless the expression gives another of these values.
+          enum: [critical, warning, info]
+        status:
+          type: string
+          description: Firing, unless the expression gives `resolved`.
+          enum: [firing, resolved]
+        labels:
+          type: object
+          description: Names with a text each.
+          additionalProperties: true
+        fingerprint:
+          type: string
+          description: |
+            Alerts of an integration with the same fingerprint are the same
+            alert. By default it is a hash of the labels, or of the title if
+            there are none.
 
     IntegrationToken:
       type: object

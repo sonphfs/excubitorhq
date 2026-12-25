@@ -31,6 +31,7 @@ Compatibility endpoints that follow another vendor's format, such as the PagerDu
 - `schedules` with full CRUD, and their overrides: list, create, delete. The fields of a rotation are those of the [DST specification](../specs/schedule-dst.md).
 - `/schedules/{schedule_id}/on_call`: who is on call now or at an instant in the next 90 days, or was on call at one since the schedule was created, with a warning for everyone who has a shift in the next 24 hours and no verified paging channel.
 - `integrations` with full CRUD, and their tokens: list, create, revoke. A new token can end the others after an overlap of up to 7 days. The answer that creates a token is the only one that shows it, so that operation takes no `Idempotency-Key`: the stored answer would keep the token in readable form.
+- The `mapping_expression` of an integration, checked on save: a mistake is a 422 that gives the line and the column. `POST /mapping_tests` tries an expression on a payload and stores nothing. A payload that gives no alert is a 200 with the reason, because the test itself has worked.
 - The members of a team: list, add or change with `PUT`, remove. A member is a `manager` or a `member`; what a manager may do is decided with EXC-228.
 - The contact methods of a user: list, create, delete. The API adds email addresses only; a Telegram account is linked by its owner (EXC-214). Until EXC-228, every caller of the organization can read them.
 - The three ingest endpoints of task EXC-151 as stubs that return 202: `/ingest/generic`, `/ingest/alertmanager` and `/ingest/grafana`. Their request body is a free-form JSON object.
@@ -72,4 +73,4 @@ The tests in `internal/httpapi` reject everything else. They also check that eve
 5. **Problem types.** `type` is `about:blank` for now, and `code` tells the kind: `malformed_request`, `invalid_field`, `unauthenticated`, `not_found`, `method_not_allowed`, `name_taken`, `email_taken`, `contact_method_exists`, `in_use`, `override_overlaps`, `idempotency_key_in_use`, `idempotency_key_reused`, `body_too_large`, `unavailable`. Whether each gets a URI of its own is open.
 6. **Limits.** The default and maximum page size (50 and 200 in the skeleton) and field lengths are placeholders.
 7. **Concurrent updates.** No `ETag` or `If-Match` is defined.
-8. **Every other resource**, the sign-in endpoints and the expression test API. They arrive with their M1a tasks.
+8. **Every other resource** and the sign-in endpoints. They arrive with their M1a tasks.

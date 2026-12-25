@@ -74,10 +74,14 @@ type Event struct {
 	ID         int64
 	ReceivedAt time.Time
 	Payload    []byte
+	// How the integration reads it.
+	SourceType        string
+	MappingExpression string // empty if the source type decides
 }
 
 // Decision is what the engine makes of an event.
 type Decision struct {
+	Alert        []byte // the normalized alert in JSON; nil if there is none
 	MappingError string // set when the payload could not be read
 	Channel      string
 	Recipient    string
@@ -93,7 +97,7 @@ type Decision struct {
 func (s *Store) ProcessInbox(ctx context.Context, organizationID string, now time.Time, limit int32, decide func(Event) Decision) (int, error) {
 	count := 0
 	err := s.inTx(ctx, func(q *gen.Queries) error {
-		integrationID, err := q.LockIntegrationWithEvents(ctx, organizationID)
+		integration, err := q.LockIntegrationWithEvents(ctx, organizationID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -101,13 +105,16 @@ func (s *Store) ProcessInbox(ctx context.Context, organizationID string, now tim
 			return err
 		}
 		rows, err := q.ListUnprocessedEvents(ctx, gen.ListUnprocessedEventsParams{
-			OrganizationID: organizationID, IntegrationID: integrationID, MaxRows: limit,
+			OrganizationID: organizationID, IntegrationID: integration.ID, MaxRows: limit,
 		})
 		if err != nil {
 			return err
 		}
 		for _, row := range rows {
-			event := Event{ID: row.ID, ReceivedAt: row.ReceivedAt, Payload: row.RawPayload}
+			event := Event{
+				ID: row.ID, ReceivedAt: row.ReceivedAt, Payload: row.RawPayload,
+				SourceType: integration.SourceType, MappingExpression: orEmpty(integration.MappingExpression),
+			}
 			if err := saveDecision(ctx, q, organizationID, now, event, decide(event)); err != nil {
 				return err
 			}
@@ -135,6 +142,6 @@ func saveDecision(ctx context.Context, q *gen.Queries, organizationID string, no
 	}
 	return q.MarkEventProcessed(ctx, gen.MarkEventProcessedParams{
 		OrganizationID: organizationID, ID: e.ID, ReceivedAt: e.ReceivedAt,
-		ProcessedAt: &now, Outcome: &outcome, MappingError: orNull(d.MappingError),
+		ProcessedAt: &now, Outcome: &outcome, Normalized: d.Alert, MappingError: orNull(d.MappingError),
 	})
 }

@@ -17,7 +17,7 @@ SELECT added.id, pg_notify('excubitor_inbox', '')::text AS hint FROM added ORDER
 -- Locks one integration that has work, so that two engines never mix up the
 -- order of its events.
 -- name: LockIntegrationWithEvents :one
-SELECT i.id
+SELECT i.id, i.source_type, i.mapping_expression
 FROM integration AS i
 WHERE i.organization_id = @organization_id
   AND EXISTS (
@@ -37,5 +37,5 @@ LIMIT @max_rows;
 
 -- name: MarkEventProcessed :exec
 UPDATE alert_event
-SET processed_at = $4, outcome = $5, mapping_error = $6
+SET processed_at = $4, outcome = $5, normalized = $6, mapping_error = $7
 WHERE organization_id = $1 AND id = $2 AND received_at = $3;
