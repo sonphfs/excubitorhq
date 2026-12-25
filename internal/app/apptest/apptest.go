@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sonphfs/excubitorhq/internal/app/engine"
+	"github.com/sonphfs/excubitorhq/internal/app/ingest"
 	"github.com/sonphfs/excubitorhq/internal/app/notifier"
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/escalation"
@@ -45,19 +46,45 @@ type Cluster struct {
 	exec     func(t testing.TB, sql string, args ...any)
 }
 
-// Replica runs the roles engine and notifier on its own connections.
+// Replica runs the roles ingest, without its HTTP server, engine and
+// notifier on its own connections.
 type Replica struct {
 	// Channel receives what this replica sends.
 	Channel *notifytest.Channel
 
-	stop    func()
-	stopped bool
+	events    *ingest.Batcher
+	stop      func()
+	loseStore func()
+	stopped   bool
 }
 
 // Stop ends the replica the way SIGTERM does and waits for it.
 func (r *Replica) Stop() {
 	r.stop()
 	r.stopped = true
+}
+
+// Kill ends the replica the way SIGKILL does: from now on nothing it does
+// reaches the database. A send that the test holds goes on until release,
+// and its result is lost, as if the provider had answered a dead process.
+// Call it while the cluster is at rest. Pass nil if nothing is held.
+func (r *Replica) Kill(release func()) {
+	r.loseStore()
+	if release != nil {
+		release()
+	}
+	r.Stop()
+}
+
+// Alert stores an alert through the role ingest of this replica. It returns
+// when the source would get its 202, and may run at the same time as others.
+func (r *Replica) Alert(ctx context.Context, title string, at time.Time) error {
+	_, err := r.events.Insert(ctx, store.Default.OrganizationID, newEvent(title, at))
+	return err
+}
+
+func newEvent(title string, at time.Time) store.NewEvent {
+	return store.NewEvent{IntegrationID: store.Default.ID, ReceivedAt: at, ContentType: "application/json", Payload: fmt.Appendf(nil, `{"title":%q}`, title)}
 }
 
 // Connection says how the replicas of a cluster reach the database.
@@ -129,7 +156,7 @@ func (c *Cluster) start(t testing.TB, name, databaseURL string, connection Conne
 	t.Cleanup(pool.Close)
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	s := store.New(pool)
-	r := &Replica{Channel: notifytest.New(c.Clock)}
+	r := &Replica{Channel: notifytest.New(c.Clock), events: ingest.NewBatcher(s), loseStore: pool.Close}
 	logger := slog.New(slog.NewTextHandler(t.Output(), nil)).With("replica", name)
 	hints := func(channel string) <-chan struct{} {
 		if connection != WithHints {
@@ -156,6 +183,7 @@ func (c *Cluster) start(t testing.TB, name, databaseURL string, connection Conne
 	for _, run := range roles {
 		running.Go(func() { _ = run(ctx) }) // always the error of ctx
 	}
+	running.Go(func() { r.events.Run(ctx) })
 	r.stop = func() { cancel(); running.Wait() }
 	t.Cleanup(r.stop)
 	return r
@@ -195,9 +223,7 @@ func (c *Cluster) Escalate(t testing.TB, repeat int, accounts ...string) []strin
 // Alert stores an alert, as the role ingest does before it answers 202.
 func (c *Cluster) Alert(t testing.TB, title string) {
 	t.Helper()
-	payload := fmt.Appendf(nil, `{"title":%q}`, title)
-	event := store.NewEvent{IntegrationID: store.Default.ID, ReceivedAt: c.Clock.Now(), ContentType: "application/json", Payload: payload}
-	if _, err := c.Store.InsertEvents(t.Context(), store.Default.OrganizationID, []store.NewEvent{event}); err != nil {
+	if _, err := c.Store.InsertEvents(t.Context(), store.Default.OrganizationID, []store.NewEvent{newEvent(title, c.Clock.Now())}); err != nil {
 		t.Fatal(err)
 	}
 }
