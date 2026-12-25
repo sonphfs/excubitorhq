@@ -1,0 +1,69 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+-- name: InsertSchedule :exec
+INSERT INTO schedule (organization_id, id, team_id, name, time_zone, created_at, updated_at)
+VALUES (@organization_id, @id, @team_id, @name, @time_zone, @created_at, @created_at);
+
+-- name: LockSchedule :one
+SELECT id FROM schedule WHERE organization_id = @organization_id AND id = @id FOR UPDATE;
+
+-- name: UpdateSchedule :exec
+UPDATE schedule SET team_id = $3, name = $4, time_zone = $5, updated_at = $6
+WHERE organization_id = $1 AND id = $2;
+
+-- name: DeleteSchedule :execrows
+DELETE FROM schedule WHERE organization_id = @organization_id AND id = @id;
+
+-- name: DeleteScheduleLayers :exec
+DELETE FROM schedule_layer WHERE organization_id = @organization_id AND schedule_id = @schedule_id;
+
+-- name: InsertScheduleLayer :exec
+INSERT INTO schedule_layer (organization_id, schedule_id, position, frequency, start_date, handover_time)
+VALUES (@organization_id, @schedule_id, 0, @frequency, @start_date, @handover_time);
+
+-- name: InsertScheduleParticipant :exec
+INSERT INTO schedule_participant (organization_id, schedule_id, layer_position, position, user_id)
+VALUES (@organization_id, @schedule_id, 0, @position, @user_id);
+
+-- One statement reads the schedule with its rotation, so it never sees half
+-- of a change.
+-- name: GetSchedule :one
+SELECT sqlc.embed(s), sqlc.embed(l), array_agg(p.user_id::text ORDER BY p.position)::text[] AS participants
+FROM schedule AS s
+JOIN schedule_layer AS l ON l.organization_id = s.organization_id AND l.schedule_id = s.id
+JOIN schedule_participant AS p
+    ON p.organization_id = l.organization_id AND p.schedule_id = l.schedule_id AND p.layer_position = l.position
+WHERE s.organization_id = @organization_id AND s.id = @id
+GROUP BY s.organization_id, s.id, l.organization_id, l.schedule_id, l.position;
+
+-- name: ListSchedules :many
+SELECT sqlc.embed(s), sqlc.embed(l), array_agg(p.user_id::text ORDER BY p.position)::text[] AS participants
+FROM schedule AS s
+JOIN schedule_layer AS l ON l.organization_id = s.organization_id AND l.schedule_id = s.id
+JOIN schedule_participant AS p
+    ON p.organization_id = l.organization_id AND p.schedule_id = l.schedule_id AND p.layer_position = l.position
+WHERE s.organization_id = @organization_id AND s.id::text > @after_id::text
+GROUP BY s.organization_id, s.id, l.organization_id, l.schedule_id, l.position
+ORDER BY s.id::text
+LIMIT @max_rows;
+
+-- name: InsertOverride :one
+INSERT INTO schedule_override (organization_id, id, schedule_id, user_id, starts_at, ends_at, created_at)
+VALUES (@organization_id, @id, @schedule_id, @user_id, @starts_at, @ends_at, @created_at)
+RETURNING *;
+
+-- name: CountOverlappingOverrides :one
+SELECT count(*) FROM schedule_override
+WHERE organization_id = @organization_id AND schedule_id = @schedule_id AND starts_at < @ends_at AND ends_at > @starts_at;
+
+-- The overrides that end after an instant, in order. Those of a schedule do
+-- not overlap, so the order of their ends is that of their starts.
+-- name: ListOverrides :many
+SELECT * FROM schedule_override
+WHERE organization_id = @organization_id AND schedule_id = @schedule_id AND ends_at > @after_end
+ORDER BY ends_at
+LIMIT @max_rows;
+
+-- name: DeleteOverride :execrows
+DELETE FROM schedule_override
+WHERE organization_id = @organization_id AND schedule_id = @schedule_id AND id = @id;

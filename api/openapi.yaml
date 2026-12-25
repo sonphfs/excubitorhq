@@ -41,6 +41,8 @@ tags:
     description: The people of the organization and how to reach them.
   - name: services
     description: What alerts are about. A service belongs to one team.
+  - name: schedules
+    description: Who is on call, and when.
   - name: ingest
     description: Alert ingest. Called by monitoring tools with an integration token.
 
@@ -687,6 +689,256 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
+  /schedules:
+    get:
+      tags: [schedules]
+      operationId: listSchedules
+      summary: List schedules
+      description: Returns the schedules of the organization, ordered by identifier, one page at a time.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: One page of schedules.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScheduleList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags: [schedules]
+      operationId: createSchedule
+      summary: Create a schedule
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScheduleCreate'
+      responses:
+        '201':
+          description: The schedule was created.
+          headers:
+            Location:
+              description: URL of the new schedule.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Schedule'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/ContentTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /schedules/{schedule_id}:
+    parameters:
+      - $ref: '#/components/parameters/ScheduleId'
+    get:
+      tags: [schedules]
+      operationId: getSchedule
+      summary: Get a schedule
+      responses:
+        '200':
+          description: The schedule.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Schedule'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    patch:
+      tags: [schedules]
+      operationId: updateSchedule
+      summary: Update a schedule
+      description: |
+        Changes only the fields present in the request body. `rotation` is
+        replaced as a whole. The change takes effect immediately.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScheduleUpdate'
+      responses:
+        '200':
+          description: The schedule after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Schedule'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/ContentTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags: [schedules]
+      operationId: deleteSchedule
+      summary: Delete a schedule
+      responses:
+        '204':
+          description: The schedule and its overrides were deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /schedules/{schedule_id}/overrides:
+    parameters:
+      - $ref: '#/components/parameters/ScheduleId'
+    get:
+      tags: [schedules]
+      operationId: listOverrides
+      summary: List the overrides of a schedule
+      description: Returns the overrides that have not ended yet, in the order of time.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: One page of overrides.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OverrideList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags: [schedules]
+      operationId: createOverride
+      summary: Create an override
+      description: |
+        Puts a user on call for a time, in place of the rotation. It takes
+        effect immediately. An override that overlaps another one of the
+        schedule is refused with 409.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OverrideCreate'
+      responses:
+        '201':
+          description: The override was created.
+          headers:
+            Location:
+              description: URL of the new override.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Override'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/ContentTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /schedules/{schedule_id}/overrides/{override_id}:
+    parameters:
+      - $ref: '#/components/parameters/ScheduleId'
+      - $ref: '#/components/parameters/OverrideId'
+    delete:
+      tags: [schedules]
+      operationId: deleteOverride
+      summary: Delete an override
+      responses:
+        '204':
+          description: The override was deleted. The rotation applies again.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
   /ingest/generic:
     post:
       tags: [ingest]
@@ -854,6 +1106,22 @@ components:
       in: path
       required: true
       description: Identifier of the service.
+      schema:
+        type: string
+        format: uuid
+    ScheduleId:
+      name: schedule_id
+      in: path
+      required: true
+      description: Identifier of the schedule.
+      schema:
+        type: string
+        format: uuid
+    OverrideId:
+      name: override_id
+      in: path
+      required: true
+      description: Identifier of the override.
       schema:
         type: string
         format: uuid
@@ -1293,6 +1561,164 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Service'
+        next_cursor:
+          type: string
+          description: Pass it as `cursor` to get the next page. Absent on the last page.
+
+    Rotation:
+      type: object
+      description: |
+        People who take turns. See docs/specs/schedule-dst.md for the
+        handovers around a clock change.
+      required: [type, handover_time, start_date, participants]
+      properties:
+        type:
+          type: string
+          enum: [daily, weekly]
+        handover_time:
+          type: string
+          description: Local time in the form 09:30.
+        handover_weekday:
+          type: string
+          description: Required for weekly, not allowed for daily.
+          enum: [monday, tuesday, wednesday, thursday, friday, saturday, sunday]
+        start_date:
+          type: string
+          description: |
+            Local date of the first handover in the form 2027-03-14. Nobody
+            is on call before it. For weekly it falls on handover_weekday.
+        participants:
+          type: array
+          description: Identifiers of 1 to 100 users, in order. A user may appear more than once.
+          items:
+            type: string
+            format: uuid
+
+    Schedule:
+      type: object
+      required: [id, team_id, name, time_zone, rotation, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        team_id:
+          type: string
+          format: uuid
+          description: The team that owns the schedule.
+        name:
+          type: string
+          description: Unique within the team.
+          minLength: 1
+          maxLength: 100
+        time_zone:
+          type: string
+          description: IANA name, such as Europe/Berlin, or UTC. The rotation is local to it.
+        rotation:
+          $ref: '#/components/schemas/Rotation'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ScheduleCreate:
+      type: object
+      required: [team_id, name, time_zone, rotation]
+      properties:
+        team_id:
+          type: string
+          format: uuid
+          description: The team that owns the schedule.
+        name:
+          type: string
+          description: Unique within the team.
+          minLength: 1
+          maxLength: 100
+        time_zone:
+          type: string
+          description: IANA name, such as Europe/Berlin, or UTC. The rotation is local to it.
+        rotation:
+          $ref: '#/components/schemas/Rotation'
+
+    ScheduleUpdate:
+      type: object
+      properties:
+        team_id:
+          type: string
+          format: uuid
+          description: The team that owns the schedule.
+        name:
+          type: string
+          description: Unique within the team.
+          minLength: 1
+          maxLength: 100
+        time_zone:
+          type: string
+          description: IANA name, such as Europe/Berlin, or UTC. The rotation is local to it.
+        rotation:
+          $ref: '#/components/schemas/Rotation'
+
+    ScheduleList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Schedule'
+        next_cursor:
+          type: string
+          description: Pass it as `cursor` to get the next page. Absent on the last page.
+
+    Override:
+      type: object
+      required: [id, user_id, start, end, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+          description: Who is on call.
+        start:
+          type: string
+          format: date-time
+          description: Any offset is accepted. The answer is in UTC.
+        end:
+          type: string
+          format: date-time
+          description: The first instant after the override.
+        created_at:
+          type: string
+          format: date-time
+
+    OverrideCreate:
+      type: object
+      required: [user_id, start, end]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+          description: Who is on call.
+        start:
+          type: string
+          format: date-time
+          description: Any offset is accepted. The answer is in UTC.
+        end:
+          type: string
+          format: date-time
+          description: The first instant after the override.
+
+    OverrideList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Override'
         next_cursor:
           type: string
           description: Pass it as `cursor` to get the next page. Absent on the last page.

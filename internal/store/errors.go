@@ -5,6 +5,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -16,6 +17,8 @@ var (
 	// ErrNoReference means that a row which the new one names does not exist
 	// in the organization.
 	ErrNoReference = errors.New("a row that this one refers to does not exist")
+	// ErrNoUser is an ErrNoReference whose missing row is a user.
+	ErrNoUser = fmt.Errorf("%w: user", ErrNoReference)
 	// ErrInUse means that another row still refers to the one to delete.
 	ErrInUse = errors.New("the row is in use")
 	// ErrTaken means that another row has the name, the email address or
@@ -34,6 +37,9 @@ func translate(err error) error {
 		case "23505": // unique_violation
 			return ErrTaken
 		case "23503": // foreign_key_violation
+			if strings.HasSuffix(e.ConstraintName, "_user_id_fkey") {
+				return ErrNoUser
+			}
 			return ErrNoReference
 		}
 	}

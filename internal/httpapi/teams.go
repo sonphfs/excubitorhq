@@ -26,7 +26,7 @@ func teamError(ctx context.Context, err error) error {
 	case errors.Is(err, store.ErrTaken):
 		return newProblem(ctx, http.StatusConflict, "name_taken", "Another team has this name.")
 	case errors.Is(err, store.ErrInUse):
-		return newProblem(ctx, http.StatusConflict, "in_use", "The team still owns a service.")
+		return newProblem(ctx, http.StatusConflict, "in_use", "The team still owns a service or a schedule.")
 	}
 	return err
 }

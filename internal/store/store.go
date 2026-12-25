@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"reflect"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -43,8 +44,9 @@ func (s *Store) within(ctx context.Context, do func(tx *Store) error) error {
 }
 
 // update reads and locks a row, lets change edit it, and writes it. A row
-// that change leaves as it is keeps its update time.
-func update[T comparable](ctx context.Context, s *Store, change func(*T), read func(*gen.Queries) (T, error), write func(*gen.Queries, T) (T, error)) (T, error) {
+// that change leaves as it is keeps its update time. Change must replace a
+// slice, not edit its elements.
+func update[T any](ctx context.Context, s *Store, change func(*T), read func(*gen.Queries) (T, error), write func(*gen.Queries, T) (T, error)) (T, error) {
 	var row T
 	err := s.inTx(ctx, func(q *gen.Queries) error {
 		before, err := read(q)
@@ -52,7 +54,7 @@ func update[T comparable](ctx context.Context, s *Store, change func(*T), read f
 			return err
 		}
 		row = before
-		if change(&row); row == before {
+		if change(&row); reflect.DeepEqual(row, before) {
 			return nil
 		}
 		row, err = write(q, row)

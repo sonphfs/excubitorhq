@@ -28,6 +28,7 @@ Compatibility endpoints that follow another vendor's format, such as the PagerDu
 - Three security schemes: `sessionCookie`, `apiToken` and `integrationToken`.
 - Shared components: the `Problem` and `FieldError` schemas, one response per error status, the `Cursor`, `Limit` and `Idempotency-Key` parameters, and the `Retry-After` header.
 - `teams`, `users` and `services` with full CRUD: list, create, get, update, delete.
+- `schedules` with full CRUD, and their overrides: list, create, delete. The fields of a rotation are those of the [DST specification](../specs/schedule-dst.md).
 - The members of a team: list, add or change with `PUT`, remove. A member is a `manager` or a `member`; what a manager may do is decided with EXC-228.
 - The contact methods of a user: list, create, delete. The API adds email addresses only; a Telegram account is linked by its owner (EXC-214). Until EXC-228, every caller of the organization can read them.
 - The three ingest endpoints of task EXC-151 as stubs that return 202: `/ingest/generic`, `/ingest/alertmanager` and `/ingest/grafana`. Their request body is a free-form JSON object.
@@ -66,7 +67,7 @@ The tests in `internal/httpapi` reject everything else. They also check that eve
 2. **Whether `Idempotency-Key` is required.** The system analysis says "for every write". The API accepts it and does not require it. ADR-0014 names `POST`, `PUT` and `DELETE` and is silent on `PATCH`, which the spec uses for updates.
 3. **Ingest of a broken payload.** EXC-151 says it must not return 5xx and must not be lost. Which status it returns is not decided; the skeleton lists only 202 for a stored payload.
 4. **CSRF protection** for requests made with a session cookie, and the cookie name.
-5. **Problem types.** `type` is `about:blank` for now, and `code` tells the kind: `malformed_request`, `invalid_field`, `unauthenticated`, `not_found`, `method_not_allowed`, `name_taken`, `email_taken`, `contact_method_exists`, `in_use`, `idempotency_key_in_use`, `idempotency_key_reused`, `body_too_large`, `unavailable`. Whether each gets a URI of its own is open.
+5. **Problem types.** `type` is `about:blank` for now, and `code` tells the kind: `malformed_request`, `invalid_field`, `unauthenticated`, `not_found`, `method_not_allowed`, `name_taken`, `email_taken`, `contact_method_exists`, `in_use`, `override_overlaps`, `idempotency_key_in_use`, `idempotency_key_reused`, `body_too_large`, `unavailable`. Whether each gets a URI of its own is open.
 6. **Limits.** The default and maximum page size (50 and 200 in the skeleton) and field lengths are placeholders.
 7. **Concurrent updates.** No `ETag` or `If-Match` is defined.
 8. **Every other resource**, the sign-in endpoints, the "who is on call" API and the expression test API. They arrive with their M1a tasks.
