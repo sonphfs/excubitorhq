@@ -10,6 +10,34 @@ import (
 	"time"
 )
 
+const cancelUnwantedPage = `-- name: CancelUnwantedPage :execrows
+UPDATE notification AS n
+SET status = 'cancelled', lease_owner = NULL, lease_expires_at = NULL
+WHERE n.organization_id = $1 AND n.id = $2 AND n.lease_owner = $3 AND n.status = 'sending'
+  AND NOT EXISTS (
+      SELECT FROM escalation_run AS r
+      JOIN alert_group AS g ON g.organization_id = r.organization_id AND g.id = r.alert_group_id
+      WHERE r.organization_id = n.organization_id AND r.id = n.escalation_run_id
+        AND g.status = 'firing' AND NOT g.suppressed AND (r.ended_at IS NULL OR r.end_reason = 'exhausted'))
+`
+
+type CancelUnwantedPageParams struct {
+	OrganizationID string
+	ID             string
+	LeaseOwner     *string
+}
+
+// Drops a page if its group does not fire any more, or if a new run pages
+// for it. The end of a run by itself is no reason: the last step still
+// counts. The caller must hold the lease.
+func (q *Queries) CancelUnwantedPage(ctx context.Context, arg CancelUnwantedPageParams) (int64, error) {
+	result, err := q.db.Exec(ctx, cancelUnwantedPage, arg.OrganizationID, arg.ID, arg.LeaseOwner)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const claimNotifications = `-- name: ClaimNotifications :many
 WITH due AS (
     SELECT p.id
@@ -25,7 +53,8 @@ SET status = 'sending', attempt_count = n.attempt_count + 1,
     lease_owner = $3, lease_expires_at = $4
 FROM due
 WHERE n.organization_id = $1 AND n.id = due.id
-RETURNING n.id, n.channel, n.recipient, n.message, n.attempt_count
+RETURNING n.id, n.channel, n.recipient, n.message, n.attempt_count,
+    (n.escalation_run_id IS NOT NULL AND n.alert_group_id IS NOT NULL)::boolean AS is_page
 `
 
 type ClaimNotificationsParams struct {
@@ -42,6 +71,7 @@ type ClaimNotificationsRow struct {
 	Recipient    string
 	Message      string
 	AttemptCount int32
+	IsPage       bool
 }
 
 // Takes the notifications that are due, and those whose sender disappeared:
@@ -67,6 +97,7 @@ func (q *Queries) ClaimNotifications(ctx context.Context, arg ClaimNotifications
 			&i.Recipient,
 			&i.Message,
 			&i.AttemptCount,
+			&i.IsPage,
 		); err != nil {
 			return nil, err
 		}

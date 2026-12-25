@@ -32,6 +32,7 @@ const (
 // Outbox is the part of the store that the notifier uses.
 type Outbox interface {
 	ClaimNotifications(ctx context.Context, organizationID string, now time.Time, lease time.Duration, limit int32) ([]store.Notification, error)
+	CancelUnwanted(ctx context.Context, organizationID string, n store.Notification) (bool, error)
 	MarkSent(ctx context.Context, organizationID string, n store.Notification, now time.Time, providerMessageID string) error
 	MarkRetry(ctx context.Context, organizationID string, n store.Notification, nextAttempt time.Time, reason string) error
 	MarkFailed(ctx context.Context, organizationID string, n store.Notification, now time.Time, reason string) error
@@ -83,6 +84,13 @@ func (n *Notifier) send(ctx context.Context, item store.Notification) error {
 	defer cancel()
 	logger := n.Logger.With("organization_id", n.OrganizationID, "notification_id", item.ID,
 		"channel", item.Channel, "attempt", item.Attempt)
+
+	if cancelled, err := n.Outbox.CancelUnwanted(ctx, n.OrganizationID, item); err != nil || cancelled {
+		if cancelled {
+			logger.Info("notification cancelled: the alert group does not fire any more")
+		}
+		return err // the lease ends, and then the notification is due again
+	}
 
 	var id string
 	var err error

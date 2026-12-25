@@ -3,6 +3,7 @@
 package apptest
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -203,5 +204,31 @@ func TestAnEscalationSurvivesAReplica(t *testing.T) {
 	run(120)
 	if got := pages(); got != "0 ann, 1 bob, 2 ann" {
 		t.Errorf("pages after the acknowledgement: %s", got)
+	}
+}
+
+// The first criterion of EXC-195: a page that could not go out waits for its
+// next try, and somebody acknowledges in the meantime.
+func TestAnAcknowledgementBeforeTheSend(t *testing.T) {
+	t.Parallel()
+	c := New(t, 1)
+	users := c.Escalate(t, 0, "ann", "bob")
+	c.Replicas[0].Channel.FailNext(errors.New("no network"))
+	c.Alert(t, "the disk is full")
+	c.Tick(t, time.Second)
+	c.Tick(t, time.Second)
+	sent := c.Replicas[0].Channel.Sent()
+	if len(sent) != 1 || c.Statuses(t) != "pending 1" {
+		t.Fatalf("%+v, %s", sent, c.Statuses(t))
+	}
+	_, group, _ := strings.Cut(sent[0].Text, "Alert group: ")
+	if done, err := c.Store.Acknowledge(t.Context(), store.Default.OrganizationID, group, users[0], c.Clock.Now()); err != nil || !done {
+		t.Fatal(done, err)
+	}
+	for range 100 {
+		c.Tick(t, time.Second)
+	}
+	if got := len(c.Replicas[0].Channel.Sent()); got != 1 || c.Statuses(t) != "cancelled 1" {
+		t.Errorf("%d calls of the provider, %s", got, c.Statuses(t))
 	}
 }
