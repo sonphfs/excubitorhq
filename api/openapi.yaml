@@ -37,6 +37,8 @@ servers:
 tags:
   - name: session
     description: Sign in and out with a password.
+  - name: api_tokens
+    description: Tokens with which scripts act for a user.
   - name: teams
     description: Teams own services, schedules and escalation policies.
   - name: users
@@ -178,6 +180,97 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /api_tokens:
+    get:
+      tags: [api_tokens]
+      operationId: listApiTokens
+      summary: List your own API tokens
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: One page of tokens, without the tokens themselves.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiTokenList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags: [api_tokens]
+      operationId: createApiToken
+      summary: Create an API token for yourself
+      description: |
+        The token can do what you can do, and has no end yet. It needs a
+        session: a token cannot create another one. Takes no
+        `Idempotency-Key`: the server does not store the token, so it could
+        not repeat the answer.
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApiTokenCreate'
+      responses:
+        '201':
+          description: The new token. No other answer shows it again.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NewApiToken'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/ContentTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /api_tokens/{api_token_id}:
+    parameters:
+      - $ref: '#/components/parameters/ApiTokenId'
+    delete:
+      tags: [api_tokens]
+      operationId: deleteApiToken
+      summary: Revoke one of your API tokens
+      description: The next request with the token is refused.
+      responses:
+        '204':
+          description: The token no longer works.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '503':
@@ -1953,6 +2046,13 @@ components:
         the last part of the URL.
 
   parameters:
+    ApiTokenId:
+      name: api_token_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     TokenInUrl:
       name: token
       in: path
@@ -2206,6 +2306,57 @@ components:
             $ref: '#/components/schemas/Problem'
 
   schemas:
+    ApiToken:
+      type: object
+      required: [id, name, prefix, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        prefix:
+          type: string
+          description: How the token begins, to tell tokens apart.
+        created_at:
+          type: string
+          format: date-time
+    NewApiToken:
+      type: object
+      required: [id, name, prefix, created_at, token]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        prefix:
+          type: string
+          description: How the token begins, to tell tokens apart.
+        created_at:
+          type: string
+          format: date-time
+        token:
+          type: string
+          description: 'Send it as `Authorization: Bearer <token>`.'
+    ApiTokenCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          description: What the token is for. At most 80 characters.
+    ApiTokenList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApiToken'
+        next_cursor:
+          type: string
+          description: Pass it as `cursor` to get the next page. Absent on the last page.
     SessionCreate:
       type: object
       required: [email, password]
