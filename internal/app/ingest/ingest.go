@@ -7,13 +7,12 @@ package ingest
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,40 +20,60 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
-// Path is the endpoint for the generic format (api/openapi.yaml).
-const Path = "/v1/ingest/generic"
+// Path is where the endpoints begin. After it comes the format, and then the
+// token if the source cannot send a header (api/openapi.yaml).
+const Path = "/v1/ingest/"
 
-// maxPayload is the default body limit of the API contract.
-const maxPayload = 1 << 20
+const (
+	// maxPayload is the default body limit of the API contract.
+	maxPayload = 1 << 20
+	// minToken is shorter than every token. It saves a query.
+	minToken = 32
+)
 
-// EventStore keeps received payloads.
-type EventStore interface {
+// formats are the known sources. The integration decides how the engine reads
+// a payload, not the path: an alert at the wrong path is not lost.
+var formats = []string{"generic", "alertmanager", "grafana"}
+
+// Store finds integrations and keeps received payloads.
+type Store interface {
+	// IntegrationOfToken returns store.ErrNotFound for a token that does not
+	// work.
+	IntegrationOfToken(ctx context.Context, token string, now time.Time) (store.Integration, error)
 	InsertEvent(ctx context.Context, i store.Integration, receivedAt time.Time, contentType string, payload []byte) (int64, error)
 }
 
-// Handler accepts alerts of one integration.
+// Handler accepts alerts on every path that begins with Path.
 type Handler struct {
-	store       EventStore
-	clock       clock.Clock
-	logger      *slog.Logger
-	integration store.Integration
-	tokenHash   [sha256.Size]byte
-}
-
-// NewHandler returns a handler that accepts requests with this token.
-func NewHandler(s EventStore, c clock.Clock, logger *slog.Logger, i store.Integration, token string) *Handler {
-	return &Handler{store: s, clock: c, logger: logger, integration: i, tokenHash: sha256.Sum256([]byte(token))}
+	Store  Store
+	Clock  clock.Clock
+	Logger *slog.Logger
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	format, token, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, Path), "/")
+	if !slices.Contains(formats, format) {
+		problem(w, http.StatusNotFound, "Send alerts to "+Path+"generic, "+Path+"alertmanager or "+Path+"grafana.")
+		return
+	}
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		problem(w, http.StatusMethodNotAllowed, "")
 		return
 	}
-	if !h.authorized(r) {
+	logger := h.Logger.With("request_id", rand.Text())
+	if token == "" {
+		token = bearer(r)
+	}
+	integration, err := h.integration(r.Context(), token)
+	if errors.Is(err, store.ErrNotFound) {
 		w.Header().Set("WWW-Authenticate", "Bearer")
-		problem(w, http.StatusUnauthorized, "Send the integration token as \"Authorization: Bearer <token>\".")
+		problem(w, http.StatusUnauthorized, "Send a valid integration token as \"Authorization: Bearer <token>\", or as the last part of the URL.")
+		return
+	}
+	if err != nil {
+		logger.Error("token not checked", "error", err.Error())
+		unavailable(w)
 		return
 	}
 	payload, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPayload))
@@ -67,13 +86,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	logger := h.logger.With("request_id", rand.Text(),
-		"organization_id", h.integration.OrganizationID, "integration_id", h.integration.ID)
-	id, err := h.store.InsertEvent(r.Context(), h.integration, h.clock.Now(), r.Header.Get("Content-Type"), payload)
+	logger = logger.With("organization_id", integration.OrganizationID, "integration_id", integration.ID)
+	id, err := h.Store.InsertEvent(r.Context(), integration, h.Clock.Now(), r.Header.Get("Content-Type"), payload)
 	if err != nil {
 		logger.Error("event not stored", "error", err.Error())
-		w.Header().Set("Retry-After", "5")
-		problem(w, http.StatusServiceUnavailable, "The alert was not stored. Send it again.")
+		unavailable(w)
 		return
 	}
 	logger.Debug("event stored", "alert_event_id", id)
@@ -82,13 +99,24 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, `{"status":"accepted"}`+"\n") // the event is safe either way
 }
 
-func (h *Handler) authorized(r *http.Request) bool {
-	scheme, token, found := strings.Cut(r.Header.Get("Authorization"), " ")
-	if !found || !strings.EqualFold(scheme, "Bearer") {
-		return false
+func bearer(r *http.Request) string {
+	scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !strings.EqualFold(scheme, "Bearer") {
+		return ""
 	}
-	hash := sha256.Sum256([]byte(token))
-	return subtle.ConstantTimeCompare(hash[:], h.tokenHash[:]) == 1
+	return token
+}
+
+func (h *Handler) integration(ctx context.Context, token string) (store.Integration, error) {
+	if len(token) < minToken {
+		return store.Integration{}, store.ErrNotFound
+	}
+	return h.Store.IntegrationOfToken(ctx, token, h.Clock.Now())
+}
+
+func unavailable(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "5")
+	problem(w, http.StatusServiceUnavailable, "The alert was not stored. Send it again.")
 }
 
 // problem writes an RFC 9457 answer.

@@ -5,6 +5,7 @@ package obs
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http/httptest"
 	"regexp"
@@ -14,6 +15,8 @@ import (
 	"time"
 
 	dto "github.com/prometheus/client_model/go"
+
+	"github.com/sonphfs/excubitorhq/internal/platform/token"
 )
 
 func TestLogLine(t *testing.T) {
@@ -37,6 +40,18 @@ func TestLogLine(t *testing.T) {
 	NewLogger(&out, slog.LevelDebug, true).Debug("shown")
 	if !strings.Contains(out.String(), "level=DEBUG msg=shown") {
 		t.Errorf("text line = %s", out.String())
+	}
+}
+
+func TestLogsHideTokens(t *testing.T) {
+	raw := token.New(token.Integration)
+	for _, text := range []bool{false, true} {
+		var out bytes.Buffer
+		logger := NewLogger(&out, slog.LevelInfo, text).With("with", raw)
+		logger.Info("message "+raw, "url", "/v1/ingest/generic/"+raw, "error", errors.New("bad "+raw), slog.Group("group", "inner", raw))
+		if strings.Contains(out.String(), raw) || strings.Count(out.String(), token.Prefix(raw)+"...") != 5 {
+			t.Errorf("text %t: %s", text, out.String())
+		}
 	}
 }
 

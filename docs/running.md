@@ -10,7 +10,7 @@ The server reads environment variables. `excubitor serve -h` lists them too.
 | --- | --- | --- |
 | `EXCUBITOR_DATABASE_URL` | `migrate`, `serve` | PostgreSQL 16 or later |
 | `EXCUBITOR_DATABASE_POLL_ONLY` | `serve` | `true` if the database is behind PgBouncer in transaction mode. Default `false`. See [below](#behind-pgbouncer) |
-| `EXCUBITOR_INGEST_TOKEN` | role `ingest` | Token that alert sources send. At least 32 characters |
+| `EXCUBITOR_INGEST_TOKEN` | role `ingest` | Token that alert sources send. At least 32 characters. The database keeps only its hash. All replicas need the same value: the one that starts last sets it, and the token before it stops working |
 | `EXCUBITOR_TELEGRAM_BOT_TOKEN` | role `notifier` | Token of your bot |
 | `EXCUBITOR_TELEGRAM_CHAT_ID` | role `engine` | The chat that receives every alert |
 | `EXCUBITOR_LISTEN_ADDRESS` | role `ingest` | Default `:8080` |
@@ -46,6 +46,8 @@ curl -i http://localhost:8080/v1/ingest/generic \
 - `202` means that the alert is committed to the database. It is sent even if the server is killed right after.
 - After any other status, or no answer, send the alert again.
 - A payload without a `title` is sent too, with a note that it could not be read.
+- `/v1/ingest/alertmanager` and `/v1/ingest/grafana` take the webhooks of Alertmanager and Grafana. For now their messages carry the same note, because the server cannot read these formats yet (EXC-157).
+- A source that cannot send a header can put the token at the end of the URL: `/v1/ingest/generic/<token>`. Prefer the header, because a proxy can write URLs to its log.
 - A failed send is repeated after 2 seconds, then after longer waits of up to 5 minutes, or as long as Telegram asks. If Telegram answers 400 or 403 (no such chat, bot blocked), the server gives up on that message and logs an error.
 - After a crash in the middle of a send, the same message can arrive twice ([ADR-0006](adr/0006-notification-delivery-semantics-and-idempotency-key.md)).
 

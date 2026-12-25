@@ -6,11 +6,11 @@ info:
   summary: Design-phase skeleton of the Excubitor REST API.
   description: |
     This document is a design-phase skeleton (backlog task EXC-115). The
-    server answers `/ingest/generic` only: the handlers of the other
-    resources exist, but wait for authentication. Nothing here is stable.
+    server answers the paths under `/ingest` only: the handlers of the
+    other resources exist, but wait for authentication. Nothing here is stable.
 
     It holds the resources that milestone M1a has added so far, and the
-    three alert ingest endpoints of task EXC-151 as stubs.
+    alert ingest endpoints.
 
     Conventions, as proposed for ADR-0014:
 
@@ -978,12 +978,15 @@ paths:
     post:
       tags: [ingest]
       operationId: ingestGeneric
-      summary: Send an alert in the generic format (stub)
+      summary: Send an alert in the generic format
       description: |
-        Stub for task EXC-151. The payload is stored before the response is
-        sent: 202 is returned only after the database commit. The payload is
-        mapped later, off the request path, so this endpoint does not
-        validate its content. The body schema is not yet specified.
+        The payload is stored before the response is sent: 202 is returned
+        only after the database commit. The payload is read later, off the
+        request path. One that cannot be read is accepted too, and reported
+        to a person instead of getting lost.
+
+        The integration of the token decides how the payload is read, not
+        the path. The path names the format for people and for metrics.
       security:
         - integrationToken: []
       requestBody:
@@ -1004,11 +1007,10 @@ paths:
     post:
       tags: [ingest]
       operationId: ingestAlertmanager
-      summary: Receive a Prometheus Alertmanager webhook (stub)
+      summary: Receive a Prometheus Alertmanager webhook
       description: |
-        Stub for task EXC-151. Accepts the webhook payload that Alertmanager
-        sends. Stored before the response, as for the generic endpoint. The
-        body is defined by Alertmanager and is not described here.
+        Takes the body that Alertmanager sends to a `webhook_configs`
+        receiver. The rest is as for the generic endpoint.
       security:
         - integrationToken: []
       requestBody:
@@ -1029,13 +1031,87 @@ paths:
     post:
       tags: [ingest]
       operationId: ingestGrafana
-      summary: Receive a Grafana alerting webhook (stub)
+      summary: Receive a Grafana alerting webhook
       description: |
-        Stub for task EXC-151. Accepts the webhook payload that Grafana
-        alerting sends. Stored before the response, as for the generic
-        endpoint. The body is defined by Grafana and is not described here.
+        Takes the body that a webhook contact point of Grafana sends. The
+        rest is as for the generic endpoint.
       security:
         - integrationToken: []
+      requestBody:
+        $ref: '#/components/requestBodies/IngestPayload'
+      responses:
+        '202':
+          $ref: '#/components/responses/IngestAccepted'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          $ref: '#/components/responses/ContentTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /ingest/generic/{token}:
+    post:
+      tags: [ingest]
+      operationId: ingestGenericByUrl
+      summary: Send an alert in the generic format, with the token in the URL
+      description: |
+        For sources that cannot send a header. Prefer the form with a
+        header: a URL can end up in the logs of a proxy.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/IntegrationToken'
+      requestBody:
+        $ref: '#/components/requestBodies/IngestPayload'
+      responses:
+        '202':
+          $ref: '#/components/responses/IngestAccepted'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          $ref: '#/components/responses/ContentTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /ingest/alertmanager/{token}:
+    post:
+      tags: [ingest]
+      operationId: ingestAlertmanagerByUrl
+      summary: Receive a Prometheus Alertmanager webhook, with the token in the URL
+      description: |
+        For sources that cannot send a header. Prefer the form with a
+        header: a URL can end up in the logs of a proxy.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/IntegrationToken'
+      requestBody:
+        $ref: '#/components/requestBodies/IngestPayload'
+      responses:
+        '202':
+          $ref: '#/components/responses/IngestAccepted'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          $ref: '#/components/responses/ContentTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /ingest/grafana/{token}:
+    post:
+      tags: [ingest]
+      operationId: ingestGrafanaByUrl
+      summary: Receive a Grafana alerting webhook, with the token in the URL
+      description: |
+        For sources that cannot send a header. Prefer the form with a
+        header: a URL can end up in the logs of a proxy.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/IntegrationToken'
       requestBody:
         $ref: '#/components/requestBodies/IngestPayload'
       responses:
@@ -1073,10 +1149,18 @@ components:
       description: |
         Token of one integration, sent as `Authorization: Bearer <token>`.
         It can only send alerts: it is refused on every endpoint outside the
-        `ingest` tag. A form that carries the token in the URL, for sources
-        that cannot set a header, is planned and not yet specified.
+        `ingest` tag. A source that cannot set a header sends the token as
+        the last part of the URL.
 
   parameters:
+    IntegrationToken:
+      name: token
+      in: path
+      required: true
+      description: Token of one integration.
+      schema:
+        type: string
+        minLength: 32
     Cursor:
       name: cursor
       in: query

@@ -3,11 +3,14 @@
 package ingest
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -19,49 +22,80 @@ import (
 
 const token = "a-made-up-token-of-32-characters" //nolint:gosec // not a real token
 
+// fakeStore knows one token.
 type fakeStore struct {
-	payloads []string
-	err      error
+	payloads            []string
+	lookups             int
+	lookupErr, storeErr error
 }
 
-func (s *fakeStore) InsertEvent(_ context.Context, _ store.Integration, _ time.Time, _ string, payload []byte) (int64, error) {
-	if s.err != nil {
-		return 0, s.err
+func (s *fakeStore) IntegrationOfToken(_ context.Context, sent string, _ time.Time) (store.Integration, error) {
+	s.lookups++
+	if s.lookupErr != nil {
+		return store.Integration{}, s.lookupErr
+	}
+	if sent != token {
+		return store.Integration{}, store.ErrNotFound
+	}
+	return store.Default, nil
+}
+
+func (s *fakeStore) InsertEvent(_ context.Context, i store.Integration, _ time.Time, _ string, payload []byte) (int64, error) {
+	if i != store.Default {
+		return 0, errors.New("another integration")
+	}
+	if s.storeErr != nil {
+		return 0, s.storeErr
 	}
 	s.payloads = append(s.payloads, string(payload))
 	return 1, nil
 }
 
 func TestAnswers(t *testing.T) {
+	const good = "Bearer " + token
+	down := errors.New("down: secret detail")
 	for _, tt := range []struct {
-		name, method, auth, body string
-		err                      error
-		want, stored             int
+		name, method, path, auth, body string
+		lookupErr, storeErr            error
+		want, stored                   int
+		lookups                        int
 	}{
-		{name: "accepted", auth: "Bearer " + token, body: `{"title":"x"}`, want: 202, stored: 1},
-		{name: "scheme in lower case", auth: "bearer " + token, body: `{}`, want: 202, stored: 1},
-		{name: "not JSON is kept too", auth: "Bearer " + token, body: `oops`, want: 202, stored: 1},
-		{name: "largest payload", auth: "Bearer " + token, body: strings.Repeat("a", maxPayload), want: 202, stored: 1},
-		{name: "too large", auth: "Bearer " + token, body: strings.Repeat("a", maxPayload+1), want: 413},
-		{name: "no token", want: 401},
-		{name: "wrong token", auth: "Bearer wrong", want: 401},
-		{name: "another scheme", auth: "Basic " + token, want: 401},
-		{name: "wrong method", method: "GET", auth: "Bearer " + token, want: 405},
-		{name: "database down", auth: "Bearer " + token, body: `{}`, err: errors.New("down: secret detail"), want: 503},
+		{name: "accepted", path: "generic", auth: good, body: `{"title":"x"}`, want: 202, stored: 1, lookups: 1},
+		{name: "scheme in lower case", path: "generic", auth: "bearer " + token, body: `{}`, want: 202, stored: 1, lookups: 1},
+		{name: "Alertmanager", path: "alertmanager", auth: good, body: `{}`, want: 202, stored: 1, lookups: 1},
+		{name: "Grafana", path: "grafana", auth: good, body: `{}`, want: 202, stored: 1, lookups: 1},
+		{name: "token in the URL", path: "grafana/" + token, body: `{}`, want: 202, stored: 1, lookups: 1},
+		{name: "the URL wins, a proxy may add a header", path: "generic/" + token, auth: "Basic eDp5", body: `{}`, want: 202, stored: 1, lookups: 1},
+		{name: "not JSON is kept too", path: "generic", auth: good, body: "oops\x00\xff", want: 202, stored: 1, lookups: 1},
+		{name: "cut off JSON", path: "alertmanager", auth: good, body: `{"alerts":[{`, want: 202, stored: 1, lookups: 1},
+		{name: "empty", path: "generic", auth: good, want: 202, stored: 1, lookups: 1},
+		{name: "largest payload", path: "generic", auth: good, body: strings.Repeat("a", maxPayload), want: 202, stored: 1, lookups: 1},
+		{name: "too large", path: "generic", auth: good, body: strings.Repeat("a", maxPayload+1), want: 413, lookups: 1},
+		{name: "no token", path: "generic", want: 401},
+		{name: "short token", path: "generic", auth: "Bearer wrong", want: 401},
+		{name: "wrong token", path: "generic", auth: good + "x", want: 401, lookups: 1},
+		{name: "wrong token in the URL", path: "generic/" + token + "x", auth: good, want: 401, lookups: 1},
+		{name: "another scheme", path: "generic", auth: "Basic " + token, want: 401},
+		{name: "wrong method", method: "GET", path: "generic", auth: good, want: 405},
+		{name: "unknown format", path: "nagios", auth: good, want: 404},
+		{name: "no format", path: "", auth: good, want: 404},
+		{name: "database down before the check", path: "generic", auth: good, body: `{}`, lookupErr: down, want: 503, lookups: 1},
+		{name: "database down after the check", path: "generic", auth: good, body: `{}`, storeErr: down, want: 503, lookups: 1},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			s := &fakeStore{err: tt.err}
-			h := NewHandler(s, clock.NewSystem(), slog.New(slog.DiscardHandler), store.Default, token)
+			s := &fakeStore{lookupErr: tt.lookupErr, storeErr: tt.storeErr}
+			var log bytes.Buffer
+			h := &Handler{Store: s, Clock: clock.NewSystem(), Logger: slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))}
 			method := tt.method
 			if method == "" {
 				method = "POST"
 			}
-			r := httptest.NewRequest(method, Path, strings.NewReader(tt.body))
+			r := httptest.NewRequest(method, Path+tt.path, strings.NewReader(tt.body))
 			r.Header.Set("Authorization", tt.auth)
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, r)
-			if w.Code != tt.want || len(s.payloads) != tt.stored {
-				t.Fatalf("status %d, %d stored; want %d, %d", w.Code, len(s.payloads), tt.want, tt.stored)
+			if w.Code != tt.want || len(s.payloads) != tt.stored || s.lookups != tt.lookups {
+				t.Fatalf("status %d, %d stored, %d lookups; want %d, %d, %d", w.Code, len(s.payloads), s.lookups, tt.want, tt.stored, tt.lookups)
 			}
 			if tt.stored == 1 && s.payloads[0] != tt.body {
 				t.Error("the payload was changed")
@@ -73,17 +107,49 @@ func TestAnswers(t *testing.T) {
 			if got := w.Header().Get("Content-Type"); got != wantType {
 				t.Errorf("content type %s, want %s", got, wantType)
 			}
+			if tt.want == 503 && w.Header().Get("Retry-After") == "" {
+				t.Error("a 503 does not say when to try again")
+			}
 			if strings.Contains(w.Body.String(), "secret detail") {
 				t.Error("the answer shows an internal error")
 			}
+			if strings.Contains(log.String()+w.Body.String(), token) {
+				t.Errorf("the token is in the log or in the answer: %s", log.String())
+			}
 		})
+	}
+}
+
+// The files are what Alertmanager 0.34.1 and Grafana 13.3.2 sent to a
+// webhook, byte for byte.
+func TestRealPayloads(t *testing.T) {
+	for file, path := range map[string]string{
+		"alertmanager-firing": "alertmanager", "alertmanager-resolved": "alertmanager",
+		"grafana-firing": "grafana", "grafana-resolved": "grafana",
+	} {
+		body, err := os.ReadFile("testdata/" + file + ".json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var alert struct{ Status string }
+		if _, want, _ := strings.Cut(file, "-"); json.Unmarshal(body, &alert) != nil || alert.Status != want {
+			t.Errorf("%s has the status %q", file, alert.Status)
+		}
+		s := &fakeStore{}
+		r := httptest.NewRequest("POST", Path+path, bytes.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		(&Handler{Store: s, Clock: clock.NewSystem(), Logger: slog.New(slog.DiscardHandler)}).ServeHTTP(w, r)
+		if w.Code != 202 || len(s.payloads) != 1 || s.payloads[0] != string(body) {
+			t.Errorf("%s: status %d, %d stored", file, w.Code, len(s.payloads))
+		}
 	}
 }
 
 // The handler is written by hand, so this test ties it to the spec.
 func TestTheGeneratedClientCanSendAnAlert(t *testing.T) {
 	s := &fakeStore{}
-	server := httptest.NewServer(NewHandler(s, clock.NewSystem(), slog.New(slog.DiscardHandler), store.Default, token))
+	server := httptest.NewServer(&Handler{Store: s, Clock: clock.NewSystem(), Logger: slog.New(slog.DiscardHandler)})
 	defer server.Close()
 	client, err := apiclient.NewClientWithResponses(server.URL + "/v1")
 	if err != nil {
@@ -108,7 +174,15 @@ func TestTheGeneratedClientCanSendAnAlert(t *testing.T) {
 	if a := accepted.JSON202; a == nil || a.Status != apiclient.Accepted {
 		t.Errorf("answer: %d %s", accepted.StatusCode(), accepted.Body)
 	}
-	if want := `{"labels":{"disk":"a"},"title":"Disk is full"}`; len(s.payloads) != 1 || s.payloads[0] != want {
-		t.Errorf("stored %q, want %q", s.payloads, want)
+	inURL, err := client.IngestAlertmanagerByUrlWithResponse(t.Context(), token, alert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inURL.JSON202 == nil {
+		t.Errorf("token in the URL: %d %s", inURL.StatusCode(), inURL.Body)
+	}
+	want := `{"labels":{"disk":"a"},"title":"Disk is full"}`
+	if len(s.payloads) != 2 || s.payloads[0] != want || s.payloads[1] != want {
+		t.Errorf("stored %q, want %q twice", s.payloads, want)
 	}
 }

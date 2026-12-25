@@ -211,10 +211,11 @@ func (s *spec) operation(at, method string, value any) {
 	if !own {
 		security, _ = s.root["security"].([]any)
 	}
-	if len(security) == 0 {
+	names := s.parameters(at, operation["parameters"])
+	// OpenAPI has no security scheme for a token in the path.
+	if len(security) == 0 && !slices.Contains(names, "token") {
 		s.report(at, "has no security scheme")
 	}
-	names := s.parameters(at, operation["parameters"])
 	if strings.HasPrefix(id, "list") && (!slices.Contains(names, "cursor") || !slices.Contains(names, "limit")) {
 		s.report(at, "a list needs the parameters cursor and limit")
 	}

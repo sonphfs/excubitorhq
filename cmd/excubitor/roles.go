@@ -72,6 +72,9 @@ func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metri
 			if err := s.EnsureDefault(ctx, dbClock.Now()); err != nil {
 				return err
 			}
+			if err := s.SetDefaultToken(ctx, c.IngestToken, dbClock.Now()); err != nil {
+				return fmt.Errorf("store the hash of the ingest token: %w", err)
+			}
 			return serveIngest(ctx, c, s, dbClock, status, logger.With("component", "ingest"))
 		case app.Engine:
 			return (&engine.Engine{
@@ -96,7 +99,7 @@ func serveIngest(ctx context.Context, c config.Config, s *store.Store, dbClock c
 		return err
 	}
 	mux := http.NewServeMux()
-	mux.Handle(ingest.Path, ingest.NewHandler(s, dbClock, logger, store.Default, c.IngestToken))
+	mux.Handle(ingest.Path, &ingest.Handler{Store: s, Clock: dbClock, Logger: logger})
 	logger.Info("listening", "address", listener.Addr().String())
 
 	ctx, cancel := context.WithCancel(ctx)

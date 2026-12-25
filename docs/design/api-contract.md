@@ -64,9 +64,9 @@ The tests in `internal/httpapi` reject everything else. They also check that eve
 
 ## Not yet specified
 
-1. **Ingest path and token.** The system analysis shows ingest at `/v1/integrations/{token}/alerts`. This skeleton uses `/v1/ingest/...` and puts the integration token in a header. Task EXC-153 must settle the URL form of the token for sources that cannot set a header.
+1. **Ingest path and token.** Settled with EXC-153: `/v1/ingest/<format>` with the token in a header, or `/v1/ingest/<format>/<token>` for sources that cannot set one. The system analysis shows `/v1/integrations/{token}/alerts`, which this replaces.
 2. **Whether `Idempotency-Key` is required.** The system analysis says "for every write". The API accepts it and does not require it. ADR-0014 names `POST`, `PUT` and `DELETE` and is silent on `PATCH`, which the spec uses for updates.
-3. **Ingest of a broken payload.** EXC-151 says it must not return 5xx and must not be lost. Which status it returns is not decided; the skeleton lists only 202 for a stored payload.
+3. **Ingest of a broken payload.** Settled with EXC-151: it is stored and answered with 202, like any other. The engine reports that it could not be read.
 4. **CSRF protection** for requests made with a session cookie, and the cookie name.
 5. **Problem types.** `type` is `about:blank` for now, and `code` tells the kind: `malformed_request`, `invalid_field`, `unauthenticated`, `not_found`, `method_not_allowed`, `name_taken`, `email_taken`, `contact_method_exists`, `in_use`, `override_overlaps`, `idempotency_key_in_use`, `idempotency_key_reused`, `body_too_large`, `unavailable`. Whether each gets a URI of its own is open.
 6. **Limits.** The default and maximum page size (50 and 200 in the skeleton) and field lengths are placeholders.
