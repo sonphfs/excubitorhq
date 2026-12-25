@@ -172,7 +172,7 @@ func (a *api) UpdateSchedule(ctx context.Context, r gen.UpdateScheduleRequestObj
 }
 
 func (a *api) DeleteSchedule(ctx context.Context, r gen.DeleteScheduleRequestObject) (gen.DeleteScheduleResponseObject, error) {
-	if err := a.Store.DeleteSchedule(ctx, callerOf(ctx).OrganizationID, r.ScheduleId.String()); err != nil {
+	if err := a.Store.DeleteSchedule(ctx, callerOf(ctx).OrganizationID, r.ScheduleId.String(), a.Clock.Now()); err != nil {
 		return nil, scheduleError(ctx, err)
 	}
 	return gen.DeleteSchedule204Response{}, nil
@@ -224,7 +224,7 @@ func (a *api) CreateOverride(ctx context.Context, r gen.CreateOverrideRequestObj
 }
 
 func (a *api) DeleteOverride(ctx context.Context, r gen.DeleteOverrideRequestObject) (gen.DeleteOverrideResponseObject, error) {
-	if err := a.Store.DeleteOverride(ctx, callerOf(ctx).OrganizationID, r.ScheduleId.String(), r.OverrideId.String()); err != nil {
+	if err := a.Store.DeleteOverride(ctx, callerOf(ctx).OrganizationID, r.ScheduleId.String(), r.OverrideId.String(), a.Clock.Now()); err != nil {
 		return nil, overrideError(ctx, err)
 	}
 	return gen.DeleteOverride204Response{}, nil

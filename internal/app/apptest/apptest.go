@@ -40,6 +40,7 @@ type Cluster struct {
 	Replicas []*Replica
 
 	statuses func(ctx context.Context) (string, error)
+	count    func(t testing.TB, sql string) int
 }
 
 // Replica runs the roles engine and notifier on its own connections.
@@ -89,6 +90,13 @@ func NewConnected(t testing.TB, count int, connection Connection) *Cluster {
 			FROM (SELECT status, count(*) AS n FROM notification GROUP BY status) AS s`).Scan(&counts)
 		return counts, err
 	}
+	c.count = func(t testing.TB, sql string) (n int) {
+		t.Helper()
+		if err := pool.QueryRow(t.Context(), sql).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
 	if err := db.EnsurePartitions(t.Context(), pool, Start); err != nil {
 		t.Fatal(err)
 	}
@@ -125,6 +133,7 @@ func (c *Cluster) start(t testing.TB, name, databaseURL string, connection Conne
 		(&engine.Engine{
 			Inbox: s, Clock: c.Clock, Logger: logger, OrganizationID: store.Default.OrganizationID, ChatID: ChatID, Hints: hints(db.InboxChannel),
 			EnsurePartitions: func(ctx context.Context, now time.Time) error { return db.EnsurePartitions(ctx, pool, now) },
+			RecordShifts:     s.RecordShifts,
 		}).Run,
 		(&notifier.Notifier{
 			Outbox: s, Clock: c.Clock, Logger: logger, OrganizationID: store.Default.OrganizationID,

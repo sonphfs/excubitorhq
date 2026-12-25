@@ -1,11 +1,35 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 -- name: InsertSchedule :exec
-INSERT INTO schedule (organization_id, id, team_id, name, time_zone, created_at, updated_at)
-VALUES (@organization_id, @id, @team_id, @name, @time_zone, @created_at, @created_at);
+INSERT INTO schedule (organization_id, id, team_id, name, time_zone, created_at, updated_at, recorded_until, record_at)
+VALUES (@organization_id, @id, @team_id, @name, @time_zone, @created_at, @created_at, @created_at, @created_at);
 
 -- name: LockSchedule :one
-SELECT id FROM schedule WHERE organization_id = @organization_id AND id = @id FOR UPDATE;
+SELECT id, recorded_until FROM schedule WHERE organization_id = @organization_id AND id = @id FOR UPDATE;
+
+-- name: LockScheduleToRecord :one
+SELECT id, recorded_until FROM schedule
+WHERE organization_id = @organization_id AND record_at <= @present
+ORDER BY record_at
+LIMIT 1
+FOR UPDATE SKIP LOCKED;
+
+-- name: MarkScheduleRecorded :exec
+UPDATE schedule SET recorded_until = $3, record_at = $4
+WHERE organization_id = $1 AND id = $2;
+
+-- name: InsertShift :exec
+INSERT INTO oncall_shift_log (organization_id, schedule_id, starts_at, ends_at, user_id, override_id, recorded_at)
+VALUES (@organization_id, @schedule_id, @starts_at, @ends_at, @user_id, sqlc.narg(override_id), @recorded_at);
+
+-- name: GetShiftAt :one
+SELECT * FROM oncall_shift_log
+WHERE organization_id = @organization_id AND schedule_id = @schedule_id AND starts_at <= @at AND ends_at > @at;
+
+-- Overrides that are over are in the log and no longer needed.
+-- name: DeleteRecordedOverrides :exec
+DELETE FROM schedule_override
+WHERE organization_id = @organization_id AND schedule_id = @schedule_id AND ends_at <= @recorded_until;
 
 -- name: UpdateSchedule :exec
 UPDATE schedule SET team_id = $3, name = $4, time_zone = $5, updated_at = $6

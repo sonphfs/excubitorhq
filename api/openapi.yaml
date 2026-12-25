@@ -947,8 +947,10 @@ paths:
       operationId: getOnCall
       summary: Say who is on call
       description: |
-        Applies the overrides and the rotation as they are now. The answer also
-        warns about people with a shift in the next 24 hours, counted from now,
+        For the present and the future, applies the overrides and the
+        rotation as they are now. For the past, reads the shifts that have
+        taken place, which no later change touches. The answer also warns
+        about people with a shift in the next 24 hours, counted from now,
         who cannot be paged.
       parameters:
         - $ref: '#/components/parameters/At'
@@ -1163,8 +1165,8 @@ components:
       in: query
       required: false
       description: |
-        An instant from now up to 90 days ahead. Without it, the answer is
-        for now.
+        An instant between the creation of the schedule and 90 days from
+        now. Without it, the answer is for now.
       schema:
         type: string
         format: date-time

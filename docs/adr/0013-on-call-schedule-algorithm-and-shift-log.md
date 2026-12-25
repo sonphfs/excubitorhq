@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-25, by the project owner (EXC-096). The calculator exists (EXC-177). The shift log does not exist yet (EXC-180).
+Accepted, 2026-12-25, by the project owner (EXC-096). The calculator (EXC-177) and the shift log (EXC-180) exist. The open point about the key of the log was settled with EXC-180.
 
 ## Context
 
@@ -49,11 +49,12 @@ Rules with more than one handover per day are out of scope. Time-of-day windows 
 **Shift log.**
 
 - The table `oncall_shift_log` holds one row for each period in which a person was on call for a schedule, after overrides are applied. Start and end are instants in UTC.
-- The table is append-only. The database role of the application has no UPDATE and no DELETE privilege on it (EXC-180).
-- A row is written when its period ends. Proposed: a periodic task in `engine` writes the rows, under the per-tick advisory lock of [ADR-0005](0005-leaderless-timers-and-periodic-work.md).
-- Proposed: a change to a schedule, a rotation or an override writes, in the same transaction, the periods that the old rules produced up to the instant of the change. History then never depends on rules that no longer exist.
-- A unique key on schedule, layer and start instant stops two replicas from writing the same period twice.
-- A question about the past reads the log. A question about now or the future runs the calculator on the current rules.
+- The table is append-only (EXC-180). A trigger refuses UPDATE, DELETE and TRUNCATE for every database role, also for the owner of the table. An owner could still remove the trigger; a separate role for the server, without that right, is part of the deployment work (schema v0, open point 11).
+- A row is written when its period ends. The `engine` role does it: every schedule knows when its present shift ends, and an engine takes the schedules that are due with `SKIP LOCKED`, so no advisory lock is needed. Alerts go first, and a failure to record never holds them up.
+- A change to a time zone, a rotation or an override writes, in the same transaction, the periods that the old rules produced up to the instant of the change. History then never depends on rules that no longer exist. An override with a start in the past counts from the instant at which it was created.
+- The primary key is the schedule and the start instant. One schedule has at most one person on call at any instant, so the key needs no layer and no person, and two replicas cannot write the same period twice.
+- A question about the past reads the log. A question about the period since the last entry, now or the future runs the calculator on the current rules, which have not changed since that entry.
+- The log holds the identifiers of the schedule, the user and the override as plain values. Deleting any of them neither fails because of the log nor changes it.
 - The exact columns are set in schema v0 (EXC-103).
 
 **Delivery by milestone.** The single-layer calculator ships in M1a (EXC-177), with overrides and the "who is on call" API (EXC-178) and the shift log (EXC-180). Multiple layers follow in M1b.
@@ -89,10 +90,6 @@ Rules with more than one handover per day are out of scope. Time-of-day windows 
 | 20 | Asia/Kathmandu | DAILY 00:00 | 2028-02-29 00:00 | Normal, leap day, 45-minute offset | 2028-02-28 18:15 |
 
 The expected values were computed by hand from the rules above. While drafting, they were compared once with the IANA time zone database using a throwaway script that is not in the repository. No project code produced them. The tests read this table; the oracle of EXC-128 and the calculator of EXC-177 agree with every row. They are verified again in the DST specification (EXC-129) and in the 40-case table checked by two independent parties (EXC-179). If a government changes its rules before those dates, the expected values change with them.
-
-### Open points
-
-- **Unique key of the shift log.** This ADR asks for a key on schedule, layer and start instant. The draft [schema v0](../design/schema-v0.md) has a key on schedule, person, start instant and source (`rotation` or `override`), because an override row has no layer. That key lets two replicas record two different people for the same start. One of the two must change with EXC-180.
 
 ## Consequences
 

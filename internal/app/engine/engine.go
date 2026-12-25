@@ -21,6 +21,10 @@ const (
 	pollInterval      = time.Second // ADR-0003
 	batchSize         = 100
 	partitionInterval = time.Hour // ADR-0010
+	// Alerts go first: a tick records few schedules, and a failure to record
+	// waits a while.
+	schedulesPerTick = 20
+	recordPause      = time.Minute
 )
 
 // Inbox is the part of the store that the engine uses.
@@ -40,11 +44,14 @@ type Engine struct {
 
 	// EnsurePartitions creates the partitions for the coming days.
 	EnsurePartitions func(ctx context.Context, now time.Time) error
+	// RecordShifts stores the shifts of one schedule that have ended. It
+	// returns false if there was nothing to do.
+	RecordShifts func(ctx context.Context, organizationID string, now time.Time) (bool, error)
 }
 
 // Run works until ctx ends.
 func (e *Engine) Run(ctx context.Context) error {
-	var nextPartitions time.Time
+	var nextPartitions, nextShifts time.Time
 	return app.Loop(ctx, e.Clock, pollInterval, e.Hints, e.Logger, e.Status, func(ctx context.Context, now time.Time) error {
 		if !now.Before(nextPartitions) {
 			if err := e.EnsurePartitions(ctx, now); err != nil {
@@ -58,11 +65,29 @@ func (e *Engine) Run(ctx context.Context) error {
 				return err
 			}
 			if count == 0 {
-				return nil
+				break
 			}
 			e.Logger.Info("events processed", "organization_id", e.OrganizationID, "count", count)
 		}
+		if !now.Before(nextShifts) {
+			if err := e.recordShifts(ctx, now); err != nil {
+				// The log catches up later, because the rules do not change
+				// without it. That is no reason to hold up alerts.
+				e.Logger.Error("shifts not recorded", "organization_id", e.OrganizationID, "error", err.Error())
+				nextShifts = now.Add(recordPause)
+			}
+		}
+		return nil
 	})
+}
+
+func (e *Engine) recordShifts(ctx context.Context, now time.Time) error {
+	for range schedulesPerTick {
+		if found, err := e.RecordShifts(ctx, e.OrganizationID, now); err != nil || !found {
+			return err
+		}
+	}
+	return nil
 }
 
 func (e *Engine) decide(event store.Event) store.Decision {

@@ -688,8 +688,8 @@ type UpdateScheduleParams struct {
 
 // GetOnCallParams defines parameters for GetOnCall.
 type GetOnCallParams struct {
-	// At An instant from now up to 90 days ahead. Without it, the answer is
-	// for now.
+	// At An instant between the creation of the schedule and 90 days from
+	// now. Without it, the answer is for now.
 	At *At `form:"at,omitempty" json:"at,omitempty"`
 }
 
