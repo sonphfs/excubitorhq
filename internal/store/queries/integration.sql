@@ -15,8 +15,8 @@ SET token_hash = excluded.token_hash, created_at = excluded.created_at
 WHERE integration_token.token_hash <> excluded.token_hash;
 
 -- name: InsertIntegration :one
-INSERT INTO integration (organization_id, id, service_id, name, source_type, mapping_expression, created_at, updated_at)
-VALUES (@organization_id, @id, @service_id, @name, @source_type, @mapping_expression, @created_at, @created_at)
+INSERT INTO integration (organization_id, id, service_id, name, source_type, mapping_expression, escalation_policy_id, created_at, updated_at)
+VALUES (@organization_id, @id, @service_id, @name, @source_type, @mapping_expression, @escalation_policy_id, @created_at, @created_at)
 RETURNING *;
 
 -- name: GetIntegration :one
@@ -34,7 +34,7 @@ WHERE organization_id = @organization_id AND id = @id AND deleted_at IS NULL
 FOR NO KEY UPDATE;
 
 -- name: UpdateIntegration :one
-UPDATE integration SET service_id = $3, name = $4, mapping_expression = $5, updated_at = $6
+UPDATE integration SET service_id = $3, name = $4, mapping_expression = $5, updated_at = $6, escalation_policy_id = $7
 WHERE organization_id = $1 AND id = $2
 RETURNING *;
 

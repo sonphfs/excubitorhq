@@ -47,8 +47,12 @@ type Source struct {
 	// MappingExpression reads the payloads instead of the source type. It may
 	// be empty.
 	MappingExpression string
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	// PolicyID is the escalation policy that every alert follows. It may be
+	// empty for the default integration, whose alerts then go to the chat of
+	// the server.
+	PolicyID  string
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 func toSource(row gen.Integration, err error) (Source, error) {
@@ -57,7 +61,7 @@ func toSource(row gen.Integration, err error) (Source, error) {
 	}
 	return Source{
 		ID: row.ID, ServiceID: orEmpty(row.ServiceID), Name: row.Name, SourceType: row.SourceType, MappingExpression: orEmpty(row.MappingExpression),
-		CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(),
+		PolicyID: orEmpty(row.EscalationPolicyID), CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(),
 	}, nil
 }
 
@@ -65,7 +69,7 @@ func toSource(row gen.Integration, err error) (Source, error) {
 func (s *Store) CreateSource(ctx context.Context, organizationID string, v Source, now time.Time) (Source, error) {
 	return toSource(s.queries.InsertIntegration(ctx, gen.InsertIntegrationParams{
 		OrganizationID: organizationID, ID: newID(), ServiceID: orNull(v.ServiceID), Name: v.Name, SourceType: v.SourceType,
-		MappingExpression: orNull(v.MappingExpression), CreatedAt: now,
+		MappingExpression: orNull(v.MappingExpression), EscalationPolicyID: orNull(v.PolicyID), CreatedAt: now,
 	}))
 }
 
@@ -81,14 +85,15 @@ func (s *Store) Sources(ctx context.Context, organizationID, after string, limit
 	return all(rows, err, toSource)
 }
 
-// UpdateSource lets change edit the name, the service and the mapping of an
-// integration.
+// UpdateSource lets change edit the name, the service, the mapping and the
+// policy of an integration.
 func (s *Store) UpdateSource(ctx context.Context, organizationID, id string, now time.Time, change func(*Source)) (Source, error) {
 	return update(ctx, s, change, func(q *gen.Queries) (Source, error) {
 		return toSource(q.LockIntegration(ctx, gen.LockIntegrationParams{OrganizationID: organizationID, ID: id}))
 	}, func(q *gen.Queries, v Source) (Source, error) {
 		return toSource(q.UpdateIntegration(ctx, gen.UpdateIntegrationParams{
 			OrganizationID: organizationID, ID: id, ServiceID: orNull(v.ServiceID), Name: v.Name, MappingExpression: orNull(v.MappingExpression), UpdatedAt: now,
+			EscalationPolicyID: orNull(v.PolicyID),
 		}))
 	})
 }

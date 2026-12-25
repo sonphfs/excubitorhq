@@ -26,8 +26,8 @@ const (
 func toIntegration(v store.Source) gen.Integration {
 	return gen.Integration{
 		Id: uuid.MustParse(v.ID), ServiceId: optionalID(v.ServiceID), Name: v.Name, SourceType: v.SourceType,
-		MappingExpression: optional(v.MappingExpression),
-		CreatedAt:         v.CreatedAt, UpdatedAt: v.UpdatedAt,
+		MappingExpression: optional(v.MappingExpression), EscalationPolicyId: optionalID(v.PolicyID),
+		CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
 	}
 }
 
@@ -41,6 +41,8 @@ func integrationError(ctx context.Context, err error) error {
 		return newProblem(ctx, http.StatusNotFound, "not_found", "This integration does not exist.")
 	case errors.Is(err, store.ErrTaken):
 		return newProblem(ctx, http.StatusConflict, "name_taken", "Another integration has this name.")
+	case errors.Is(err, store.ErrNoPolicy):
+		return (&fields{{Pointer: "/escalation_policy_id", Detail: "is not an escalation policy of the organization"}}).problem(ctx)
 	case errors.Is(err, store.ErrNoReference):
 		return (&fields{{Pointer: "/service_id", Detail: "is not a service of the organization"}}).problem(ctx)
 	case errors.Is(err, store.ErrInUse):
@@ -129,7 +131,7 @@ func (a *api) CreateIntegration(ctx context.Context, r gen.CreateIntegrationRequ
 		return nil, err
 	}
 	integration, err := once(ctx, a, r.Params.IdempotencyKey, "createIntegration", "", r.Body, func(s *store.Store) (gen.Integration, error) {
-		v := store.Source{ServiceID: r.Body.ServiceId.String(), Name: r.Body.Name, SourceType: r.Body.SourceType}
+		v := store.Source{ServiceID: r.Body.ServiceId.String(), PolicyID: r.Body.EscalationPolicyId.String(), Name: r.Body.Name, SourceType: r.Body.SourceType}
 		set(&v.MappingExpression, r.Body.MappingExpression)
 		return result(ctx, toIntegration, integrationError)(s.CreateSource(ctx, callerOf(ctx).OrganizationID, v, a.Clock.Now()))
 	})
@@ -164,6 +166,9 @@ func (a *api) UpdateIntegration(ctx context.Context, r gen.UpdateIntegrationRequ
 		return result(ctx, toIntegration, integrationError)(s.UpdateSource(ctx, callerOf(ctx).OrganizationID, id, a.Clock.Now(), func(v *store.Source) {
 			if r.Body.ServiceId != nil {
 				v.ServiceID = r.Body.ServiceId.String()
+			}
+			if r.Body.EscalationPolicyId != nil {
+				v.PolicyID = r.Body.EscalationPolicyId.String()
 			}
 			set(&v.Name, r.Body.Name)
 			set(&v.MappingExpression, r.Body.MappingExpression)

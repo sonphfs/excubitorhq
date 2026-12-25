@@ -12,6 +12,18 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/apiclient"
 )
 
+// createPolicy makes a policy that pages the team.
+func createPolicy(t *testing.T, c *apiclient.ClientWithResponses, team uuid.UUID, name string) uuid.UUID {
+	t.Helper()
+	got := must(c.CreateEscalationPolicyWithResponse(t.Context(), nil, apiclient.EscalationPolicyCreate{
+		TeamId: team, Name: name, Steps: []apiclient.EscalationStep{{TargetType: "team", TargetId: team, WaitMinutes: 5}},
+	}))
+	if got.JSON201 == nil {
+		t.Fatalf("create a policy: %d %s", got.StatusCode(), got.Body)
+	}
+	return got.JSON201.Id
+}
+
 func createChat(t *testing.T, c *apiclient.ClientWithResponses, chat string) *apiclient.CreateChatChannelResponse {
 	t.Helper()
 	return must(c.CreateChatChannelWithResponse(t.Context(), nil, apiclient.ChatChannelCreate{Provider: "telegram", ExternalChatId: chat, Title: "Chat"}))
