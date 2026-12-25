@@ -22,7 +22,7 @@ const specFile = "../../api/openapi.yaml"
 var allowed = map[string][]string{
 	"document":  {"openapi", "info", "servers", "tags", "security", "paths", "components"},
 	"path":      {"parameters", "get", "post", "put", "patch", "delete"},
-	"operation": {"tags", "operationId", "summary", "description", "security", "parameters", "requestBody", "responses"},
+	"operation": {"tags", "operationId", "x-permission", "summary", "description", "security", "parameters", "requestBody", "responses"},
 	"parameter": {"name", "in", "required", "description", "schema"},
 	"body":      {"required", "description", "content"},
 	"response":  {"description", "headers", "content"},
@@ -56,6 +56,8 @@ type spec struct {
 	root     map[string]any
 	problems []string
 	ids      map[string]bool
+
+	permissions map[string]string // by operationId
 }
 
 func (s *spec) report(at, format string, args ...any) {
@@ -212,6 +214,13 @@ func (s *spec) operation(at, method string, value any) {
 		security, _ = s.root["security"].([]any)
 	}
 	names := s.parameters(at, operation["parameters"])
+	permission, _ := operation["x-permission"].(string)
+	if tags, _ := operation["tags"].([]any); !slices.Contains(tags, any("ingest")) {
+		s.permissions[id] = permission
+		if permission == "" {
+			s.report(at, "has no x-permission")
+		}
+	}
 	// OpenAPI has no security scheme for a token in the path. A sign-in is
 	// how to get one.
 	if len(security) == 0 && !slices.Contains(names, "token") && id != "createSession" {
@@ -239,9 +248,9 @@ func (s *spec) operation(at, method string, value any) {
 	}
 }
 
-func lint(t *testing.T, text []byte) []string {
+func lint(t *testing.T, text []byte) *spec {
 	t.Helper()
-	s := &spec{ids: map[string]bool{}}
+	s := &spec{ids: map[string]bool{}, permissions: map[string]string{}}
 	if err := yaml.Unmarshal(text, &s.root); err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +277,7 @@ func lint(t *testing.T, text []byte) []string {
 			s.content(name, body["content"], "application/json")
 		}
 	}
-	return s.problems
+	return s
 }
 
 func TestTheSpecStaysInsideTheSubset(t *testing.T) {
@@ -276,7 +285,7 @@ func TestTheSpecStaysInsideTheSubset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, problem := range lint(t, text) {
+	for _, problem := range lint(t, text).problems {
 		t.Error(problem)
 	}
 }
@@ -298,6 +307,7 @@ func TestTheSpecCheckFindsMistakes(t *testing.T) {
 		{"operation", "operationId: getTeam", "operationId: listTeams", "not unique"},
 		{"list", "        - $ref: '#/components/parameters/Limit'\n", "", "a list needs the parameters"},
 		{"security", "security:\n  - sessionCookie: []\n  - apiToken: []\n", "", "/teams get: has no security scheme"},
+		{"permission", "      x-permission: admin\n", "", "has no x-permission"},
 		{"media type", "        application/problem+json:", "        application/json:", `want "application/problem+json"`},
 		{"retry", "        Retry-After:\n", "        Retry-Later:\n", "has no Retry-After"},
 		{"status", "        '401':\n", "        '402':\n", "does not list the answer 401"},
@@ -307,7 +317,7 @@ func TestTheSpecCheckFindsMistakes(t *testing.T) {
 			if !strings.Contains(string(text), change.from) {
 				t.Fatalf("the spec no longer contains %q", change.from)
 			}
-			found := lint(t, []byte(strings.Replace(string(text), change.from, change.to, 1)))
+			found := lint(t, []byte(strings.Replace(string(text), change.from, change.to, 1))).problems
 			if !strings.Contains(strings.Join(found, "\n"), change.want) {
 				t.Errorf("found %q, want %q", found, change.want)
 			}

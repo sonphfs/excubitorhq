@@ -31,6 +31,7 @@ const (
 type Caller struct {
 	OrganizationID string
 	UserID         string
+	Role           string // auth.Admin or auth.User
 
 	session string // the value of the cookie, if the request has one
 }
@@ -65,7 +66,7 @@ func New(c Config) http.Handler {
 	router.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
 		write(w, newProblem(r.Context(), http.StatusMethodNotAllowed, "method_not_allowed", "This path does not take the method "+r.Method+"."))
 	})
-	strict := gen.NewStrictHandlerWithOptions(a, nil, gen.StrictHTTPServerOptions{
+	strict := gen.NewStrictHandlerWithOptions(a, []gen.StrictMiddlewareFunc{authorize}, gen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  a.refuse,
 		ResponseErrorHandlerFunc: a.fail,
 	})
