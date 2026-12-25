@@ -10,6 +10,41 @@ import (
 	"time"
 )
 
+const getUnmappableEvent = `-- name: GetUnmappableEvent :one
+SELECT id, received_at, content_type, payload_size, mapping_error, raw_payload
+FROM alert_event
+WHERE organization_id = $1 AND integration_id = $2 AND outcome = 'unmappable' AND id = $3
+`
+
+type GetUnmappableEventParams struct {
+	OrganizationID string
+	IntegrationID  string
+	ID             int64
+}
+
+type GetUnmappableEventRow struct {
+	ID           int64
+	ReceivedAt   time.Time
+	ContentType  *string
+	PayloadSize  int32
+	MappingError *string
+	RawPayload   []byte
+}
+
+func (q *Queries) GetUnmappableEvent(ctx context.Context, arg GetUnmappableEventParams) (GetUnmappableEventRow, error) {
+	row := q.db.QueryRow(ctx, getUnmappableEvent, arg.OrganizationID, arg.IntegrationID, arg.ID)
+	var i GetUnmappableEventRow
+	err := row.Scan(
+		&i.ID,
+		&i.ReceivedAt,
+		&i.ContentType,
+		&i.PayloadSize,
+		&i.MappingError,
+		&i.RawPayload,
+	)
+	return i, err
+}
+
 const insertEvents = `-- name: InsertEvents :many
 
 WITH added AS (
@@ -60,6 +95,60 @@ func (q *Queries) InsertEvents(ctx context.Context, arg InsertEventsParams) ([]I
 	for rows.Next() {
 		var i InsertEventsRow
 		if err := rows.Scan(&i.ID, &i.Hint); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnmappableEvents = `-- name: ListUnmappableEvents :many
+SELECT id, received_at, content_type, payload_size, mapping_error
+FROM alert_event
+WHERE organization_id = $1 AND integration_id = $2 AND outcome = 'unmappable' AND id < $3
+ORDER BY id DESC
+LIMIT $4
+`
+
+type ListUnmappableEventsParams struct {
+	OrganizationID string
+	IntegrationID  string
+	BeforeID       int64
+	MaxRows        int32
+}
+
+type ListUnmappableEventsRow struct {
+	ID           int64
+	ReceivedAt   time.Time
+	ContentType  *string
+	PayloadSize  int32
+	MappingError *string
+}
+
+func (q *Queries) ListUnmappableEvents(ctx context.Context, arg ListUnmappableEventsParams) ([]ListUnmappableEventsRow, error) {
+	rows, err := q.db.Query(ctx, listUnmappableEvents,
+		arg.OrganizationID,
+		arg.IntegrationID,
+		arg.BeforeID,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUnmappableEventsRow
+	for rows.Next() {
+		var i ListUnmappableEventsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ReceivedAt,
+			&i.ContentType,
+			&i.PayloadSize,
+			&i.MappingError,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

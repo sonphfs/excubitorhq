@@ -724,6 +724,45 @@ type TeamUpdate struct {
 	Name *string `json:"name,omitempty"`
 }
 
+// UnmappableEvent defines model for UnmappableEvent.
+type UnmappableEvent struct {
+	// ContentType What the source called the format. Absent if it did not say.
+	ContentType *string `json:"content_type,omitempty"`
+
+	// Error Why the payload could not be read.
+	Error string `json:"error"`
+	Id    int64  `json:"id"`
+
+	// PayloadSize In bytes.
+	PayloadSize int32     `json:"payload_size"`
+	ReceivedAt  time.Time `json:"received_at"`
+}
+
+// UnmappableEventDetail defines model for UnmappableEventDetail.
+type UnmappableEventDetail struct {
+	// ContentType What the source called the format. Absent if it did not say.
+	ContentType *string `json:"content_type,omitempty"`
+
+	// Error Why the payload could not be read.
+	Error string `json:"error"`
+	Id    int64  `json:"id"`
+
+	// Payload The body as it arrived. Bytes that are not UTF-8 are replaced.
+	Payload string `json:"payload"`
+
+	// PayloadSize In bytes.
+	PayloadSize int32     `json:"payload_size"`
+	ReceivedAt  time.Time `json:"received_at"`
+}
+
+// UnmappableEventList defines model for UnmappableEventList.
+type UnmappableEventList struct {
+	Items []UnmappableEvent `json:"items"`
+
+	// NextCursor Pass it as `cursor` to get the next page. Absent on the last page.
+	NextCursor *string `json:"next_cursor,omitempty"`
+}
+
 // User defines model for User.
 type User struct {
 	CreatedAt time.Time `json:"created_at"`
@@ -792,6 +831,9 @@ type ContactMethodId = openapi_types.UUID
 
 // Cursor defines model for Cursor.
 type Cursor = string
+
+// EventId defines model for EventId.
+type EventId = int64
 
 // IdempotencyKey defines model for IdempotencyKey.
 type IdempotencyKey = string
@@ -879,6 +921,16 @@ type UpdateIntegrationParams struct {
 
 // ListIntegrationTokensParams defines parameters for ListIntegrationTokens.
 type ListIntegrationTokensParams struct {
+	// Cursor Opaque position returned as `next_cursor` by the previous page. Omit
+	// it to get the first page. A client must not build or change a cursor.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Maximum number of items in the page. The default and the maximum are proposals.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListUnmappableEventsParams defines parameters for ListUnmappableEvents.
+type ListUnmappableEventsParams struct {
 	// Cursor Opaque position returned as `next_cursor` by the previous page. Omit
 	// it to get the first page. A client must not build or change a cursor.
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
@@ -1135,6 +1187,12 @@ type ServerInterface interface {
 	// DeleteIntegrationToken Revoke a token
 	// (DELETE /integrations/{integration_id}/tokens/{token_id})
 	DeleteIntegrationToken(w http.ResponseWriter, r *http.Request, integrationId IntegrationId, tokenId TokenId)
+	// ListUnmappableEvents List the payloads that could not be read
+	// (GET /integrations/{integration_id}/unmappable_events)
+	ListUnmappableEvents(w http.ResponseWriter, r *http.Request, integrationId IntegrationId, params ListUnmappableEventsParams)
+	// GetUnmappableEvent Get a payload that could not be read
+	// (GET /integrations/{integration_id}/unmappable_events/{event_id})
+	GetUnmappableEvent(w http.ResponseWriter, r *http.Request, integrationId IntegrationId, eventId EventId)
 	// TestMapping Try a mapping expression on a payload
 	// (POST /mapping_tests)
 	TestMapping(w http.ResponseWriter, r *http.Request)
@@ -1278,6 +1336,18 @@ func (_ Unimplemented) CreateIntegrationToken(w http.ResponseWriter, r *http.Req
 // DeleteIntegrationToken Revoke a token
 // (DELETE /integrations/{integration_id}/tokens/{token_id})
 func (_ Unimplemented) DeleteIntegrationToken(w http.ResponseWriter, r *http.Request, integrationId IntegrationId, tokenId TokenId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListUnmappableEvents List the payloads that could not be read
+// (GET /integrations/{integration_id}/unmappable_events)
+func (_ Unimplemented) ListUnmappableEvents(w http.ResponseWriter, r *http.Request, integrationId IntegrationId, params ListUnmappableEventsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetUnmappableEvent Get a payload that could not be read
+// (GET /integrations/{integration_id}/unmappable_events/{event_id})
+func (_ Unimplemented) GetUnmappableEvent(w http.ResponseWriter, r *http.Request, integrationId IntegrationId, eventId EventId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1772,6 +1842,96 @@ func (siw *ServerInterfaceWrapper) DeleteIntegrationToken(w http.ResponseWriter,
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DeleteIntegrationToken(w, r, integrationId, tokenId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListUnmappableEvents operation middleware
+func (siw *ServerInterfaceWrapper) ListUnmappableEvents(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "integration_id" -------------
+	var integrationId IntegrationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "integration_id", chi.URLParam(r, "integration_id"), &integrationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "integration_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListUnmappableEventsParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListUnmappableEvents(w, r, integrationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetUnmappableEvent operation middleware
+func (siw *ServerInterfaceWrapper) GetUnmappableEvent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "integration_id" -------------
+	var integrationId IntegrationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "integration_id", chi.URLParam(r, "integration_id"), &integrationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "integration_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "event_id" -------------
+	var eventId EventId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "event_id", chi.URLParam(r, "event_id"), &eventId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "event_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetUnmappableEvent(w, r, integrationId, eventId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3227,6 +3387,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Delete(options.BaseURL+"/integrations/{integration_id}/tokens/{token_id}", wrapper.DeleteIntegrationToken)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/integrations/{integration_id}/unmappable_events", wrapper.ListUnmappableEvents)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/integrations/{integration_id}/unmappable_events/{event_id}", wrapper.GetUnmappableEvent)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/mapping_tests", wrapper.TestMapping)
 	})
 
@@ -4423,6 +4589,280 @@ type DeleteIntegrationToken503ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response DeleteIntegrationToken503ApplicationProblemPlusJSONResponse) VisitDeleteIntegrationTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int32"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUnmappableEventsRequestObject struct {
+	IntegrationId IntegrationId `json:"integration_id"`
+	Params        ListUnmappableEventsParams
+}
+
+type ListUnmappableEventsResponseObject interface {
+	VisitListUnmappableEventsResponse(w http.ResponseWriter) error
+}
+
+type ListUnmappableEvents200JSONResponse UnmappableEventList
+
+func (response ListUnmappableEvents200JSONResponse) VisitListUnmappableEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUnmappableEvents400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListUnmappableEvents400ApplicationProblemPlusJSONResponse) VisitListUnmappableEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUnmappableEvents401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListUnmappableEvents401ApplicationProblemPlusJSONResponse) VisitListUnmappableEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUnmappableEvents403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ListUnmappableEvents403ApplicationProblemPlusJSONResponse) VisitListUnmappableEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUnmappableEvents404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response ListUnmappableEvents404ApplicationProblemPlusJSONResponse) VisitListUnmappableEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUnmappableEvents429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response ListUnmappableEvents429ApplicationProblemPlusJSONResponse) VisitListUnmappableEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int32"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUnmappableEvents503ApplicationProblemPlusJSONResponse struct {
+	ServiceUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response ListUnmappableEvents503ApplicationProblemPlusJSONResponse) VisitListUnmappableEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int32"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUnmappableEventRequestObject struct {
+	IntegrationId IntegrationId `json:"integration_id"`
+	EventId       EventId       `json:"event_id"`
+}
+
+type GetUnmappableEventResponseObject interface {
+	VisitGetUnmappableEventResponse(w http.ResponseWriter) error
+}
+
+type GetUnmappableEvent200JSONResponse UnmappableEventDetail
+
+func (response GetUnmappableEvent200JSONResponse) VisitGetUnmappableEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUnmappableEvent400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetUnmappableEvent400ApplicationProblemPlusJSONResponse) VisitGetUnmappableEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUnmappableEvent401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetUnmappableEvent401ApplicationProblemPlusJSONResponse) VisitGetUnmappableEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUnmappableEvent403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetUnmappableEvent403ApplicationProblemPlusJSONResponse) VisitGetUnmappableEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUnmappableEvent404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetUnmappableEvent404ApplicationProblemPlusJSONResponse) VisitGetUnmappableEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUnmappableEvent429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response GetUnmappableEvent429ApplicationProblemPlusJSONResponse) VisitGetUnmappableEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int32"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUnmappableEvent503ApplicationProblemPlusJSONResponse struct {
+	ServiceUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response GetUnmappableEvent503ApplicationProblemPlusJSONResponse) VisitGetUnmappableEventResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -9052,6 +9492,12 @@ type StrictServerInterface interface {
 	// DeleteIntegrationToken Revoke a token
 	// (DELETE /integrations/{integration_id}/tokens/{token_id})
 	DeleteIntegrationToken(ctx context.Context, request DeleteIntegrationTokenRequestObject) (DeleteIntegrationTokenResponseObject, error)
+	// ListUnmappableEvents List the payloads that could not be read
+	// (GET /integrations/{integration_id}/unmappable_events)
+	ListUnmappableEvents(ctx context.Context, request ListUnmappableEventsRequestObject) (ListUnmappableEventsResponseObject, error)
+	// GetUnmappableEvent Get a payload that could not be read
+	// (GET /integrations/{integration_id}/unmappable_events/{event_id})
+	GetUnmappableEvent(ctx context.Context, request GetUnmappableEventRequestObject) (GetUnmappableEventResponseObject, error)
 	// TestMapping Try a mapping expression on a payload
 	// (POST /mapping_tests)
 	TestMapping(ctx context.Context, request TestMappingRequestObject) (TestMappingResponseObject, error)
@@ -9414,6 +9860,60 @@ func (sh *strictHandler) DeleteIntegrationToken(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeleteIntegrationTokenResponseObject); ok {
 		if err := validResponse.VisitDeleteIntegrationTokenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListUnmappableEvents operation middleware
+func (sh *strictHandler) ListUnmappableEvents(w http.ResponseWriter, r *http.Request, integrationId IntegrationId, params ListUnmappableEventsParams) {
+	var request ListUnmappableEventsRequestObject
+
+	request.IntegrationId = integrationId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListUnmappableEvents(ctx, request.(ListUnmappableEventsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListUnmappableEvents")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListUnmappableEventsResponseObject); ok {
+		if err := validResponse.VisitListUnmappableEventsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetUnmappableEvent operation middleware
+func (sh *strictHandler) GetUnmappableEvent(w http.ResponseWriter, r *http.Request, integrationId IntegrationId, eventId EventId) {
+	var request GetUnmappableEventRequestObject
+
+	request.IntegrationId = integrationId
+	request.EventId = eventId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetUnmappableEvent(ctx, request.(GetUnmappableEventRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetUnmappableEvent")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetUnmappableEventResponseObject); ok {
+		if err := validResponse.VisitGetUnmappableEventResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
