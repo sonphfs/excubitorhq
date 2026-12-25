@@ -11,8 +11,11 @@ import (
 	"regexp"
 )
 
-// Integration is the prefix of a token that can only send alerts.
-const Integration = "exc_int_"
+// The prefixes tell what a token is for.
+const (
+	Integration = "exc_int_" // can only send alerts
+	API         = "exc_api_" // stands for a user in the API
+)
 
 // New returns a token of the given type, with 256 random bits or more.
 func New(prefix string) string { return prefix + rand.Text() + rand.Text() }

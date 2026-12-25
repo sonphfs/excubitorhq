@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/sonphfs/excubitorhq/internal/auth"
@@ -29,12 +30,25 @@ const (
 // errUnauthenticated means that a request proves no caller.
 var errUnauthenticated = errors.New("unauthenticated")
 
-// Authenticate returns the function for Config that reads the session of a
-// request.
+// Authenticate returns the function for Config that reads the API token or
+// the session of a request. A request with the header Authorization is
+// judged by that alone.
 func Authenticate(s *store.Store, c clock.Clock) func(*http.Request) (Caller, error) {
 	return func(r *http.Request) (Caller, error) {
+		if header := r.Header.Get("Authorization"); header != "" {
+			raw, found := strings.CutPrefix(header, "Bearer ")
+			// Another kind of token is not even looked up.
+			if !found || !strings.HasPrefix(raw, token.API) {
+				return Caller{}, errUnauthenticated
+			}
+			who, err := s.UserOfAPIToken(r.Context(), raw)
+			if errors.Is(err, store.ErrNotFound) {
+				return Caller{}, errUnauthenticated
+			}
+			return Caller{OrganizationID: who.OrganizationID, UserID: who.UserID}, err
+		}
 		cookie, err := r.Cookie(sessionCookie)
-		if err != nil || r.Header.Get("Authorization") != "" {
+		if err != nil {
 			return Caller{}, errUnauthenticated
 		}
 		who, err := s.UserOfSession(r.Context(), cookie.Value, c.Now())

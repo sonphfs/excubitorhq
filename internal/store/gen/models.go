@@ -10,6 +10,16 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type ApiToken struct {
+	OrganizationID string
+	ID             string
+	UserID         string
+	Name           string
+	TokenPrefix    string
+	TokenHash      []byte
+	CreatedAt      time.Time
+}
+
 type ChatChannel struct {
 	OrganizationID string
 	ID             string

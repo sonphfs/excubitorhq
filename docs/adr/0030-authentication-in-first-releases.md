@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-24. Acceptance is tracked by task EXC-100 (milestone M0), together with ADR-0020 on secrets and tokens. Passwords, sessions and the first admin exist since EXC-225 (2026-12-26). The API is not served yet.
+Proposed, 2026-12-24. Acceptance is tracked by task EXC-100 (milestone M0), together with ADR-0020 on secrets and tokens. Passwords, sessions and the first admin exist since EXC-225 (2026-12-26), and API tokens since EXC-226. The API is not served yet.
 
 ## Context
 
@@ -36,6 +36,8 @@ Rules that hold from M1a:
 | Password | At least 12 characters. The commands `excubitor admin create` and `reset-password` make one up and print it once |
 | Session | 7 days from the sign-in, not extended by use. A new password ends all sessions of the user |
 | Sign-in limit | 5 attempts in 15 minutes for one email address from one network address, also for the right password. A success resets it |
+
+A new password does not end the API tokens of the user, because scripts depend on them. They are revoked one by one, and an API token cannot create another one.
 
 The limit is counted in each process, so two replicas allow twice as many. Behind a proxy every client has the address of the proxy until trusted proxies exist (EXC-357). Until then somebody who knows an email address can keep its owner from signing in for 15 minutes at a time. Running sessions are not affected.
 
