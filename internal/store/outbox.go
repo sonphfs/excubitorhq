@@ -71,11 +71,24 @@ func (s *Store) MarkRetry(ctx context.Context, organizationID string, n Notifica
 	}))
 }
 
-// MarkFailed gives up on the notification.
+// MarkFailed gives up on the notification. If no page of its escalation step
+// can arrive any more, the next step falls due at once.
 func (s *Store) MarkFailed(ctx context.Context, organizationID string, n Notification, now time.Time, reason string) error {
-	return finished(s.queries.MarkNotificationFailed(ctx, gen.MarkNotificationFailedParams{
-		OrganizationID: organizationID, ID: n.ID, LeaseOwner: &n.Lease, FailedAt: &now, LastError: &reason,
-	}))
+	var rows int64
+	err := s.inTx(ctx, func(q *gen.Queries) error {
+		if err := q.LockWaitOfPage(ctx, gen.LockWaitOfPageParams{OrganizationID: organizationID, ID: n.ID}); err != nil {
+			return err
+		}
+		var err error
+		rows, err = q.MarkNotificationFailed(ctx, gen.MarkNotificationFailedParams{
+			OrganizationID: organizationID, ID: n.ID, LeaseOwner: &n.Lease, FailedAt: &now, LastError: &reason,
+		})
+		if err != nil || rows == 0 {
+			return err
+		}
+		return q.EndWaitOfFailedPage(ctx, gen.EndWaitOfFailedPageParams{OrganizationID: organizationID, ID: n.ID, Column3: now})
+	})
+	return finished(rows, err)
 }
 
 func finished(rows int64, err error) error {

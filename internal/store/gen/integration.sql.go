@@ -11,7 +11,7 @@ import (
 )
 
 const deleteIntegration = `-- name: DeleteIntegration :execrows
-UPDATE integration SET deleted_at = $3, service_id = NULL
+UPDATE integration SET deleted_at = $3, service_id = NULL, escalation_policy_id = NULL
 WHERE organization_id = $1 AND id = $2 AND deleted_at IS NULL
 `
 
@@ -86,7 +86,7 @@ func (q *Queries) ExpireIntegrationTokens(ctx context.Context, arg ExpireIntegra
 }
 
 const getIntegration = `-- name: GetIntegration :one
-SELECT organization_id, id, name, source_type, mapping_expression, disabled_at, created_at, updated_at, service_id, deleted_at FROM integration WHERE organization_id = $1 AND id = $2 AND deleted_at IS NULL
+SELECT organization_id, id, name, source_type, mapping_expression, disabled_at, created_at, updated_at, service_id, deleted_at, escalation_policy_id FROM integration WHERE organization_id = $1 AND id = $2 AND deleted_at IS NULL
 `
 
 type GetIntegrationParams struct {
@@ -108,6 +108,7 @@ func (q *Queries) GetIntegration(ctx context.Context, arg GetIntegrationParams) 
 		&i.UpdatedAt,
 		&i.ServiceID,
 		&i.DeletedAt,
+		&i.EscalationPolicyID,
 	)
 	return i, err
 }
@@ -142,7 +143,7 @@ func (q *Queries) GetIntegrationOfToken(ctx context.Context, arg GetIntegrationO
 const insertIntegration = `-- name: InsertIntegration :one
 INSERT INTO integration (organization_id, id, service_id, name, source_type, mapping_expression, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
-RETURNING organization_id, id, name, source_type, mapping_expression, disabled_at, created_at, updated_at, service_id, deleted_at
+RETURNING organization_id, id, name, source_type, mapping_expression, disabled_at, created_at, updated_at, service_id, deleted_at, escalation_policy_id
 `
 
 type InsertIntegrationParams struct {
@@ -177,6 +178,7 @@ func (q *Queries) InsertIntegration(ctx context.Context, arg InsertIntegrationPa
 		&i.UpdatedAt,
 		&i.ServiceID,
 		&i.DeletedAt,
+		&i.EscalationPolicyID,
 	)
 	return i, err
 }
@@ -266,7 +268,7 @@ func (q *Queries) ListIntegrationTokens(ctx context.Context, arg ListIntegration
 }
 
 const listIntegrations = `-- name: ListIntegrations :many
-SELECT organization_id, id, name, source_type, mapping_expression, disabled_at, created_at, updated_at, service_id, deleted_at FROM integration
+SELECT organization_id, id, name, source_type, mapping_expression, disabled_at, created_at, updated_at, service_id, deleted_at, escalation_policy_id FROM integration
 WHERE organization_id = $1 AND name > $2 AND deleted_at IS NULL
 ORDER BY name
 LIMIT $3
@@ -298,6 +300,7 @@ func (q *Queries) ListIntegrations(ctx context.Context, arg ListIntegrationsPara
 			&i.UpdatedAt,
 			&i.ServiceID,
 			&i.DeletedAt,
+			&i.EscalationPolicyID,
 		); err != nil {
 			return nil, err
 		}
@@ -310,7 +313,7 @@ func (q *Queries) ListIntegrations(ctx context.Context, arg ListIntegrationsPara
 }
 
 const lockIntegration = `-- name: LockIntegration :one
-SELECT organization_id, id, name, source_type, mapping_expression, disabled_at, created_at, updated_at, service_id, deleted_at FROM integration
+SELECT organization_id, id, name, source_type, mapping_expression, disabled_at, created_at, updated_at, service_id, deleted_at, escalation_policy_id FROM integration
 WHERE organization_id = $1 AND id = $2 AND deleted_at IS NULL
 FOR NO KEY UPDATE
 `
@@ -334,6 +337,7 @@ func (q *Queries) LockIntegration(ctx context.Context, arg LockIntegrationParams
 		&i.UpdatedAt,
 		&i.ServiceID,
 		&i.DeletedAt,
+		&i.EscalationPolicyID,
 	)
 	return i, err
 }
@@ -370,7 +374,7 @@ func (q *Queries) SetIntegrationToken(ctx context.Context, arg SetIntegrationTok
 const updateIntegration = `-- name: UpdateIntegration :one
 UPDATE integration SET service_id = $3, name = $4, mapping_expression = $5, updated_at = $6
 WHERE organization_id = $1 AND id = $2
-RETURNING organization_id, id, name, source_type, mapping_expression, disabled_at, created_at, updated_at, service_id, deleted_at
+RETURNING organization_id, id, name, source_type, mapping_expression, disabled_at, created_at, updated_at, service_id, deleted_at, escalation_policy_id
 `
 
 type UpdateIntegrationParams struct {
@@ -403,6 +407,7 @@ func (q *Queries) UpdateIntegration(ctx context.Context, arg UpdateIntegrationPa
 		&i.UpdatedAt,
 		&i.ServiceID,
 		&i.DeletedAt,
+		&i.EscalationPolicyID,
 	)
 	return i, err
 }

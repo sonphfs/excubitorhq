@@ -94,7 +94,7 @@ func timers(t *testing.T, kinds ...string) (databaseURL string, s *store.Store, 
 // The acceptance test of EXC-190: a replica dies in the middle of a tick.
 func TestAnotherReplicaTakesTheTimerOfADeadOne(t *testing.T) {
 	t.Parallel()
-	databaseURL, s, states := timers(t, "escalation_step")
+	databaseURL, s, states := timers(t, "acknowledgement_expiry")
 	fake := clock.NewFake(start)
 	followUp := func(ctx context.Context, tx *store.Store, timer store.Timer, now time.Time) error {
 		return tx.ScheduleTimer(ctx, org, store.Timer{AlertGroupID: timer.AlertGroupID, Kind: "hold_end", DueAt: now.Add(time.Minute)}, now)
@@ -107,7 +107,7 @@ func TestAnotherReplicaTakesTheTimerOfADeadOne(t *testing.T) {
 	}
 	t.Cleanup(doomedPool.Close)
 	doomed := startReplica(t, fake, store.New(doomedPool), emptyInbox{}, map[string]engine.TimerHandler{
-		"escalation_step": func(ctx context.Context, tx *store.Store, timer store.Timer, now time.Time) error {
+		"acknowledgement_expiry": func(ctx context.Context, tx *store.Store, timer store.Timer, now time.Time) error {
 			err := followUp(ctx, tx, timer, now)
 			close(reached)
 			<-ctx.Done()
@@ -118,9 +118,9 @@ func TestAnotherReplicaTakesTheTimerOfADeadOne(t *testing.T) {
 	fake.Advance(time.Second)
 	<-reached // it holds the timer, and its work is not committed
 
-	other := startReplica(t, fake, s, emptyInbox{}, map[string]engine.TimerHandler{"escalation_step": followUp})
+	other := startReplica(t, fake, s, emptyInbox{}, map[string]engine.TimerHandler{"acknowledgement_expiry": followUp})
 	fake.BlockUntil(3)
-	if got := states(); got != "escalation_step 0 of 1 executed" {
+	if got := states(); got != "acknowledgement_expiry 0 of 1 executed" {
 		t.Errorf("while the first replica is at work: %s", got)
 	}
 
@@ -132,7 +132,7 @@ func TestAnotherReplicaTakesTheTimerOfADeadOne(t *testing.T) {
 	fake.BlockUntil(2)
 	fake.Advance(time.Second)
 	fake.BlockUntil(2)
-	if got := states(); got != "escalation_step 1 of 1 executed, hold_end 0 of 1 executed" {
+	if got := states(); got != "acknowledgement_expiry 1 of 1 executed, hold_end 0 of 1 executed" {
 		t.Errorf("one cycle later: %s", got)
 	}
 	other.stop()
@@ -145,24 +145,24 @@ func TestTwoReplicasShareTheTimers(t *testing.T) {
 	t.Parallel()
 	kinds := make([]string, 250) // more than two pages
 	for i := range kinds {
-		kinds[i] = "escalation_step"
+		kinds[i] = "acknowledgement_expiry"
 	}
 	databaseURL, _, states := timers(t, kinds...)
 	fake := clock.NewFake(start)
 	for range 2 {
 		startReplica(t, fake, store.New(dbtest.Open(t, databaseURL)), emptyInbox{}, map[string]engine.TimerHandler{
-			"escalation_step": func(ctx context.Context, tx *store.Store, timer store.Timer, now time.Time) error {
+			"acknowledgement_expiry": func(ctx context.Context, tx *store.Store, timer store.Timer, now time.Time) error {
 				return tx.ScheduleTimer(ctx, org, store.Timer{AlertGroupID: timer.AlertGroupID, Kind: "hold_end", DueAt: now.Add(time.Hour)}, now)
 			},
 		})
 	}
 	fake.BlockUntil(4)
-	if got := states(); got != "escalation_step 0 of 250 executed" {
+	if got := states(); got != "acknowledgement_expiry 0 of 250 executed" {
 		t.Errorf("too early: %s", got)
 	}
 	fake.Advance(time.Second)
 	fake.BlockUntil(4)
-	if got := states(); got != "escalation_step 250 of 250 executed, hold_end 0 of 250 executed" {
+	if got := states(); got != "acknowledgement_expiry 250 of 250 executed, hold_end 0 of 250 executed" {
 		t.Errorf("%s", got)
 	}
 }
@@ -173,19 +173,19 @@ func TestABadTimerDoesNotStopTheOthers(t *testing.T) {
 	for i := range bad {
 		bad[i] = "snooze_expiry"
 	}
-	_, s, states := timers(t, append(bad, "hold_end", "silence_expiry", "escalation_step")...)
+	_, s, states := timers(t, append(bad, "hold_end", "silence_expiry", "acknowledgement_expiry")...)
 	fake := clock.NewFake(start)
 	r := startReplica(t, fake, s, emptyInbox{busy: true}, map[string]engine.TimerHandler{ // and a busy inbox does not either
-		"snooze_expiry":   func(context.Context, *store.Store, store.Timer, time.Time) error { return errors.New("broken") },
-		"hold_end":        func(context.Context, *store.Store, store.Timer, time.Time) error { panic("oops") },
-		"escalation_step": func(context.Context, *store.Store, store.Timer, time.Time) error { return nil },
+		"snooze_expiry":          func(context.Context, *store.Store, store.Timer, time.Time) error { return errors.New("broken") },
+		"hold_end":               func(context.Context, *store.Store, store.Timer, time.Time) error { panic("oops") },
+		"acknowledgement_expiry": func(context.Context, *store.Store, store.Timer, time.Time) error { return nil },
 	})
 	for range 62 {
 		fake.BlockUntil(1)
 		fake.Advance(time.Second)
 	}
 	fake.BlockUntil(1)
-	want := "escalation_step 1 of 1 executed, hold_end 0 of 1 executed, silence_expiry 0 of 1 executed, snooze_expiry 0 of 120 executed"
+	want := "acknowledgement_expiry 1 of 1 executed, hold_end 0 of 1 executed, silence_expiry 0 of 1 executed, snooze_expiry 0 of 120 executed"
 	if got := states(); got != want {
 		t.Errorf("%s", got)
 	}

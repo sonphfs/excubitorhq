@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package engine turns stored events into alert groups and notifications.
-// Every change of a group is one message to one chat; routing and escalation
-// arrive later in M1a.
+// A new group starts the escalation policy of its integration. Without one
+// every change of a group is one message to one chat.
 package engine
 
 import (
 	"context"
 	"errors"
 	"log/slog"
-	"maps"
-	"slices"
 	"strings"
 	"time"
 
@@ -28,6 +26,7 @@ const (
 	// while.
 	schedulesPerTick = 20
 	retryPause       = time.Minute
+	timeFormat       = "2006-01-02 15:04:05 UTC"
 )
 
 // Inbox is the part of the store that the engine uses.
@@ -44,7 +43,7 @@ type Engine struct {
 	Status         *app.Status
 	Hints          <-chan struct{} // announces new events; nil to poll only
 	OrganizationID string
-	ChatID         string // the Telegram chat that receives every alert
+	ChatID         string // the Telegram chat for alerts without a policy, and for notices of a team without a shared channel
 
 	// MaintainPartitions creates the partitions for the coming days and drops
 	// the old ones.
@@ -54,7 +53,8 @@ type Engine struct {
 	RecordShifts func(ctx context.Context, organizationID string, now time.Time) (bool, error)
 
 	// TimerHandlers does the work of each kind of timer. A timer of another
-	// kind stays pending: it belongs to a newer version of the server.
+	// kind stays pending: it belongs to a newer version of the server. Nil
+	// means all that the server has.
 	TimerHandlers map[string]TimerHandler
 
 	mappings expr.Cache
@@ -62,6 +62,9 @@ type Engine struct {
 
 // Run works until ctx ends.
 func (e *Engine) Run(ctx context.Context) error {
+	if e.TimerHandlers == nil {
+		e.TimerHandlers = map[string]TimerHandler{store.EscalationStep: e.EscalationStep}
+	}
 	// Two loops, so that a long inbox does not make an escalation late.
 	statuses := e.Status.Split(2)
 	return app.Together(ctx,
@@ -114,7 +117,7 @@ func (e *Engine) recordShifts(ctx context.Context, now time.Time) error {
 }
 
 func (e *Engine) decide(ctx context.Context, event store.Event) store.Decision {
-	d := store.Decision{Channel: "telegram", Recipient: e.ChatID}
+	d := store.Decision{Voice: e.voice()}
 	alert, err := e.read(ctx, event)
 	if err == nil {
 		d.Alert = new(store.Alert(alert))
@@ -149,13 +152,7 @@ func (e *Engine) read(ctx context.Context, event store.Event) (expr.Alert, error
 func message(a expr.Alert, receivedAt time.Time) string {
 	var text strings.Builder
 	text.WriteString(strings.ToUpper(a.Status) + " " + a.Severity + "\n" + a.Title + "\n\n")
-	if len(a.Labels) > 0 {
-		var labels []string
-		for _, name := range slices.Sorted(maps.Keys(a.Labels)) {
-			labels = append(labels, name+"="+a.Labels[name])
-		}
-		text.WriteString("Labels: " + strings.Join(labels, ", ") + "\n")
-	}
-	text.WriteString("Received: " + receivedAt.UTC().Format("2006-01-02 15:04:05 UTC"))
+	writeLabels(&text, a.Labels)
+	text.WriteString("Received: " + receivedAt.UTC().Format(timeFormat))
 	return text.String()
 }

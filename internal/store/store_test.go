@@ -53,7 +53,7 @@ func insert(t *testing.T, s *store.Store, payload string) int64 {
 }
 
 func toChat(e store.Event) store.Decision {
-	return store.Decision{Channel: "telegram", Recipient: "42", Message: string(e.Payload)}
+	return store.Decision{Voice: store.Voice{Channel: "telegram", Recipient: "42"}, Message: string(e.Payload)}
 }
 
 func claim(t *testing.T, s *store.Store, now time.Time) []store.Notification {

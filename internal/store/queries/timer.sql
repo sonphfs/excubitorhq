@@ -2,9 +2,10 @@
 
 -- name: InsertTimer :exec
 INSERT INTO alert_group_timer
-    (organization_id, id, alert_group_id, kind, due_at, created_at)
+    (organization_id, id, alert_group_id, kind, due_at, created_at, escalation_run_id, loop_number, step_position)
 VALUES
-    (@organization_id, @id, @alert_group_id, @kind, @due_at, @created_at);
+    (@organization_id, @id, @alert_group_id, @kind, @due_at, @created_at,
+     sqlc.narg(escalation_run_id), sqlc.narg(loop_number), sqlc.narg(step_position));
 
 -- name: DeletePendingTimers :execrows
 DELETE FROM alert_group_timer
@@ -12,7 +13,7 @@ WHERE organization_id = @organization_id AND alert_group_id = @alert_group_id AN
 
 -- Lists the timers that are due, after a given one. It locks nothing.
 -- name: ListDueTimers :many
-SELECT id, alert_group_id, kind, due_at
+SELECT id, alert_group_id, kind, due_at, escalation_run_id, coalesce(loop_number, 0)::integer AS loop_number, coalesce(step_position, 0)::integer AS step_position
 FROM alert_group_timer
 WHERE organization_id = @organization_id AND executed_at IS NULL AND due_at <= @now
   AND kind = ANY (@kinds::text[]) AND (due_at, id) > (@after_due_at::timestamptz, @after_id::uuid)

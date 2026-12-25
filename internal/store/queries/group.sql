@@ -20,7 +20,8 @@ WITH last AS (
     LIMIT 1
 )
 UPDATE alert_group AS g
-SET status = 'firing', resolved_at = NULL, title = @title, severity = @severity, labels = @labels,
+SET status = 'firing', resolved_at = NULL, acknowledged_by_user_id = NULL, acknowledged_at = NULL,
+    title = @title, severity = @severity, labels = @labels,
     event_count = g.event_count + 1, last_event_at = @received_at, updated_at = @now
 FROM last
 WHERE g.organization_id = @organization_id AND g.id = last.id

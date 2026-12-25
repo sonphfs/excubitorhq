@@ -4,6 +4,8 @@ package apptest
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -155,5 +157,51 @@ func TestReplicasRecordEveryShiftOnce(t *testing.T) {
 	}
 	if got := c.count(t, "SELECT count(*) FROM oncall_shift_log WHERE ends_at - starts_at = interval '24 hours'"); got != 15 {
 		t.Errorf("%d shifts of 24 hours in the log, want 3 for each of 5 schedules", got)
+	}
+}
+
+// The whole way of an escalation: each person gets one page, also from the
+// replica that is left, and nobody after an acknowledgement.
+func TestAnEscalationSurvivesAReplica(t *testing.T) {
+	t.Parallel()
+	c := New(t, 2)
+	users := c.Escalate(t, 1, "ann", "bob")
+	c.Alert(t, "the disk is full")
+	pages := func() string {
+		var all []string
+		for _, r := range c.Replicas {
+			for _, sent := range r.Channel.Sent() {
+				all = append(all, fmt.Sprint(sent.At.Sub(Start).Truncate(time.Minute).Minutes(), " ", sent.Recipient))
+				if !strings.HasPrefix(sent.Text, "FIRING critical\nthe disk is full\n\nStarted: 2027-01-04 09:00:00 UTC\nEvents: 1\nEscalation: step ") {
+					t.Errorf("text %q", sent.Text)
+				}
+			}
+		}
+		slices.Sort(all)
+		return strings.Join(all, ", ")
+	}
+	run := func(seconds int) {
+		for range seconds {
+			c.Tick(t, time.Second)
+		}
+	}
+	run(30)
+	c.Replicas[0].Stop()
+	run(110) // until 2:20, in the second loop
+	if got := pages(); got != "0 ann, 1 bob, 2 ann" {
+		t.Errorf("pages: %s", got)
+	}
+	var group string
+	for _, r := range c.Replicas {
+		for _, sent := range r.Channel.Sent() {
+			_, group, _ = strings.Cut(sent.Text, "Alert group: ")
+		}
+	}
+	if done, err := c.Store.Acknowledge(t.Context(), store.Default.OrganizationID, group, users[1], c.Clock.Now()); err != nil || !done {
+		t.Fatal(done, err)
+	}
+	run(120)
+	if got := pages(); got != "0 ann, 1 bob, 2 ann" {
+		t.Errorf("pages after the acknowledgement: %s", got)
 	}
 }

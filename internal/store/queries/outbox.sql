@@ -5,9 +5,9 @@
 -- name: InsertNotification :exec
 WITH added AS (
     INSERT INTO notification
-        (organization_id, id, alert_event_id, alert_event_received_at, alert_group_id, channel, recipient, message, next_attempt_at, created_at)
+        (organization_id, id, alert_event_id, alert_event_received_at, alert_group_id, chat_channel_id, channel, recipient, message, next_attempt_at, created_at)
     VALUES
-        (@organization_id, @id, @alert_event_id, @alert_event_received_at, sqlc.narg(alert_group_id), @channel, @recipient, @message, @created_at, @created_at)
+        (@organization_id, @id, @alert_event_id, @alert_event_received_at, sqlc.narg(alert_group_id), sqlc.narg(chat_channel_id), @channel, @recipient, @message, @created_at, @created_at)
     ON CONFLICT ON CONSTRAINT notification_once_key DO NOTHING
     RETURNING id
 )

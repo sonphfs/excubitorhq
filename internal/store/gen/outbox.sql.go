@@ -82,9 +82,9 @@ const insertNotification = `-- name: InsertNotification :exec
 
 WITH added AS (
     INSERT INTO notification
-        (organization_id, id, alert_event_id, alert_event_received_at, alert_group_id, channel, recipient, message, next_attempt_at, created_at)
+        (organization_id, id, alert_event_id, alert_event_received_at, alert_group_id, chat_channel_id, channel, recipient, message, next_attempt_at, created_at)
     VALUES
-        ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
+        ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
     ON CONFLICT ON CONSTRAINT notification_once_key DO NOTHING
     RETURNING id
 )
@@ -94,9 +94,10 @@ SELECT pg_notify('excubitor_outbox', '')::text AS hint FROM added
 type InsertNotificationParams struct {
 	OrganizationID       string
 	ID                   string
-	AlertEventID         int64
-	AlertEventReceivedAt time.Time
+	AlertEventID         *int64
+	AlertEventReceivedAt *time.Time
 	AlertGroupID         *string
+	ChatChannelID        *string
 	Channel              string
 	Recipient            string
 	Message              string
@@ -113,6 +114,7 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 		arg.AlertEventID,
 		arg.AlertEventReceivedAt,
 		arg.AlertGroupID,
+		arg.ChatChannelID,
 		arg.Channel,
 		arg.Recipient,
 		arg.Message,

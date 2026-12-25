@@ -46,7 +46,7 @@ func (q *Queries) DeleteTeamMember(ctx context.Context, arg DeleteTeamMemberPara
 }
 
 const getTeam = `-- name: GetTeam :one
-SELECT organization_id, id, name, created_at, updated_at FROM team WHERE organization_id = $1 AND id = $2
+SELECT organization_id, id, name, created_at, updated_at, shared_chat_channel_id FROM team WHERE organization_id = $1 AND id = $2
 `
 
 type GetTeamParams struct {
@@ -63,6 +63,7 @@ func (q *Queries) GetTeam(ctx context.Context, arg GetTeamParams) (Team, error) 
 		&i.Name,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SharedChatChannelID,
 	)
 	return i, err
 }
@@ -71,7 +72,7 @@ const insertTeam = `-- name: InsertTeam :one
 
 INSERT INTO team (organization_id, id, name, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $4)
-RETURNING organization_id, id, name, created_at, updated_at
+RETURNING organization_id, id, name, created_at, updated_at, shared_chat_channel_id
 `
 
 type InsertTeamParams struct {
@@ -96,6 +97,7 @@ func (q *Queries) InsertTeam(ctx context.Context, arg InsertTeamParams) (Team, e
 		&i.Name,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SharedChatChannelID,
 	)
 	return i, err
 }
@@ -146,7 +148,7 @@ func (q *Queries) ListTeamMembers(ctx context.Context, arg ListTeamMembersParams
 }
 
 const listTeams = `-- name: ListTeams :many
-SELECT organization_id, id, name, created_at, updated_at FROM team
+SELECT organization_id, id, name, created_at, updated_at, shared_chat_channel_id FROM team
 WHERE organization_id = $1 AND name > $2
 ORDER BY name
 LIMIT $3
@@ -175,6 +177,7 @@ func (q *Queries) ListTeams(ctx context.Context, arg ListTeamsParams) ([]Team, e
 			&i.Name,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SharedChatChannelID,
 		); err != nil {
 			return nil, err
 		}
@@ -223,7 +226,7 @@ func (q *Queries) PutTeamMember(ctx context.Context, arg PutTeamMemberParams) (T
 const updateTeamName = `-- name: UpdateTeamName :one
 UPDATE team SET name = $3, updated_at = $4
 WHERE organization_id = $1 AND id = $2
-RETURNING organization_id, id, name, created_at, updated_at
+RETURNING organization_id, id, name, created_at, updated_at, shared_chat_channel_id
 `
 
 type UpdateTeamNameParams struct {
@@ -247,6 +250,7 @@ func (q *Queries) UpdateTeamName(ctx context.Context, arg UpdateTeamNameParams) 
 		&i.Name,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SharedChatChannelID,
 	)
 	return i, err
 }

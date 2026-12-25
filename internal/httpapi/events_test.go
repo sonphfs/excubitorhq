@@ -31,7 +31,7 @@ func TestUnmappableEvents(t *testing.T) {
 	ids := must(f.store.InsertEvents(ctx, store.Default.OrganizationID, events))
 	same(t, "before the engine has read them", len(must(ann.ListUnmappableEventsWithResponse(ctx, id, nil)).JSON200.Items), 0)
 	must(f.store.ProcessInbox(ctx, store.Default.OrganizationID, at, 10, func(e store.Event) store.Decision {
-		d := store.Decision{Channel: "telegram", Recipient: "42", Message: "x"}
+		d := store.Decision{Voice: store.Voice{Channel: "telegram", Recipient: "42"}, Message: "x"}
 		if string(e.Payload) != "good" {
 			d.MappingError = fmt.Sprintf("cannot read %.6q", e.Payload)
 		}

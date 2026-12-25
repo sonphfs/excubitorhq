@@ -39,7 +39,7 @@ WHERE organization_id = $1 AND id = $2
 RETURNING *;
 
 -- name: DeleteIntegration :execrows
-UPDATE integration SET deleted_at = $3, service_id = NULL
+UPDATE integration SET deleted_at = $3, service_id = NULL, escalation_policy_id = NULL
 WHERE organization_id = $1 AND id = $2 AND deleted_at IS NULL;
 
 -- name: DeleteTokensOfIntegration :exec
