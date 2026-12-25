@@ -19,6 +19,8 @@ import (
 type Metrics struct {
 	registry *prometheus.Registry
 	pools    *poolCollector
+
+	partitionMissing, partitionsOverdue prometheus.Gauge
 }
 
 // NewMetrics returns the metrics of a process that has just started.
@@ -29,11 +31,32 @@ func NewMetrics() *Metrics {
 		Help: "Always 1; the labels name the running build.",
 	}, []string{"version", "go_version"})
 	build.WithLabelValues(version.Version, runtime.Version()).Set(1)
+	m.partitionMissing = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: "excubitor_inbox_partition_missing",
+		Help: "1 if alert_event has no partition for tomorrow (UTC). Ingest stops at midnight then.",
+	})
+	m.partitionsOverdue = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: "excubitor_inbox_overdue_partitions",
+		Help: "Partitions of alert_event past the retention time that could not be dropped.",
+	})
 	m.registry.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		build, m.pools)
 	return m
+}
+
+// SetPartitions reports the partitions of alert_event. The metrics exist from
+// the first call on, so a process without the role engine has none.
+func (m *Metrics) SetPartitions(tomorrowMissing bool, overdue int) {
+	_ = m.registry.Register(m.partitionMissing) // an error means that it is there
+	_ = m.registry.Register(m.partitionsOverdue)
+	missing := 0.0
+	if tomorrowMissing {
+		missing = 1
+	}
+	m.partitionMissing.Set(missing)
+	m.partitionsOverdue.Set(float64(overdue))
 }
 
 // Handler answers GET /metrics. It belongs on the internal listener only.

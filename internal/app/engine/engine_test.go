@@ -65,10 +65,9 @@ func (f inboxFunc) ProcessInbox(context.Context, string, time.Time, int32, func(
 	return f()
 }
 
-func TestRunCreatesPartitionsEveryHourAndSurvivesErrors(t *testing.T) {
+func TestRunMaintainsPartitionsAndSurvivesErrors(t *testing.T) {
 	fake := clock.NewFake(start)
-	var partitions []time.Time
-	var records []time.Duration
+	var partitions, records []time.Duration
 	ticks := 0
 	e := &Engine{
 		Clock:  fake,
@@ -80,8 +79,11 @@ func TestRunCreatesPartitionsEveryHourAndSurvivesErrors(t *testing.T) {
 			}
 			return 0, nil
 		}),
-		EnsurePartitions: func(_ context.Context, now time.Time) error {
-			partitions = append(partitions, now)
+		MaintainPartitions: func(_ context.Context, now time.Time) error {
+			partitions = append(partitions, now.Sub(start))
+			if len(partitions) == 1 {
+				return errors.New("the lock is taken")
+			}
 			return nil
 		},
 		RecordShifts: func(_ context.Context, _ string, now time.Time) (bool, error) {
@@ -95,7 +97,7 @@ func TestRunCreatesPartitionsEveryHourAndSurvivesErrors(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- e.Run(ctx) }()
-	for _, step := range []time.Duration{time.Second, time.Second, time.Hour} {
+	for _, step := range []time.Duration{time.Second, time.Second, time.Hour, time.Minute} {
 		fake.BlockUntil(1)
 		fake.Advance(step)
 	}
@@ -104,16 +106,17 @@ func TestRunCreatesPartitionsEveryHourAndSurvivesErrors(t *testing.T) {
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Errorf("Run returned %v", err)
 	}
-	if ticks != 4 {
-		t.Errorf("%d ticks, want 4", ticks)
+	if ticks != 5 {
+		t.Errorf("%d ticks, want 5", ticks)
 	}
 	// After the failure nobody looks for a minute, and alerts go on. A
 	// schedule with work is followed by the next one at once.
 	later := time.Hour + 2*time.Second
-	if !slices.Equal(records, []time.Duration{0, later, later}) {
+	if !slices.Equal(records, []time.Duration{0, later, later, later + time.Minute}) {
 		t.Errorf("shifts recorded after %v", records)
 	}
-	if len(partitions) != 2 || partitions[1].Sub(partitions[0]) != time.Hour+2*time.Second {
-		t.Errorf("partitions created at %v", partitions)
+	// Partitions: after the failure they are tried again, then each hour.
+	if !slices.Equal(partitions, []time.Duration{0, later}) {
+		t.Errorf("partitions maintained after %v", partitions)
 	}
 }

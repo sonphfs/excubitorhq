@@ -132,8 +132,11 @@ func (c *Cluster) start(t testing.TB, name, databaseURL string, connection Conne
 	roles := []func(context.Context) error{
 		(&engine.Engine{
 			Inbox: s, Clock: c.Clock, Logger: logger, OrganizationID: store.Default.OrganizationID, ChatID: ChatID, Hints: hints(db.InboxChannel),
-			EnsurePartitions: func(ctx context.Context, now time.Time) error { return db.EnsurePartitions(ctx, pool, now) },
-			RecordShifts:     s.RecordShifts,
+			MaintainPartitions: func(ctx context.Context, now time.Time) error {
+				_, err := db.MaintainPartitions(ctx, pool, now, 90)
+				return err
+			},
+			RecordShifts: s.RecordShifts,
 		}).Run,
 		(&notifier.Notifier{
 			Outbox: s, Clock: c.Clock, Logger: logger, OrganizationID: store.Default.OrganizationID,

@@ -34,7 +34,8 @@ type NewEvent struct {
 // without an error, the events are committed.
 func (s *Store) InsertEvents(ctx context.Context, organizationID string, events []NewEvent) ([]int64, error) {
 	p := gen.InsertEventsParams{OrganizationID: organizationID}
-	for _, e := range events {
+	keys := make([]bodyKey, len(events))
+	for i, e := range events {
 		if len(e.Payload) > math.MaxInt32 {
 			return nil, errors.New("store the events: a payload is too large")
 		}
@@ -49,6 +50,16 @@ func (s *Store) InsertEvents(ctx context.Context, organizationID string, events 
 		p.PayloadSizes = append(p.PayloadSizes, int32(len(payload))) //nolint:gosec // checked above
 		p.PayloadHashes = append(p.PayloadHashes, hash[:])
 		p.RawPayloads = append(p.RawPayloads, payload)
+		keys[i] = bodyKeyOf(organizationID, e, hash)
+		body := s.bodies.get(keys[i])
+		p.BodyEventIds = append(p.BodyEventIds, body.id)
+		p.BodyReceivedAt = append(p.BodyReceivedAt, body.receivedAt)
+		if day := keys[i].day; i == 0 || day.Before(p.BodiesFrom) {
+			p.BodiesFrom = day
+		}
+		if end := keys[i].day.AddDate(0, 0, 1); end.After(p.BodiesUntil) {
+			p.BodiesUntil = end
+		}
 	}
 	rows, err := s.queries.InsertEvents(ctx, p)
 	if err != nil {
@@ -60,6 +71,9 @@ func (s *Store) InsertEvents(ctx context.Context, organizationID string, events 
 	ids := make([]int64, len(rows))
 	for i, row := range rows {
 		ids[i] = row.ID
+		if row.HoldsBody {
+			s.bodies.put(keys[i], bodyRow{row.ID, events[i].ReceivedAt})
+		}
 	}
 	return ids, nil
 }
@@ -114,9 +128,23 @@ func (s *Store) ProcessInbox(ctx context.Context, organizationID string, now tim
 		if err != nil {
 			return err
 		}
+		var shared []sharedBody
 		for _, row := range rows {
+			if row.BodyEventID != nil {
+				shared = append(shared, sharedBody{*row.BodyEventID, row.ReceivedAt})
+			}
+		}
+		payloads, err := readBodies(ctx, q, organizationID, shared)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			payload := row.RawPayload
+			if row.BodyEventID != nil {
+				payload = payloads[*row.BodyEventID]
+			}
 			event := Event{
-				ID: row.ID, ReceivedAt: row.ReceivedAt, Payload: row.RawPayload,
+				ID: row.ID, ReceivedAt: row.ReceivedAt, Payload: payload,
 				SourceType: integration.SourceType, MappingExpression: orEmpty(integration.MappingExpression),
 			}
 			if err := saveDecision(ctx, q, organizationID, integration.ID, now, event, decide(event)); err != nil {
@@ -130,6 +158,40 @@ func (s *Store) ProcessInbox(ctx context.Context, organizationID string, now tim
 		return 0, fmt.Errorf("process the inbox: %w", err)
 	}
 	return count, nil
+}
+
+// sharedBody names the row with the payload of an event that has none of its
+// own. It was received on the same UTC day.
+type sharedBody struct {
+	id         int64
+	receivedAt time.Time // of the event
+}
+
+// readBodies returns the payloads by the ID of their row.
+func readBodies(ctx context.Context, q *gen.Queries, organizationID string, shared []sharedBody) (map[int64][]byte, error) {
+	if len(shared) == 0 {
+		return nil, nil
+	}
+	p := gen.ListEventBodiesParams{OrganizationID: organizationID, ReceivedFrom: dayOf(shared[0].receivedAt)}
+	for _, body := range shared {
+		p.Ids = append(p.Ids, body.id)
+		day := dayOf(body.receivedAt)
+		if day.Before(p.ReceivedFrom) {
+			p.ReceivedFrom = day
+		}
+		if end := day.AddDate(0, 0, 1); end.After(p.ReceivedUntil) {
+			p.ReceivedUntil = end
+		}
+	}
+	rows, err := q.ListEventBodies(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	payloads := make(map[int64][]byte, len(rows))
+	for _, row := range rows {
+		payloads[row.ID] = row.RawPayload
+	}
+	return payloads, nil
 }
 
 func saveDecision(ctx context.Context, q *gen.Queries, organizationID, integrationID string, now time.Time, e Event, d Decision) error {
@@ -202,8 +264,16 @@ func (s *Store) UnmappableEvent(ctx context.Context, organizationID, integration
 	if err != nil {
 		return UnmappableEvent{}, translate(err)
 	}
+	payload := row.RawPayload
+	if row.BodyEventID != nil {
+		payloads, err := readBodies(ctx, s.queries, organizationID, []sharedBody{{*row.BodyEventID, row.ReceivedAt}})
+		if err != nil {
+			return UnmappableEvent{}, translate(err)
+		}
+		payload = payloads[*row.BodyEventID]
+	}
 	return UnmappableEvent{
 		ID: row.ID, ReceivedAt: row.ReceivedAt.UTC(), ContentType: orEmpty(row.ContentType), PayloadSize: row.PayloadSize, Error: orEmpty(row.MappingError),
-		Payload: row.RawPayload,
+		Payload: payload,
 	}, nil
 }

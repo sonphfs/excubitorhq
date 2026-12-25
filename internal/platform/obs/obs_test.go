@@ -75,6 +75,11 @@ var (
 func TestMetricsFollowTheConventions(t *testing.T) {
 	m := NewMetrics()
 	stop := m.WatchPool("ingest", func() (int32, int32) { return 3, 2 })
+	if strings.Contains(scrape(m), "excubitor_inbox_") {
+		t.Error("a process without an engine reports the partitions")
+	}
+	m.SetPartitions(false, 0)
+	m.SetPartitions(true, 2)
 	families, err := m.registry.Gather()
 	if err != nil {
 		t.Fatal(err)
@@ -110,13 +115,16 @@ func TestMetricsFollowTheConventions(t *testing.T) {
 			}
 		}
 	}
-	if checked != 2 {
-		t.Errorf("%d metrics of the project, want 2", checked)
+	if checked != 4 {
+		t.Errorf("%d metrics of the project, want 4", checked)
 	}
 
 	body := scrape(m)
 	if !strings.Contains(body, `excubitor_db_pool_connections{pool="ingest",state="in_use"} 2`) {
 		t.Errorf("no pool in\n%s", body)
+	}
+	if !strings.Contains(body, "excubitor_inbox_partition_missing 1\n") || !strings.Contains(body, "excubitor_inbox_overdue_partitions 2\n") {
+		t.Errorf("no partitions in\n%s", body)
 	}
 	stop()
 	if strings.Contains(scrape(m), "excubitor_db_pool_connections{") {

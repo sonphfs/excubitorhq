@@ -25,10 +25,13 @@ type Store struct {
 		Begin(ctx context.Context) (pgx.Tx, error)
 	}
 	queries *gen.Queries
+	bodies  *bodies
 }
 
 // New returns a store on pool.
-func New(pool *pgxpool.Pool) *Store { return &Store{db: pool, queries: gen.New(pool)} }
+func New(pool *pgxpool.Pool) *Store {
+	return &Store{db: pool, queries: gen.New(pool), bodies: &bodies{}}
+}
 
 // inTx runs do in one transaction. It commits when do returns nil, and rolls
 // back when do returns an error or panics. Do must use only the queries it
@@ -40,7 +43,7 @@ func (s *Store) inTx(ctx context.Context, do func(*gen.Queries) error) error {
 // within is inTx for a function that calls methods of the store. Those of tx
 // run inside the transaction.
 func (s *Store) within(ctx context.Context, do func(tx *Store) error) error {
-	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error { return do(&Store{db: tx, queries: s.queries.WithTx(tx)}) })
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error { return do(&Store{db: tx, queries: s.queries.WithTx(tx), bodies: s.bodies}) })
 }
 
 // update reads and locks a row, lets change edit it, and writes it. A row

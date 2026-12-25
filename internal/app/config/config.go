@@ -26,6 +26,7 @@ const (
 	IngestToken      = "EXCUBITOR_INGEST_TOKEN" //nolint:gosec // the name of the variable, not a token
 	IngestSourceType = "EXCUBITOR_INGEST_SOURCE_TYPE"
 	IngestMaxBody    = "EXCUBITOR_INGEST_MAX_BODY_BYTES"
+	EventRetention   = "EXCUBITOR_EVENT_RETENTION_DAYS"
 	TelegramBotToken = "EXCUBITOR_TELEGRAM_BOT_TOKEN" //nolint:gosec // the name of the variable, not a token
 	TelegramChatID   = "EXCUBITOR_TELEGRAM_CHAT_ID"
 	TelegramAPI      = "EXCUBITOR_TELEGRAM_API_URL"
@@ -40,6 +41,7 @@ var Help = "  " + DatabaseURL + "\n    \tPostgreSQL, for example postgres://user
 	"  " + IngestToken + "\n    \ttoken that alert sources send, at least 32 characters (role ingest)\n" +
 	"  " + IngestSourceType + "\n    \tpreset that reads the alerts sent with this token: " + strings.Join(expr.Presets(), ", ") + "\n    \t(default \"generic\")\n" +
 	"  " + IngestMaxBody + "\n    \tlargest payload of an alert source, from 1024 to 16777216 (default \"1048576\", 1 MiB)\n" +
+	"  " + EventRetention + "\n    \tdays to keep received payloads, from 1 to 3650 (default \"90\", role engine).\n    \tOlder ones are deleted for good\n" +
 	"  " + TelegramBotToken + "\n    \ttoken of the Telegram bot (role notifier)\n" +
 	"  " + TelegramChatID + "\n    \tTelegram chat that receives every alert (role engine)\n" +
 	"  " + ListenAddress + "\n    \taddress of the server for alert sources (default \":8080\")\n" +
@@ -53,6 +55,9 @@ const (
 	minBody        = 1 << 10
 	defaultBody    = 1 << 20
 	maxBody        = 16 << 20
+
+	defaultRetention = 90 // days
+	maxRetention     = 3650
 )
 
 // Config holds the settings of one process.
@@ -63,6 +68,7 @@ type Config struct {
 	IngestToken      string
 	IngestSourceType string
 	IngestMaxBody    int64
+	EventRetention   int // days
 	TelegramBotToken string
 	TelegramChatID   string
 	TelegramAPI      string
@@ -80,6 +86,7 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 		IngestToken:      getenv(IngestToken),
 		IngestSourceType: getenv(IngestSourceType),
 		IngestMaxBody:    defaultBody,
+		EventRetention:   defaultRetention,
 		TelegramBotToken: getenv(TelegramBotToken),
 		TelegramChatID:   getenv(TelegramChatID),
 		TelegramAPI:      getenv(TelegramAPI),
@@ -120,6 +127,12 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 		var err error
 		if c.IngestMaxBody, err = strconv.ParseInt(text, 10, 64); err != nil || c.IngestMaxBody < minBody || c.IngestMaxBody > maxBody {
 			problems = append(problems, fmt.Errorf("%s must be a number from %d to %d", IngestMaxBody, minBody, maxBody))
+		}
+	}
+	if text := getenv(EventRetention); text != "" {
+		var err error
+		if c.EventRetention, err = strconv.Atoi(text); err != nil || c.EventRetention < 1 || c.EventRetention > maxRetention {
+			problems = append(problems, fmt.Errorf("%s must be a number from 1 to %d", EventRetention, maxRetention))
 		}
 	}
 	if u, err := url.Parse(c.TelegramAPI); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
