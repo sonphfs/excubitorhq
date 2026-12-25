@@ -13,6 +13,7 @@ import (
 
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/notify"
+	"github.com/sonphfs/excubitorhq/internal/notify/notifytest"
 	"github.com/sonphfs/excubitorhq/internal/notify/telegram/faketelegram"
 )
 
@@ -109,4 +110,38 @@ func TestLongTextsAreCut(t *testing.T) {
 	if exact := strings.Repeat("a", maxText); shorten(exact) != exact {
 		t.Error("a text of the maximum length was cut")
 	}
+}
+
+func TestTheContractOfAChannel(t *testing.T) {
+	notifytest.Contract(t, func(t *testing.T) notifytest.Provider {
+		t.Helper()
+		fake, channel := setup(t)
+		return notifytest.Provider{
+			Channel: channel, Recipient: "42", Secret: token,
+			Delivered: func() (all []notify.Message) {
+				for _, request := range fake.Requests() {
+					var body struct {
+						ChatID string `json:"chat_id"`
+						Text   string `json:"text"`
+					}
+					if request.Status != http.StatusOK {
+						continue
+					}
+					if err := json.Unmarshal(request.Body, &body); err != nil {
+						t.Error(err)
+					}
+					all = append(all, notify.Message{Recipient: body.ChatID, Text: body.Text})
+				}
+				return all
+			},
+			Fail: func(f notifytest.Failure) {
+				fake.Inject(map[notifytest.Failure]faketelegram.Fault{
+					notifytest.Unavailable: {Status: http.StatusBadGateway},
+					notifytest.Refused:     {Status: http.StatusForbidden},
+					notifytest.Throttled:   {Status: http.StatusTooManyRequests, RetryAfterSeconds: int(notifytest.ThrottledFor.Seconds())},
+					notifytest.Silent:      {NoAnswer: true},
+				}[f])
+			},
+		}
+	})
 }
