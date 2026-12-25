@@ -140,11 +140,29 @@ var ordinary = []string{
 	`cel.bind(all, payload.alerts.map(a, a.?labels.?severity.orValue("")), Alert{title: string(all.size()), severity: all.all(s, s == "info") ? "info" : all.all(s, s in ["info", "warning"]) ? "warning" : "critical"})`,
 }
 
+// It is about the limit on work, which is the same on every machine. With the
+// race detector and other tests at its side, a slow one needs over a second.
 func TestAnOrdinaryMappingStaysWithinTheLimits(t *testing.T) {
 	for _, expression := range ordinary {
-		if _, err := read(t, expression, alertmanager(1<<20)); err != nil {
+		m, err := Compile(expression)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.maxTime = time.Minute
+		if _, err := m.Read(t.Context(), []byte(alertmanager(1<<20))); err != nil {
 			t.Errorf("%s: %v", expression, err)
 		}
+	}
+}
+
+func TestAMappingIsStoppedWhenItsTimeIsOver(t *testing.T) {
+	m, err := Compile(ordinary[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.maxTime = time.Nanosecond
+	if _, err := m.Read(t.Context(), []byte(alertmanager(1<<20))); err == nil || !strings.Contains(err.Error(), "too much work") {
+		t.Errorf("got %v", err)
 	}
 }
 
