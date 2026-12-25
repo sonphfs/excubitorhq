@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -39,11 +40,11 @@ func setup(t *testing.T) (*store.Store, *pgxpool.Pool) {
 
 func insert(t *testing.T, s *store.Store, payload string) int64 {
 	t.Helper()
-	id, err := s.InsertEvent(t.Context(), store.Default, start, "application/json", []byte(payload))
+	ids, err := s.InsertEvents(t.Context(), org, []store.NewEvent{{IntegrationID: store.Default.ID, ReceivedAt: start, Payload: []byte(payload)}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return id
+	return ids[0]
 }
 
 func toChat(e store.Event) store.Decision {
@@ -95,6 +96,73 @@ func TestEventsAreProcessedOnceAndInOrder(t *testing.T) {
 	}
 	if notifications != 6 || unmappable != 1 {
 		t.Errorf("%d notifications and %d unmappable events, want 6 and 1", notifications, unmappable)
+	}
+}
+
+func TestABatchKeepsItsOrder(t *testing.T) {
+	s, pool := setup(t)
+	testBatch(t, s, pool)
+}
+
+// Without prepared statements pgx has to encode the arrays in another way.
+func TestABatchThroughPgBouncer(t *testing.T) {
+	databaseURL := dbtest.New(t)
+	throughPgBouncer := dbtest.ThroughPgBouncer(t, databaseURL)
+	direct := dbtest.Open(t, databaseURL)
+	pool, err := db.Open(t.Context(), throughPgBouncer, db.Options{Name: "test", MaxConns: 2, StatementTimeout: 30 * time.Second, PollOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if err := db.EnsurePartitions(t.Context(), direct, start); err != nil {
+		t.Fatal(err)
+	}
+	testBatch(t, store.New(pool), direct)
+}
+
+func testBatch(t *testing.T, s *store.Store, pool *pgxpool.Pool) {
+	t.Helper()
+	contentTypes := map[string]string{ // sent: stored
+		"application/json": "application/json", "": "<null>", "a\x00b\xff\xfec": "abc",
+		strings.Repeat("a", 199) + "\u00e9": strings.Repeat("a", 199),
+	}
+	var events []store.NewEvent
+	for sent := range contentTypes {
+		events = append(events, store.NewEvent{IntegrationID: store.Default.ID, ReceivedAt: start, ContentType: sent, Payload: []byte(sent)})
+	}
+	for i := range 60 {
+		events = append(events, store.NewEvent{IntegrationID: store.Default.ID, ReceivedAt: start, Payload: fmt.Append(nil, i)})
+	}
+	events = append(events, store.NewEvent{IntegrationID: store.Default.ID, ReceivedAt: start.AddDate(0, 0, 1)}) // another partition, no payload
+	ids, err := s.InsertEvents(t.Context(), org, events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, e := range events {
+		var contentType string
+		var payload []byte
+		var size int
+		err := pool.QueryRow(t.Context(), "SELECT coalesce(content_type, '<null>'), raw_payload, payload_size FROM alert_event WHERE id = $1", ids[i]).
+			Scan(&contentType, &payload, &size)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if contentType != contentTypes[e.ContentType] || string(payload) != string(e.Payload) || size != len(e.Payload) || i > 0 && ids[i] <= ids[i-1] {
+			t.Errorf("event %d (ID %d) is stored as %q, %q, %d bytes", i, ids[i], contentType, payload, size)
+		}
+	}
+
+	// A batch is stored as a whole or not at all.
+	events = []store.NewEvent{
+		{IntegrationID: store.Default.ID, ReceivedAt: start, Payload: []byte("good")},
+		{IntegrationID: store.Default.ID, ReceivedAt: start.AddDate(1, 0, 0), Payload: []byte("no partition")},
+	}
+	if _, err := s.InsertEvents(t.Context(), org, events); err == nil {
+		t.Error("an event of a day without a partition was stored")
+	}
+	var count int
+	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM alert_event WHERE raw_payload = 'good'").Scan(&count); err != nil || count != 0 {
+		t.Errorf("%d events of the failed batch are stored, %v", count, err)
 	}
 }
 
@@ -244,13 +312,12 @@ func TestOnce(t *testing.T) {
 	if err := s.EnsureDefault(ctx, now); err != nil {
 		t.Fatal(err)
 	}
-	organization := store.Default.OrganizationID
-	request := store.IdempotentRequest{OrganizationID: organization, UserID: organization, Key: "k"}
+	request := store.IdempotentRequest{OrganizationID: org, UserID: org, Key: "k"}
 	never := func(*store.Store) ([]byte, error) { t.Error("the request ran again"); return nil, nil }
 
 	broken := errors.New("broken")
 	if _, err := s.Once(ctx, request, now, func(tx *store.Store) ([]byte, error) {
-		if _, err := tx.CreateTeam(ctx, organization, "Core", now); err != nil {
+		if _, err := tx.CreateTeam(ctx, org, "Core", now); err != nil {
 			t.Error(err)
 		}
 		return nil, broken
@@ -260,7 +327,7 @@ func TestOnce(t *testing.T) {
 
 	// The team of the failed request must be gone, or the name is taken.
 	if _, err := s.Once(ctx, request, now, func(tx *store.Store) ([]byte, error) {
-		if _, err := tx.CreateTeam(ctx, organization, "Core", now); err != nil {
+		if _, err := tx.CreateTeam(ctx, org, "Core", now); err != nil {
 			t.Error(err)
 		}
 		if _, err := s.Once(ctx, request, now, never); !errors.Is(err, store.ErrKeyInUse) {

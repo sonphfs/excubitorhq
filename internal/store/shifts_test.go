@@ -17,12 +17,10 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
-const organization = "00000000-0000-4000-8000-000000000001" // store.Default
-
 // crew creates a daily schedule that begins at the time start, and its users.
 func crew(t *testing.T, s *store.Store, names ...string) (store.Schedule, map[string]string) {
 	t.Helper()
-	team, err := s.CreateTeam(t.Context(), organization, "Core", start)
+	team, err := s.CreateTeam(t.Context(), org, "Core", start)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,14 +30,14 @@ func crew(t *testing.T, s *store.Store, names ...string) (store.Schedule, map[st
 		HandoverTime: schedule.TimeOfDay{Hour: start.Hour()},
 	}}
 	for _, name := range names {
-		u, err := s.CreateUser(t.Context(), organization, store.User{Email: name, Name: name, Role: "user", TimeZone: "UTC"}, start)
+		u, err := s.CreateUser(t.Context(), org, store.User{Email: name, Name: name, Role: "user", TimeZone: "UTC"}, start)
 		if err != nil {
 			t.Fatal(err)
 		}
 		ids[name], ids[u.ID] = u.ID, name
 		v.Rotation.Participants = append(v.Rotation.Participants, u.ID)
 	}
-	if v, err = s.CreateSchedule(t.Context(), organization, v, start); err != nil {
+	if v, err = s.CreateSchedule(t.Context(), org, v, start); err != nil {
 		t.Fatal(err)
 	}
 	return v, ids
@@ -48,7 +46,7 @@ func crew(t *testing.T, s *store.Store, names ...string) (store.Schedule, map[st
 func recordAll(t *testing.T, s *store.Store, now time.Time) {
 	t.Helper()
 	for {
-		found, err := s.RecordShifts(t.Context(), organization, now)
+		found, err := s.RecordShifts(t.Context(), org, now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -105,7 +103,7 @@ func TestShiftsAreRecordedWhenTheyEnd(t *testing.T) {
 	recordAll(t, s, hour(24))
 	want("at the first handover", "0h-24h ann")
 
-	o, err := s.CreateOverride(ctx, organization, v.ID, store.Override{UserID: ids["ann"], Start: hour(30), End: hour(36)}, hour(26))
+	o, err := s.CreateOverride(ctx, org, v.ID, store.Override{UserID: ids["ann"], Start: hour(30), End: hour(36)}, hour(26))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,12 +111,12 @@ func TestShiftsAreRecordedWhenTheyEnd(t *testing.T) {
 	recordAll(t, s, hour(50)) // nobody looked for a day
 	past := "0h-24h ann, 24h-26h bob, 26h-30h bob, 30h-36h ann (override), 36h-48h bob"
 	want("two days later", past)
-	if err := s.DeleteOverride(ctx, organization, v.ID, o.ID, hour(50)); !errors.Is(err, store.ErrNotFound) {
+	if err := s.DeleteOverride(ctx, org, v.ID, o.ID, hour(50)); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("delete an override that is over: %v, want ErrNotFound", err)
 	}
 
 	// The third criterion of N18: a new rule does not change history.
-	_, err = s.UpdateSchedule(ctx, organization, v.ID, hour(51), func(v *store.Schedule) {
+	_, err = s.UpdateSchedule(ctx, org, v.ID, hour(51), func(v *store.Schedule) {
 		v.Rotation.Participants = []string{ids["bob"]}
 	})
 	if err != nil {
@@ -126,18 +124,18 @@ func TestShiftsAreRecordedWhenTheyEnd(t *testing.T) {
 	}
 	past += ", 48h-51h cho"
 	want("a new rotation", past)
-	_, err = s.UpdateSchedule(ctx, organization, v.ID, hour(52), func(v *store.Schedule) { v.Name = "Main" })
+	_, err = s.UpdateSchedule(ctx, org, v.ID, hour(52), func(v *store.Schedule) { v.Name = "Main" })
 	if err != nil {
 		t.Fatal(err)
 	}
 	want("a new name", past)
 
-	if err := s.DeleteSchedule(ctx, organization, v.ID, hour(60)); err != nil {
+	if err := s.DeleteSchedule(ctx, org, v.ID, hour(60)); err != nil {
 		t.Fatal(err)
 	}
 	past += ", 51h-60h bob"
 	want("the schedule is deleted", past)
-	if err := s.DeleteUser(ctx, organization, ids["cho"]); err != nil {
+	if err := s.DeleteUser(ctx, org, ids["cho"]); err != nil {
 		t.Fatal(err)
 	}
 	want("a user is deleted", past)
@@ -158,11 +156,11 @@ func TestHistoryNeverChanges(t *testing.T) {
 			ctx := t.Context()
 			ask := func(at time.Time) string {
 				t.Helper()
-				v, err := s.Schedule(ctx, organization, v.ID)
+				v, err := s.Schedule(ctx, org, v.ID)
 				if err != nil {
 					t.Fatal(err)
 				}
-				user, override, err := s.OnCallAt(ctx, organization, v, at)
+				user, override, err := s.OnCallAt(ctx, org, v, at)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -180,20 +178,20 @@ func TestHistoryNeverChanges(t *testing.T) {
 				var err error
 				switch r.IntN(5) {
 				case 0:
-					_, err = s.RecordShifts(ctx, organization, now)
+					_, err = s.RecordShifts(ctx, org, now)
 				case 1:
 					from := now.Add(time.Duration(r.Int64N(int64(40*time.Hour))) - 10*time.Hour)
 					o := store.Override{UserID: anyone(), Start: from, End: from.Add(time.Duration(r.Int64N(int64(30*time.Hour))) + time.Second)}
-					if _, err = s.CreateOverride(ctx, organization, v.ID, o, now); errors.Is(err, store.ErrOverlap) {
+					if _, err = s.CreateOverride(ctx, org, v.ID, o, now); errors.Is(err, store.ErrOverlap) {
 						err = nil
 					}
 				case 2:
 					var list []store.Override
-					if list, err = s.Overrides(ctx, organization, v.ID, now, 10); err == nil && len(list) > 0 {
-						err = s.DeleteOverride(ctx, organization, v.ID, list[r.IntN(len(list))].ID, now)
+					if list, err = s.Overrides(ctx, org, v.ID, now, 10); err == nil && len(list) > 0 {
+						err = s.DeleteOverride(ctx, org, v.ID, list[r.IntN(len(list))].ID, now)
 					}
 				case 3:
-					_, err = s.UpdateSchedule(ctx, organization, v.ID, now, func(v *store.Schedule) {
+					_, err = s.UpdateSchedule(ctx, org, v.ID, now, func(v *store.Schedule) {
 						day := now.AddDate(0, 0, r.IntN(4)-2)
 						v.Rotation.StartsOn = schedule.Date{Year: day.Year(), Month: day.Month(), Day: day.Day()}
 						v.Rotation.HandoverTime.Hour = r.IntN(24)

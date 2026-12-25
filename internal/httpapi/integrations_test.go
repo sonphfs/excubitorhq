@@ -69,7 +69,9 @@ func TestReplaceATokenWithoutLosingAlerts(t *testing.T) {
 	if err := f.exec("SELECT alert_event_create_partition($1)", at); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(&ingest.Handler{Store: f.store, Clock: f.clock, Logger: slog.New(slog.NewTextHandler(f.log, &slog.HandlerOptions{Level: slog.LevelDebug}))})
+	events := ingest.NewBatcher(f.store)
+	go events.Run(ctx)
+	server := httptest.NewServer(&ingest.Handler{Tokens: f.store, Events: events, Clock: f.clock, Logger: slog.New(slog.NewTextHandler(f.log, &slog.HandlerOptions{Level: slog.LevelDebug}))})
 	defer server.Close()
 	send := func(token string) int {
 		t.Helper()
