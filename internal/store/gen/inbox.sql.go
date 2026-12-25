@@ -10,49 +10,64 @@ import (
 	"time"
 )
 
-const insertEvent = `-- name: InsertEvent :one
+const insertEvents = `-- name: InsertEvents :many
 
 WITH added AS (
     INSERT INTO alert_event
         (organization_id, integration_id, received_at, content_type, payload_size, payload_hash, raw_payload)
-    VALUES
-        ($1, $2, $3, $4, $5, $6, $7)
+    SELECT
+        $1, unnest($2::uuid[]), unnest($3::timestamptz[]), nullif(unnest($4::text[]), ''),
+        unnest($5::integer[]), unnest($6::bytea[]), unnest($7::bytea[])
     RETURNING id
 )
-SELECT added.id, pg_notify('excubitor_inbox', '')::text AS hint FROM added
+SELECT added.id, pg_notify('excubitor_inbox', '')::text AS hint FROM added ORDER BY added.id
 `
 
-type InsertEventParams struct {
+type InsertEventsParams struct {
 	OrganizationID string
-	IntegrationID  string
-	ReceivedAt     time.Time
-	ContentType    *string
-	PayloadSize    int32
-	PayloadHash    []byte
-	RawPayload     []byte
+	IntegrationIds []string
+	ReceivedAt     []time.Time
+	ContentTypes   []string
+	PayloadSizes   []int32
+	PayloadHashes  [][]byte
+	RawPayloads    [][]byte
 }
 
-type InsertEventRow struct {
+type InsertEventsRow struct {
 	ID   int64
 	Hint string
 }
 
 // SPDX-License-Identifier: Apache-2.0
+// Each array has one value per event. The IDs follow the order of the arrays.
 // The notification wakes the engine (ADR-0003). PostgreSQL delivers it when
 // the transaction commits.
-func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) (InsertEventRow, error) {
-	row := q.db.QueryRow(ctx, insertEvent,
+func (q *Queries) InsertEvents(ctx context.Context, arg InsertEventsParams) ([]InsertEventsRow, error) {
+	rows, err := q.db.Query(ctx, insertEvents,
 		arg.OrganizationID,
-		arg.IntegrationID,
+		arg.IntegrationIds,
 		arg.ReceivedAt,
-		arg.ContentType,
-		arg.PayloadSize,
-		arg.PayloadHash,
-		arg.RawPayload,
+		arg.ContentTypes,
+		arg.PayloadSizes,
+		arg.PayloadHashes,
+		arg.RawPayloads,
 	)
-	var i InsertEventRow
-	err := row.Scan(&i.ID, &i.Hint)
-	return i, err
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []InsertEventsRow
+	for rows.Next() {
+		var i InsertEventsRow
+		if err := rows.Scan(&i.ID, &i.Hint); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listUnprocessedEvents = `-- name: ListUnprocessedEvents :many

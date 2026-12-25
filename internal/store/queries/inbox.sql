@@ -1,16 +1,18 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
+-- Each array has one value per event. The IDs follow the order of the arrays.
 -- The notification wakes the engine (ADR-0003). PostgreSQL delivers it when
 -- the transaction commits.
--- name: InsertEvent :one
+-- name: InsertEvents :many
 WITH added AS (
     INSERT INTO alert_event
         (organization_id, integration_id, received_at, content_type, payload_size, payload_hash, raw_payload)
-    VALUES
-        (@organization_id, @integration_id, @received_at, sqlc.narg(content_type), @payload_size, @payload_hash, @raw_payload)
+    SELECT
+        @organization_id, unnest(@integration_ids::uuid[]), unnest(@received_at::timestamptz[]), nullif(unnest(@content_types::text[]), ''),
+        unnest(@payload_sizes::integer[]), unnest(@payload_hashes::bytea[]), unnest(@raw_payloads::bytea[])
     RETURNING id
 )
-SELECT added.id, pg_notify('excubitor_inbox', '')::text AS hint FROM added;
+SELECT added.id, pg_notify('excubitor_inbox', '')::text AS hint FROM added ORDER BY added.id;
 
 -- Locks one integration that has work, so that two engines never mix up the
 -- order of its events.

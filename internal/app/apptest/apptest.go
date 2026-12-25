@@ -154,7 +154,8 @@ func (c *Cluster) start(t testing.TB, name, databaseURL string, connection Conne
 func (c *Cluster) Alert(t testing.TB, title string) {
 	t.Helper()
 	payload := fmt.Appendf(nil, `{"title":%q}`, title)
-	if _, err := c.Store.InsertEvent(t.Context(), store.Default, c.Clock.Now(), "application/json", payload); err != nil {
+	event := store.NewEvent{IntegrationID: store.Default.ID, ReceivedAt: c.Clock.Now(), ContentType: "application/json", Payload: payload}
+	if _, err := c.Store.InsertEvents(t.Context(), store.Default.OrganizationID, []store.NewEvent{event}); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -15,25 +16,57 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/store/gen"
 )
 
-// InsertEvent stores a payload as it was received. When it returns without
-// an error, the event is committed.
-func (s *Store) InsertEvent(ctx context.Context, i Integration, receivedAt time.Time, contentType string, payload []byte) (int64, error) {
-	if len(payload) > math.MaxInt32 {
-		return 0, errors.New("store the event: the payload is too large")
+// maxContentType is how much of the header is kept. It is only a hint for a
+// person who looks at a payload.
+const maxContentType = 200
+
+// NewEvent is a payload as it was received.
+type NewEvent struct {
+	IntegrationID string
+	ReceivedAt    time.Time
+	ContentType   string
+	Payload       []byte
+}
+
+// InsertEvents stores events of one organization in one transaction and
+// returns their IDs, which are in the order of the events. When it returns
+// without an error, the events are committed.
+func (s *Store) InsertEvents(ctx context.Context, organizationID string, events []NewEvent) ([]int64, error) {
+	p := gen.InsertEventsParams{OrganizationID: organizationID}
+	for _, e := range events {
+		if len(e.Payload) > math.MaxInt32 {
+			return nil, errors.New("store the events: a payload is too large")
+		}
+		payload := e.Payload
+		if payload == nil {
+			payload = []byte{} // nil would be stored as NULL
+		}
+		hash := sha256.Sum256(payload)
+		p.IntegrationIds = append(p.IntegrationIds, e.IntegrationID)
+		p.ReceivedAt = append(p.ReceivedAt, e.ReceivedAt)
+		p.ContentTypes = append(p.ContentTypes, storable(e.ContentType, maxContentType))
+		p.PayloadSizes = append(p.PayloadSizes, int32(len(payload))) //nolint:gosec // checked above
+		p.PayloadHashes = append(p.PayloadHashes, hash[:])
+		p.RawPayloads = append(p.RawPayloads, payload)
 	}
-	if payload == nil {
-		payload = []byte{} // nil would be stored as NULL
-	}
-	hash := sha256.Sum256(payload)
-	event, err := s.queries.InsertEvent(ctx, gen.InsertEventParams{
-		OrganizationID: i.OrganizationID, IntegrationID: i.ID, ReceivedAt: receivedAt, ContentType: orNull(contentType),
-		PayloadHash: hash[:], RawPayload: payload,
-		PayloadSize: int32(len(payload)), //nolint:gosec // checked above
-	})
+	rows, err := s.queries.InsertEvents(ctx, p)
 	if err != nil {
-		return 0, fmt.Errorf("store the event: %w", err)
+		return nil, fmt.Errorf("store the events: %w", err)
 	}
-	return event.ID, nil
+	if len(rows) != len(events) {
+		return nil, fmt.Errorf("store the events: %d of %d were stored", len(rows), len(events))
+	}
+	ids := make([]int64, len(rows))
+	for i, row := range rows {
+		ids[i] = row.ID
+	}
+	return ids, nil
+}
+
+// storable makes a text from outside acceptable to PostgreSQL, which refuses
+// a zero byte and what is not UTF-8. One such text would fail a whole batch.
+func storable(text string, limit int) string {
+	return strings.ToValidUTF8(strings.ReplaceAll(text[:min(len(text), limit)], "\x00", ""), "")
 }
 
 // Event is an unprocessed row of the inbox.

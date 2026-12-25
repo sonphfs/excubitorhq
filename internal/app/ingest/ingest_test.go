@@ -40,14 +40,14 @@ func (s *fakeStore) IntegrationOfToken(_ context.Context, sent string, _ time.Ti
 	return store.Default, nil
 }
 
-func (s *fakeStore) InsertEvent(_ context.Context, i store.Integration, _ time.Time, _ string, payload []byte) (int64, error) {
-	if i != store.Default {
+func (s *fakeStore) Insert(_ context.Context, organizationID string, e store.NewEvent) (int64, error) {
+	if organizationID != store.Default.OrganizationID || e.IntegrationID != store.Default.ID {
 		return 0, errors.New("another integration")
 	}
 	if s.storeErr != nil {
 		return 0, s.storeErr
 	}
-	s.payloads = append(s.payloads, string(payload))
+	s.payloads = append(s.payloads, string(e.Payload))
 	return 1, nil
 }
 
@@ -85,7 +85,7 @@ func TestAnswers(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			s := &fakeStore{lookupErr: tt.lookupErr, storeErr: tt.storeErr}
 			var log bytes.Buffer
-			h := &Handler{Store: s, Clock: clock.NewSystem(), Logger: slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))}
+			h := &Handler{Tokens: s, Events: s, Clock: clock.NewSystem(), Logger: slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))}
 			method := tt.method
 			if method == "" {
 				method = "POST"
@@ -139,7 +139,7 @@ func TestRealPayloads(t *testing.T) {
 		r := httptest.NewRequest("POST", Path+path, bytes.NewReader(body))
 		r.Header.Set("Authorization", "Bearer "+token)
 		w := httptest.NewRecorder()
-		(&Handler{Store: s, Clock: clock.NewSystem(), Logger: slog.New(slog.DiscardHandler)}).ServeHTTP(w, r)
+		(&Handler{Tokens: s, Events: s, Clock: clock.NewSystem(), Logger: slog.New(slog.DiscardHandler)}).ServeHTTP(w, r)
 		if w.Code != 202 || len(s.payloads) != 1 || s.payloads[0] != string(body) {
 			t.Errorf("%s: status %d, %d stored", file, w.Code, len(s.payloads))
 		}
@@ -149,7 +149,7 @@ func TestRealPayloads(t *testing.T) {
 // The handler is written by hand, so this test ties it to the spec.
 func TestTheGeneratedClientCanSendAnAlert(t *testing.T) {
 	s := &fakeStore{}
-	server := httptest.NewServer(&Handler{Store: s, Clock: clock.NewSystem(), Logger: slog.New(slog.DiscardHandler)})
+	server := httptest.NewServer(&Handler{Tokens: s, Events: s, Clock: clock.NewSystem(), Logger: slog.New(slog.DiscardHandler)})
 	defer server.Close()
 	client, err := apiclient.NewClientWithResponses(server.URL + "/v1")
 	if err != nil {

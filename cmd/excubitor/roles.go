@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/sonphfs/excubitorhq/internal/app"
@@ -99,19 +100,24 @@ func serveIngest(ctx context.Context, c config.Config, s *store.Store, dbClock c
 		return err
 	}
 	mux := http.NewServeMux()
-	mux.Handle(ingest.Path, &ingest.Handler{Store: s, Clock: dbClock, Logger: logger})
+	events := ingest.NewBatcher(s)
+	mux.Handle(ingest.Path, &ingest.Handler{Tokens: s, Events: events, Clock: dbClock, Logger: logger})
 	logger.Info("listening", "address", listener.Addr().String())
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	clockStopped := make(chan struct{})
-	go func() {
-		defer close(clockStopped)
+	var running sync.WaitGroup
+	// Open requests outlive ctx, and they wait for the batcher.
+	writing, stopWriting := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopWriting()
+	running.Go(func() { events.Run(writing) })
+	running.Go(func() {
 		_ = app.Loop(ctx, dbClock, clockInterval, nil, logger, status, func(context.Context, time.Time) error { return nil })
-	}()
+	})
 	err = app.ServeHTTP(ctx, listener, mux)
 	cancel()
-	<-clockStopped
+	stopWriting()
+	running.Wait()
 	return err
 }
 

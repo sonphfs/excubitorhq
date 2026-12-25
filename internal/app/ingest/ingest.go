@@ -35,17 +35,22 @@ const (
 // a payload, not the path: an alert at the wrong path is not lost.
 var formats = []string{"generic", "alertmanager", "grafana"}
 
-// Store finds integrations and keeps received payloads.
-type Store interface {
+// Tokens finds the integration of a token.
+type Tokens interface {
 	// IntegrationOfToken returns store.ErrNotFound for a token that does not
 	// work.
 	IntegrationOfToken(ctx context.Context, token string, now time.Time) (store.Integration, error)
-	InsertEvent(ctx context.Context, i store.Integration, receivedAt time.Time, contentType string, payload []byte) (int64, error)
+}
+
+// Events keeps received payloads. Batcher does.
+type Events interface {
+	Insert(ctx context.Context, organizationID string, event store.NewEvent) (int64, error)
 }
 
 // Handler accepts alerts on every path that begins with Path.
 type Handler struct {
-	Store  Store
+	Tokens Tokens
+	Events Events
 	Clock  clock.Clock
 	Logger *slog.Logger
 }
@@ -87,7 +92,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	logger = logger.With("organization_id", integration.OrganizationID, "integration_id", integration.ID)
-	id, err := h.Store.InsertEvent(r.Context(), integration, h.Clock.Now(), r.Header.Get("Content-Type"), payload)
+	id, err := h.Events.Insert(r.Context(), integration.OrganizationID, store.NewEvent{
+		IntegrationID: integration.ID, ReceivedAt: h.Clock.Now(), ContentType: r.Header.Get("Content-Type"), Payload: payload,
+	})
 	if err != nil {
 		logger.Error("event not stored", "error", err.Error())
 		unavailable(w)
@@ -111,7 +118,7 @@ func (h *Handler) integration(ctx context.Context, token string) (store.Integrat
 	if len(token) < minToken {
 		return store.Integration{}, store.ErrNotFound
 	}
-	return h.Store.IntegrationOfToken(ctx, token, h.Clock.Now())
+	return h.Tokens.IntegrationOfToken(ctx, token, h.Clock.Now())
 }
 
 func unavailable(w http.ResponseWriter) {
