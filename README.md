@@ -227,6 +227,7 @@ The project is at the stage where one good comment changes more than a thousand 
 | [Queries and transactions](docs/store.md) | How to add a query, and the rules that CI checks |
 | [Observability](docs/observability.md) | Metric and log conventions |
 | [Test strategy](docs/testing.md) | What is tested, how, and the quality gates |
+| [Notification channels](docs/notification-channels.md) | How to write a channel, and the tests it has to pass |
 | [Versioning](docs/versioning.md) | Version numbers, maturity labels and the release train; the runbook is [RELEASING.md](RELEASING.md) |
 | [Development environment](docs/development.md) | From a clone to a running server and a first alert |
 | [Run the server](docs/running.md) | Settings, start, and how to send a first alert |

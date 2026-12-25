@@ -27,6 +27,11 @@ const DefaultAPI = "https://api.telegram.org"
 // notification, or a second process sends the message too.
 const requestTimeout = 10 * time.Second
 
+// Limit keeps one process below the 30 messages a second that the Bot API
+// allows a bot. The limit for one chat comes with a queue for each chat
+// (EXC-212); until then the answer 429 says how long to wait.
+var Limit = notify.Limit{Every: 40 * time.Millisecond}
+
 // maxText is the limit of docs/specs/messages.md, below the 4096 characters
 // that the platform allows. Telegram counts UTF-16 code units.
 const maxText = 3500

@@ -62,3 +62,46 @@ func TestHold(t *testing.T) {
 		t.Errorf("%d calls held, want 0", n)
 	}
 }
+
+func TestTheFakeKeepsTheContract(t *testing.T) {
+	Contract(t, func(*testing.T) Provider {
+		c := New(clock.NewSystem())
+		var release func()
+		failed := map[int]bool{} // the calls that did not deliver
+		return Provider{
+			Channel: channelFunc(func(ctx context.Context, m notify.Message) (string, error) {
+				id, err := c.Send(ctx, m)
+				if release != nil { // the provider is back
+					release()
+					release = nil
+				}
+				return id, err
+			}), Recipient: "42",
+			Delivered: func() (all []notify.Message) {
+				for i, sent := range c.Sent() {
+					if !failed[i] {
+						all = append(all, sent.Message)
+					}
+				}
+				return all
+			},
+			Fail: func(f Failure) {
+				failed[len(c.Sent())] = true
+				switch f {
+				case Unavailable:
+					c.FailNext(errors.New("status 503"))
+				case Refused:
+					c.FailNext(&notify.SendError{Reason: "no such chat", Permanent: true})
+				case Throttled:
+					c.FailNext(&notify.SendError{Reason: "slow down", RetryAfter: ThrottledFor})
+				case Silent:
+					release = c.Hold()
+				}
+			},
+		}
+	})
+}
+
+type channelFunc func(context.Context, notify.Message) (string, error)
+
+func (f channelFunc) Send(ctx context.Context, m notify.Message) (string, error) { return f(ctx, m) }
