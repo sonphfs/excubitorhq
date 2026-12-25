@@ -26,6 +26,10 @@ func (p position) cursor() *string {
 	return &cursor
 }
 
+func badCursor(ctx context.Context) error {
+	return newProblem(ctx, http.StatusBadRequest, "malformed_request", "The parameter cursor is not one that this API returned.")
+}
+
 // readPage checks the parameters that every list has.
 func readPage(ctx context.Context, cursor *string, limit *int32) (position, int32, error) {
 	size := int32(defaultLimit)
@@ -44,7 +48,7 @@ func readPage(ctx context.Context, cursor *string, limit *int32) (position, int3
 		err = json.Unmarshal(text, &start)
 	}
 	if err != nil || !printable(start.After) {
-		return position{}, 0, newProblem(ctx, http.StatusBadRequest, "malformed_request", "The parameter cursor is not one that this API returned.")
+		return position{}, 0, badCursor(ctx)
 	}
 	return start, size, nil
 }

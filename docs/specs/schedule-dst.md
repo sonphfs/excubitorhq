@@ -2,7 +2,7 @@
 
 This page specifies how a single-layer on-call schedule and its overrides are computed, and what happens when a clock change makes a local time nonexistent or repeated. It prepares backlog tasks EXC-175 (schedule and override specification, milestone M1a) and EXC-129 (DST semantics specification, milestone M0).
 
-> **Status: approved by the project owner, 2026-12-25 (EXC-129).** `schedule.Shifts` in `internal/schedule` implements this page (EXC-177). Nothing in the server uses it yet: there are no schedule tables and no API. The three DST rules come from the sources (design correction D11 in the [implementation analysis](../implementation-analysis.md), and tasks EXC-129 and EXC-177 in the [backlog](../backlog.md)). "Proposed" in a table below marks what the sources did not give; the approval covers it.
+> **Status: approved by the project owner, 2026-12-25 (EXC-129).** `schedule.Shifts` in `internal/schedule` implements this page (EXC-177). The handlers of schedules and overrides are in `internal/httpapi` (EXC-178), but the server does not offer them before sign-in exists. The three DST rules come from the sources (design correction D11 in the [implementation analysis](../implementation-analysis.md), and tasks EXC-129 and EXC-177 in the [backlog](../backlog.md)). "Proposed" in a table below marks what the sources did not give; the approval covers it.
 
 The schedule algorithm and the shift log are the subject of [ADR-0013](../adr/0013-on-call-schedule-algorithm-and-shift-log.md) (EXC-096), which carries its own table of 20 DST cases. This page does not repeat that table. If the two documents ever disagree on a rule, ADR-0013 applies and this page is corrected.
 
@@ -29,7 +29,7 @@ The schedule algorithm and the shift log are the subject of [ADR-0013](../adr/00
 
 ## Schedule model
 
-A schedule has the fields below. The names are proposals; the DDL belongs to schema v0 (EXC-103), whose draft calls the matching columns `handoff_time` and `starts_on`, and the YAML form to the [YAML configuration specification](yaml-config.md).
+A schedule has the fields below. The API uses the same names. The YAML form is in the [YAML configuration specification](yaml-config.md).
 
 | Field | Rule | Source |
 | --- | --- | --- |

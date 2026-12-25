@@ -6,6 +6,8 @@ package gen
 
 import (
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type ContactMethod struct {
@@ -16,6 +18,35 @@ type ContactMethod struct {
 	Address        *string
 	ChatIdentityID *string
 	VerifiedAt     *time.Time
+	CreatedAt      time.Time
+}
+
+type Schedule struct {
+	OrganizationID string
+	ID             string
+	TeamID         string
+	Name           string
+	TimeZone       string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+type ScheduleLayer struct {
+	OrganizationID string
+	ScheduleID     string
+	Position       int32
+	Frequency      string
+	StartDate      pgtype.Date
+	HandoverTime   pgtype.Time
+}
+
+type ScheduleOverride struct {
+	OrganizationID string
+	ID             string
+	ScheduleID     string
+	UserID         string
+	StartsAt       time.Time
+	EndsAt         time.Time
 	CreatedAt      time.Time
 }
 
