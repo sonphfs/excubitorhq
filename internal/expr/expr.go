@@ -80,6 +80,8 @@ func (e *CompileError) Error() string {
 type Mapping struct {
 	env *cel.Env
 	ast *cel.Ast
+
+	maxTime time.Duration // of one evaluation
 }
 
 // Compile checks an expression that makes an Alert. The error is a
@@ -100,7 +102,7 @@ func Compile(expression string) (*Mapping, error) {
 	if out := ast.OutputType(); !out.IsExactType(cel.ObjectType("expr.Alert")) {
 		return nil, &CompileError{Line: 1, Column: 1, Reason: "the result must be an Alert{...}, not " + cel.FormatCELType(out)}
 	}
-	m := &Mapping{env, ast}
+	m := &Mapping{env, ast, maxTime}
 	if _, err := m.program(context.Background()); err != nil {
 		return nil, &CompileError{Line: 1, Column: 1, Reason: err.Error()}
 	}
@@ -129,7 +131,7 @@ func (m *Mapping) read(ctx context.Context, payload []byte) (Alert, error) {
 	if err != nil {
 		return Alert{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, maxTime)
+	ctx, cancel := context.WithTimeout(ctx, m.maxTime)
 	defer cancel()
 	program, err := m.program(ctx)
 	if err != nil {
