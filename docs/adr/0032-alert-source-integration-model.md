@@ -41,6 +41,7 @@ Three forces shape the decision:
 
 - A preset is one CEL file plus a golden test: a recorded payload and the expected normalized alert.
 - Presets ship inside the binary. A user can also define a mapping per integration without a release.
+- One payload is one alert (EXC-157). For Alertmanager and Grafana, which send a notification group with several members, the group is the alert: its key is the fingerprint, and it fires as long as one member does. What belongs together is configured in those tools, and splitting a group again would page once per member.
 - Each preset carries a level: `core` (maintained by the project, tested on every commit) or `community` (contributed, tested on every commit, maintained on a best-effort basis).
 - A preset is accepted only with a real, anonymized payload as its golden test.
 

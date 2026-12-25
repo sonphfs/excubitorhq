@@ -1,0 +1,19 @@
+// Level: core
+//
+// The webhook of Prometheus Alertmanager, version "4" of its format. One
+// webhook is one notification group, and the group is the alert: it fires as
+// long as one of its members does. The group_by of the route in Alertmanager
+// decides what belongs together.
+cel.bind(severities, payload.alerts.map(a, a.?labels.?severity.orValue("")),
+  Alert{
+    title: payload.?commonAnnotations.?summary.orValue(
+      payload.alerts[0].?annotations.?summary.orValue(
+        payload.?commonLabels.?alertname.orValue("An alert without a name")) +
+      (severities.size() > 1 ? " (and " + string(severities.size() - 1) + " more)" : "")),
+    // The highest severity in the group.
+    severity: severities.all(s, s == "info") ? "info" :
+      severities.all(s, s in ["info", "warning"]) ? "warning" : "critical",
+    status: payload.status,
+    labels: payload.commonLabels,
+    fingerprint: payload.groupKey,
+  })

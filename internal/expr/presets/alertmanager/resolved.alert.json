@@ -1,0 +1,12 @@
+{
+  "title": "Disk /var on node-1:9100 is 95% full (and 1 more)",
+  "severity": "critical",
+  "status": "resolved",
+  "labels": {
+    "alertname": "DiskAlmostFull",
+    "cluster": "eu-1",
+    "mountpoint": "/var",
+    "severity": "critical"
+  },
+  "fingerprint": "{}:{alertname=\"DiskAlmostFull\", cluster=\"eu-1\"}"
+}

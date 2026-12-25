@@ -34,7 +34,7 @@ func TestEveryPayloadBecomesAMessage(t *testing.T) {
 		{"", ``, "could not be read", "", "not valid JSON"},
 		{"mistake", `{}`, "could not be read", "", "line 1, column 1: undeclared reference"}, // a new version of CEL may refuse what is stored
 	} {
-		d := e.decide(t.Context(), store.Event{ReceivedAt: start, Payload: []byte(tt.payload), MappingExpression: tt.mapping})
+		d := e.decide(t.Context(), store.Event{ReceivedAt: start, Payload: []byte(tt.payload), SourceType: "generic", MappingExpression: tt.mapping})
 		if d.Recipient != "42" || d.Channel != "telegram" || !strings.Contains(d.Message, tt.want) {
 			t.Errorf("%s: %+v", tt.payload, d)
 		}
@@ -44,6 +44,13 @@ func TestEveryPayloadBecomesAMessage(t *testing.T) {
 		if (d.Alert == nil) != (tt.wantAlert == "") || !strings.Contains(string(d.Alert), tt.wantAlert) {
 			t.Errorf("%s: alert %s, want %s", tt.payload, d.Alert, tt.wantAlert)
 		}
+	}
+}
+
+func TestAnUnknownPresetStillPages(t *testing.T) {
+	d := (&Engine{}).decide(t.Context(), store.Event{SourceType: "removed", Payload: []byte(`{"title":"x"}`)})
+	if !strings.Contains(d.MappingError, "no preset for the source type removed") || !strings.HasPrefix(d.Message, "FIRING critical") {
+		t.Errorf("%+v", d)
 	}
 }
 

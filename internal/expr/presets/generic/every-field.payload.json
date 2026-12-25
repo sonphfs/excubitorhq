@@ -1,0 +1,1 @@
+{"title":"Disk is full","severity":"warning","status":"firing","labels":{"host":"db-1","port":5432,"primary":true,"nested":{"left":"out"}},"fingerprint":"db-1/disk"}

@@ -8,4 +8,6 @@ ON CONFLICT (id) DO NOTHING;
 -- name: EnsureIntegration :exec
 INSERT INTO integration (organization_id, id, name, source_type, created_at, updated_at)
 VALUES (@organization_id, @id, @name, @source_type, @created_at, @created_at)
-ON CONFLICT (organization_id, id) DO NOTHING;
+ON CONFLICT (organization_id, id) DO UPDATE
+SET source_type = excluded.source_type, updated_at = excluded.updated_at
+WHERE integration.source_type <> excluded.source_type;

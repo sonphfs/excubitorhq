@@ -1,0 +1,12 @@
+{
+  "title": "p99 latency of checkout is above 2 seconds",
+  "severity": "critical",
+  "status": "resolved",
+  "labels": {
+    "alertname": "High latency",
+    "grafana_folder": "Shop",
+    "service": "checkout",
+    "severity": "critical"
+  },
+  "fingerprint": "{}:{alertname=\"High latency\"}"
+}

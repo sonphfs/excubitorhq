@@ -45,12 +45,13 @@ type server struct {
 }
 
 // startServer runs "excubitor serve" and waits until it is listening.
-func startServer(t *testing.T, databaseURL, telegramURL, roles string) *server {
+func startServer(t *testing.T, databaseURL, telegramURL, roles string, settings ...string) *server {
 	t.Helper()
 	command := exec.CommandContext(t.Context(), os.Args[0], "serve", "--roles", roles) //nolint:gosec // this test binary itself
 	command.Env = append(os.Environ(), asProgram+"=1",
 		config.DatabaseURL+"="+databaseURL, config.ListenAddress+"=127.0.0.1:0", config.InternalAddress+"=127.0.0.1:0", config.IngestToken+"="+ingestToken,
 		config.TelegramBotToken+"=1:made-up", config.TelegramChatID+"=42", config.TelegramAPI+"="+telegramURL)
+	command.Env = append(command.Env, settings...)
 	stderr, err := command.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -185,6 +186,24 @@ func TestAnAlertReachesTelegram(t *testing.T) {
 	s.terminate(t)
 	if left := len(fake.Requests()); left != 2 {
 		t.Errorf("%d requests, want 2", left)
+	}
+}
+
+// The acceptance test of EXC-157: what Alertmanager sends is readable.
+func TestAWebhookOfAlertmanagerReachesTelegram(t *testing.T) {
+	t.Parallel()
+	payload, err := os.ReadFile("../../internal/expr/presets/alertmanager/firing.payload.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake, telegramURL := startTelegram(t)
+	s := startServer(t, dbtest.New(t), telegramURL, "ingest,engine,notifier", config.IngestSourceType+"=alertmanager")
+	s.sendAlert(t, string(payload))
+	got := string(waitForMessages(t, fake, 1)[0].Body)
+	for _, want := range []string{"FIRING critical", "Disk /var on node-1:9100 is 95% full (and 1 more)", "mountpoint=/var"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the message lacks %q: %s", want, got)
+		}
 	}
 }
 

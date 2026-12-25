@@ -8,6 +8,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"maps"
 	"slices"
@@ -116,7 +117,10 @@ func (e *Engine) decide(ctx context.Context, event store.Event) store.Decision {
 func (e *Engine) read(ctx context.Context, event store.Event) (expr.Alert, error) {
 	expression := event.MappingExpression
 	if expression == "" {
-		expression = titleOnly
+		var found bool
+		if expression, found = expr.Preset(event.SourceType); !found {
+			return expr.Alert{}, errors.New("this version of the server has no preset for the source type " + event.SourceType)
+		}
 	}
 	mapping, err := e.mappings.Compile(expression)
 	if err != nil {
@@ -124,10 +128,6 @@ func (e *Engine) read(ctx context.Context, event store.Event) (expr.Alert, error
 	}
 	return mapping.Read(ctx, event.Payload)
 }
-
-// titleOnly reads every payload that has no mapping of its own, until there
-// are presets (backlog task EXC-157).
-const titleOnly = `Alert{title: payload.title}`
 
 // message is a plain text. The layout of docs/specs/messages.md follows with
 // EXC-216.

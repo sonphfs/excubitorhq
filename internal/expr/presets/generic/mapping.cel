@@ -1,0 +1,12 @@
+// Level: core
+//
+// The format of Excubitor itself, for any tool that can send JSON. Only the
+// title is required. A value may be a text, a number or a boolean; a label
+// with any other value is left out.
+Alert{
+  title: string(payload.title),
+  severity: payload.?severity.optMap(v, type(v) == string ? v : "").orValue(""),
+  status: payload.?status.optMap(v, type(v) == string ? v : "").orValue(""),
+  labels: payload.?labels.orValue({}).transformMap(k, v, type(v) in [string, int, double, bool], string(v)),
+  fingerprint: payload.?fingerprint.optMap(v, type(v) in [string, int, double] ? string(v) : "").orValue(""),
+}

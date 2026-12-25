@@ -2,7 +2,7 @@
 
 This page lists what Excubitor is designed to connect to, how each connection works, and the status of each one. The model behind it is recorded in [ADR-0032](adr/0032-alert-source-integration-model.md).
 
-> **Status: design phase.** No integration exists yet. "Planned" means the item has a task and a milestone in the [backlog](backlog.md). "Candidate" means it fits the model but has no task, and its payload format has not been recorded or tested by this project. "Proposed" means the mechanism itself is not yet in the roadmap.
+> **Status: design phase.** Three presets work: the generic webhook, Alertmanager and Grafana. No other integration exists yet. "Planned" means the item has a task and a milestone in the [backlog](backlog.md). "Candidate" means it fits the model but has no task, and its payload format has not been recorded or tested by this project. "Proposed" means the mechanism itself is not yet in the roadmap.
 
 ![Integration model: four ways in, one normalized alert](diagrams/integration-model.svg)
 
@@ -16,9 +16,9 @@ Excubitor does not ship one connector per tool. Every alert, from any source, is
 
 | Way in | Sources | Status | Milestone |
 | --- | --- | --- | --- |
-| Preset over the webhook | Generic webhook (any tool that can send JSON over HTTP) | Planned (EXC-157) | M1a |
-| Preset over the webhook | Prometheus Alertmanager | Planned (EXC-157) | M1a |
-| Preset over the webhook | Grafana alerting | Planned (EXC-157) | M1a |
+| Preset over the webhook | Generic webhook (any tool that can send JSON over HTTP) | Works (EXC-157) | M1a |
+| Preset over the webhook | Prometheus Alertmanager | Works (EXC-157) | M1a |
+| Preset over the webhook | Grafana alerting | Works (EXC-157) | M1a |
 | Preset over the webhook | A mapping written by the user for one integration, tested against a sample payload | Built, but the API that sets it waits for sign-in (EXC-225) | M1a |
 | Compatibility endpoint | Any tool that can send to PagerDuty Events API v2 and lets you set the URL; Alertmanager `pagerduty_configs` is the acceptance case | Planned (EXC-503, EXC-504) | M1c |
 | Built-in transport | Heartbeats: a job that stops reporting raises an alert | Planned (requirement A5) | M1c |
@@ -73,11 +73,11 @@ Already planned and related: a runbook attached to a service and pinned in the i
 
 ## Add a source
 
-Once the preset framework exists (M1a), adding a source is meant to take under an hour with the guide (EXC-281):
+The steps are in the [guide for presets](../internal/expr/presets/README.md). Adding a source is meant to take under an hour, which EXC-281 will test with a newcomer:
 
 1. Record one real payload from the tool and remove anything private.
 2. Write the CEL mapping to the five normalized fields.
 3. Add the payload and the expected result as a golden test.
 4. Open a pull request. No Go code changes.
 
-Until then, the useful contribution is the first step: an anonymized payload from a tool you run, posted with the alert source request issue form.
+The first step alone is useful too: an anonymized payload from a tool you run, posted with the alert source request issue form.
