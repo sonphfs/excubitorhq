@@ -38,6 +38,7 @@ type Inbox interface {
 // Engine is the work of the engine role.
 type Engine struct {
 	Inbox          Inbox
+	Timers         Timers
 	Clock          clock.Clock
 	Logger         *slog.Logger
 	Status         *app.Status
@@ -52,13 +53,26 @@ type Engine struct {
 	// returns false if there was nothing to do.
 	RecordShifts func(ctx context.Context, organizationID string, now time.Time) (bool, error)
 
+	// TimerHandlers does the work of each kind of timer. A timer of another
+	// kind stays pending: it belongs to a newer version of the server.
+	TimerHandlers map[string]TimerHandler
+
 	mappings expr.Cache
 }
 
 // Run works until ctx ends.
 func (e *Engine) Run(ctx context.Context) error {
+	// Two loops, so that a long inbox does not make an escalation late.
+	statuses := e.Status.Split(2)
+	return app.Together(ctx,
+		func(ctx context.Context) error { return e.runInbox(ctx, statuses[0]) },
+		func(ctx context.Context) error { return e.runTimers(ctx, statuses[1]) },
+	)
+}
+
+func (e *Engine) runInbox(ctx context.Context, status *app.Status) error {
 	var nextPartitions, nextShifts time.Time
-	return app.Loop(ctx, e.Clock, pollInterval, e.Hints, e.Logger, e.Status, func(ctx context.Context, now time.Time) error {
+	return app.Loop(ctx, e.Clock, pollInterval, e.Hints, e.Logger, status, func(ctx context.Context, now time.Time) error {
 		for {
 			count, err := e.Inbox.ProcessInbox(ctx, e.OrganizationID, now, batchSize, func(event store.Event) store.Decision {
 				return e.decide(ctx, event)

@@ -25,7 +25,7 @@ The size of the problem can only be estimated. The capacity profiles assume a 2 
 **Created 7 days ahead.**
 
 - At any moment partitions exist for today and for each of the next 7 UTC days.
-- One idempotent routine, "ensure partitions", creates the missing ones. It runs in the `migrate` command, at the start of `serve` before ingest reports ready, and then as periodic work of the `engine` role, once per hour, or after a minute if it failed. An advisory lock in the transaction keeps two replicas apart ([ADR-0005](0005-leaderless-timers-and-periodic-work.md)).
+- One idempotent routine, "ensure partitions", creates the missing ones. It runs in the `migrate` command, at the start of `serve` before ingest reports ready, and then as periodic work of the `engine` role, once per hour, or after a minute if it failed. Advisory locks in the transactions keep two replicas apart: one waits for the other to create a partition, and leaves a drop to it ([ADR-0005](0005-leaderless-timers-and-periodic-work.md)).
 - It does not run through River ([ADR-0004](0004-scope-of-river.md)): a missing partition stops ingest.
 - It takes the date from the `Clock`, so a test can advance 100 days (EXC-159).
 - The metric `excubitor_inbox_partition_missing` is 1 when tomorrow has no partition. With 7 days of lead, an operator has days to react.

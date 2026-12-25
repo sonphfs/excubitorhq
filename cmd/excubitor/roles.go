@@ -76,7 +76,7 @@ func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metri
 			return serveIngest(ctx, c, s, dbClock, status, logger.With("component", "ingest"))
 		case app.Engine:
 			return (&engine.Engine{
-				Inbox: s, Clock: dbClock, Logger: logger.With("component", "inbox"), Status: status, OrganizationID: store.Default.OrganizationID,
+				Inbox: s, Timers: s, Clock: dbClock, Logger: logger.With("component", "inbox"), Status: status, OrganizationID: store.Default.OrganizationID,
 				ChatID: c.TelegramChatID, RecordShifts: s.RecordShifts, Hints: hints(db.InboxChannel),
 				MaintainPartitions: func(ctx context.Context, now time.Time) error {
 					state, err := db.MaintainPartitions(ctx, pool, now, c.EventRetention)

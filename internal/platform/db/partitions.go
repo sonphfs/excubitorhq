@@ -66,13 +66,15 @@ func MaintainPartitions(ctx context.Context, pool *pgxpool.Pool, now time.Time, 
 			continue
 		}
 		name := day.Format(partitionLayout)
-		dropped, err := dropPartition(ctx, pool, name)
+		dropped, busy, err := dropPartition(ctx, pool, name)
 		if err != nil {
 			problems = errors.Join(problems, fmt.Errorf("drop %s: %w", name, err))
 		}
-		if dropped {
+		switch {
+		case busy: // another replica reports the result
+		case dropped:
 			state.Dropped = append(state.Dropped, name)
-		} else {
+		default:
 			state.Overdue = append(state.Overdue, name)
 		}
 	}
@@ -101,18 +103,15 @@ func partitions(ctx context.Context, pool *pgxpool.Pool) ([]time.Time, error) {
 }
 
 // dropPartition removes a partition with all its events. It leaves one alone
-// that still has an event for the engine: that would be a lost alert.
-func dropPartition(ctx context.Context, pool *pgxpool.Pool, name string) (bool, error) {
+// that still has an event for the engine: that would be a lost alert. It is
+// busy if another replica is dropping it.
+func dropPartition(ctx context.Context, pool *pgxpool.Pool, name string) (dropped, busy bool, err error) {
 	table := pgx.Identifier{name}.Sanitize()
-	dropped := false
-	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+	alone, err := Alone(ctx, pool, name, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT set_config('lock_timeout', $1, true)", dropLockTimeout); err != nil {
 			return err
 		}
-		// Two replicas can both find that it is overdue.
-		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext('alert_event_partitions'))"); err != nil {
-			return err
-		}
+		// Another replica can have dropped it a moment ago.
 		var exists bool
 		// Not to_regclass, which can answer from an old cache.
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM pg_inherits AS i JOIN pg_class AS c ON c.oid = i.inhrelid
@@ -133,5 +132,5 @@ func dropPartition(ctx context.Context, pool *pgxpool.Pool, name string) (bool, 
 		dropped = true
 		return nil
 	})
-	return dropped && err == nil, err
+	return dropped && err == nil, !alone && err == nil, err
 }

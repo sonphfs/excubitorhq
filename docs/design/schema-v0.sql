@@ -763,7 +763,7 @@ CREATE TABLE alert_group_timer (
 
 -- The scan: pending timers in due order.
 CREATE INDEX alert_group_timer_due_idx
-    ON alert_group_timer (due_at)
+    ON alert_group_timer (organization_id, due_at, id)
     WHERE executed_at IS NULL;
 
 -- Cancelling the pending timers of a group.
