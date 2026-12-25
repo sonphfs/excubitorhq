@@ -638,6 +638,9 @@ type Cursor = string
 // IdempotencyKey defines model for IdempotencyKey.
 type IdempotencyKey = string
 
+// IntegrationToken defines model for IntegrationToken.
+type IntegrationToken = string
+
 // Limit defines model for Limit.
 type Limit = int32
 
@@ -863,11 +866,20 @@ type CreateContactMethodParams struct {
 // IngestAlertmanagerJSONRequestBody defines body for IngestAlertmanager for application/json ContentType.
 type IngestAlertmanagerJSONRequestBody = IngestPayload
 
+// IngestAlertmanagerByUrlJSONRequestBody defines body for IngestAlertmanagerByUrl for application/json ContentType.
+type IngestAlertmanagerByUrlJSONRequestBody = IngestPayload
+
 // IngestGenericJSONRequestBody defines body for IngestGeneric for application/json ContentType.
 type IngestGenericJSONRequestBody = IngestPayload
 
+// IngestGenericByUrlJSONRequestBody defines body for IngestGenericByUrl for application/json ContentType.
+type IngestGenericByUrlJSONRequestBody = IngestPayload
+
 // IngestGrafanaJSONRequestBody defines body for IngestGrafana for application/json ContentType.
 type IngestGrafanaJSONRequestBody = IngestPayload
+
+// IngestGrafanaByUrlJSONRequestBody defines body for IngestGrafanaByUrl for application/json ContentType.
+type IngestGrafanaByUrlJSONRequestBody = IngestPayload
 
 // CreateScheduleJSONRequestBody defines body for CreateSchedule for application/json ContentType.
 type CreateScheduleJSONRequestBody = ScheduleCreate
@@ -976,73 +988,135 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 // The interface specification for the client above.
 type ClientInterface interface {
 
-	// IngestAlertmanagerWithBody Receive a Prometheus Alertmanager webhook (stub)
+	// IngestAlertmanagerWithBody Receive a Prometheus Alertmanager webhook
 	//
-	// Stub for task EXC-151. Accepts the webhook payload that Alertmanager
-	// sends. Stored before the response, as for the generic endpoint. The
-	// body is defined by Alertmanager and is not described here.
+	// Takes the body that Alertmanager sends to a `webhook_configs`
+	// receiver. The rest is as for the generic endpoint.
 	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /ingest/alertmanager (the `IngestAlertmanager` operationId).
 	IngestAlertmanagerWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// IngestAlertmanager Receive a Prometheus Alertmanager webhook (stub)
+	// IngestAlertmanager Receive a Prometheus Alertmanager webhook
 	//
-	// Stub for task EXC-151. Accepts the webhook payload that Alertmanager
-	// sends. Stored before the response, as for the generic endpoint. The
-	// body is defined by Alertmanager and is not described here.
+	// Takes the body that Alertmanager sends to a `webhook_configs`
+	// receiver. The rest is as for the generic endpoint.
 	//
 	// Takes a body of the `application/json` content type.
 	//
 	// Corresponds with POST /ingest/alertmanager (the `IngestAlertmanager` operationId).
 	IngestAlertmanager(ctx context.Context, body IngestAlertmanagerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// IngestGenericWithBody Send an alert in the generic format (stub)
+	// IngestAlertmanagerByUrlWithBody Receive a Prometheus Alertmanager webhook, with the token in the URL
 	//
-	// Stub for task EXC-151. The payload is stored before the response is
-	// sent: 202 is returned only after the database commit. The payload is
-	// mapped later, off the request path, so this endpoint does not
-	// validate its content. The body schema is not yet specified.
+	// For sources that cannot send a header. Prefer the form with a
+	// header: a URL can end up in the logs of a proxy.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /ingest/alertmanager/{token} (the `IngestAlertmanagerByUrl` operationId).
+	IngestAlertmanagerByUrlWithBody(ctx context.Context, token IntegrationToken, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// IngestAlertmanagerByUrl Receive a Prometheus Alertmanager webhook, with the token in the URL
+	//
+	// For sources that cannot send a header. Prefer the form with a
+	// header: a URL can end up in the logs of a proxy.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /ingest/alertmanager/{token} (the `IngestAlertmanagerByUrl` operationId).
+	IngestAlertmanagerByUrl(ctx context.Context, token IntegrationToken, body IngestAlertmanagerByUrlJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// IngestGenericWithBody Send an alert in the generic format
+	//
+	// The payload is stored before the response is sent: 202 is returned
+	// only after the database commit. The payload is read later, off the
+	// request path. One that cannot be read is accepted too, and reported
+	// to a person instead of getting lost.
+	//
+	// The integration of the token decides how the payload is read, not
+	// the path. The path names the format for people and for metrics.
 	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /ingest/generic (the `IngestGeneric` operationId).
 	IngestGenericWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// IngestGeneric Send an alert in the generic format (stub)
+	// IngestGeneric Send an alert in the generic format
 	//
-	// Stub for task EXC-151. The payload is stored before the response is
-	// sent: 202 is returned only after the database commit. The payload is
-	// mapped later, off the request path, so this endpoint does not
-	// validate its content. The body schema is not yet specified.
+	// The payload is stored before the response is sent: 202 is returned
+	// only after the database commit. The payload is read later, off the
+	// request path. One that cannot be read is accepted too, and reported
+	// to a person instead of getting lost.
+	//
+	// The integration of the token decides how the payload is read, not
+	// the path. The path names the format for people and for metrics.
 	//
 	// Takes a body of the `application/json` content type.
 	//
 	// Corresponds with POST /ingest/generic (the `IngestGeneric` operationId).
 	IngestGeneric(ctx context.Context, body IngestGenericJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// IngestGrafanaWithBody Receive a Grafana alerting webhook (stub)
+	// IngestGenericByUrlWithBody Send an alert in the generic format, with the token in the URL
 	//
-	// Stub for task EXC-151. Accepts the webhook payload that Grafana
-	// alerting sends. Stored before the response, as for the generic
-	// endpoint. The body is defined by Grafana and is not described here.
+	// For sources that cannot send a header. Prefer the form with a
+	// header: a URL can end up in the logs of a proxy.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /ingest/generic/{token} (the `IngestGenericByUrl` operationId).
+	IngestGenericByUrlWithBody(ctx context.Context, token IntegrationToken, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// IngestGenericByUrl Send an alert in the generic format, with the token in the URL
+	//
+	// For sources that cannot send a header. Prefer the form with a
+	// header: a URL can end up in the logs of a proxy.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /ingest/generic/{token} (the `IngestGenericByUrl` operationId).
+	IngestGenericByUrl(ctx context.Context, token IntegrationToken, body IngestGenericByUrlJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// IngestGrafanaWithBody Receive a Grafana alerting webhook
+	//
+	// Takes the body that a webhook contact point of Grafana sends. The
+	// rest is as for the generic endpoint.
 	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /ingest/grafana (the `IngestGrafana` operationId).
 	IngestGrafanaWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// IngestGrafana Receive a Grafana alerting webhook (stub)
+	// IngestGrafana Receive a Grafana alerting webhook
 	//
-	// Stub for task EXC-151. Accepts the webhook payload that Grafana
-	// alerting sends. Stored before the response, as for the generic
-	// endpoint. The body is defined by Grafana and is not described here.
+	// Takes the body that a webhook contact point of Grafana sends. The
+	// rest is as for the generic endpoint.
 	//
 	// Takes a body of the `application/json` content type.
 	//
 	// Corresponds with POST /ingest/grafana (the `IngestGrafana` operationId).
 	IngestGrafana(ctx context.Context, body IngestGrafanaJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// IngestGrafanaByUrlWithBody Receive a Grafana alerting webhook, with the token in the URL
+	//
+	// For sources that cannot send a header. Prefer the form with a
+	// header: a URL can end up in the logs of a proxy.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /ingest/grafana/{token} (the `IngestGrafanaByUrl` operationId).
+	IngestGrafanaByUrlWithBody(ctx context.Context, token IntegrationToken, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// IngestGrafanaByUrl Receive a Grafana alerting webhook, with the token in the URL
+	//
+	// For sources that cannot send a header. Prefer the form with a
+	// header: a URL can end up in the logs of a proxy.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /ingest/grafana/{token} (the `IngestGrafanaByUrl` operationId).
+	IngestGrafanaByUrl(ctx context.Context, token IntegrationToken, body IngestGrafanaByUrlJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListSchedules List schedules
 	//
@@ -1358,11 +1432,10 @@ type ClientInterface interface {
 	DeleteContactMethod(ctx context.Context, userId UserId, contactMethodId ContactMethodId, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
-// IngestAlertmanagerWithBody Receive a Prometheus Alertmanager webhook (stub)
+// IngestAlertmanagerWithBody Receive a Prometheus Alertmanager webhook
 //
-// Stub for task EXC-151. Accepts the webhook payload that Alertmanager
-// sends. Stored before the response, as for the generic endpoint. The
-// body is defined by Alertmanager and is not described here.
+// Takes the body that Alertmanager sends to a `webhook_configs`
+// receiver. The rest is as for the generic endpoint.
 //
 // Takes any type of body and a specified content type.
 //
@@ -1379,11 +1452,10 @@ func (c *Client) IngestAlertmanagerWithBody(ctx context.Context, contentType str
 	return c.Client.Do(req)
 }
 
-// IngestAlertmanager Receive a Prometheus Alertmanager webhook (stub)
+// IngestAlertmanager Receive a Prometheus Alertmanager webhook
 //
-// Stub for task EXC-151. Accepts the webhook payload that Alertmanager
-// sends. Stored before the response, as for the generic endpoint. The
-// body is defined by Alertmanager and is not described here.
+// Takes the body that Alertmanager sends to a `webhook_configs`
+// receiver. The rest is as for the generic endpoint.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -1400,12 +1472,55 @@ func (c *Client) IngestAlertmanager(ctx context.Context, body IngestAlertmanager
 	return c.Client.Do(req)
 }
 
-// IngestGenericWithBody Send an alert in the generic format (stub)
+// IngestAlertmanagerByUrlWithBody Receive a Prometheus Alertmanager webhook, with the token in the URL
 //
-// Stub for task EXC-151. The payload is stored before the response is
-// sent: 202 is returned only after the database commit. The payload is
-// mapped later, off the request path, so this endpoint does not
-// validate its content. The body schema is not yet specified.
+// For sources that cannot send a header. Prefer the form with a
+// header: a URL can end up in the logs of a proxy.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /ingest/alertmanager/{token} (the `IngestAlertmanagerByUrl` operationId).
+func (c *Client) IngestAlertmanagerByUrlWithBody(ctx context.Context, token IntegrationToken, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewIngestAlertmanagerByUrlRequestWithBody(c.Server, token, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// IngestAlertmanagerByUrl Receive a Prometheus Alertmanager webhook, with the token in the URL
+//
+// For sources that cannot send a header. Prefer the form with a
+// header: a URL can end up in the logs of a proxy.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /ingest/alertmanager/{token} (the `IngestAlertmanagerByUrl` operationId).
+func (c *Client) IngestAlertmanagerByUrl(ctx context.Context, token IntegrationToken, body IngestAlertmanagerByUrlJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewIngestAlertmanagerByUrlRequest(c.Server, token, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// IngestGenericWithBody Send an alert in the generic format
+//
+// The payload is stored before the response is sent: 202 is returned
+// only after the database commit. The payload is read later, off the
+// request path. One that cannot be read is accepted too, and reported
+// to a person instead of getting lost.
+//
+// The integration of the token decides how the payload is read, not
+// the path. The path names the format for people and for metrics.
 //
 // Takes any type of body and a specified content type.
 //
@@ -1422,12 +1537,15 @@ func (c *Client) IngestGenericWithBody(ctx context.Context, contentType string, 
 	return c.Client.Do(req)
 }
 
-// IngestGeneric Send an alert in the generic format (stub)
+// IngestGeneric Send an alert in the generic format
 //
-// Stub for task EXC-151. The payload is stored before the response is
-// sent: 202 is returned only after the database commit. The payload is
-// mapped later, off the request path, so this endpoint does not
-// validate its content. The body schema is not yet specified.
+// The payload is stored before the response is sent: 202 is returned
+// only after the database commit. The payload is read later, off the
+// request path. One that cannot be read is accepted too, and reported
+// to a person instead of getting lost.
+//
+// The integration of the token decides how the payload is read, not
+// the path. The path names the format for people and for metrics.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -1444,11 +1562,50 @@ func (c *Client) IngestGeneric(ctx context.Context, body IngestGenericJSONReques
 	return c.Client.Do(req)
 }
 
-// IngestGrafanaWithBody Receive a Grafana alerting webhook (stub)
+// IngestGenericByUrlWithBody Send an alert in the generic format, with the token in the URL
 //
-// Stub for task EXC-151. Accepts the webhook payload that Grafana
-// alerting sends. Stored before the response, as for the generic
-// endpoint. The body is defined by Grafana and is not described here.
+// For sources that cannot send a header. Prefer the form with a
+// header: a URL can end up in the logs of a proxy.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /ingest/generic/{token} (the `IngestGenericByUrl` operationId).
+func (c *Client) IngestGenericByUrlWithBody(ctx context.Context, token IntegrationToken, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewIngestGenericByUrlRequestWithBody(c.Server, token, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// IngestGenericByUrl Send an alert in the generic format, with the token in the URL
+//
+// For sources that cannot send a header. Prefer the form with a
+// header: a URL can end up in the logs of a proxy.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /ingest/generic/{token} (the `IngestGenericByUrl` operationId).
+func (c *Client) IngestGenericByUrl(ctx context.Context, token IntegrationToken, body IngestGenericByUrlJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewIngestGenericByUrlRequest(c.Server, token, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// IngestGrafanaWithBody Receive a Grafana alerting webhook
+//
+// Takes the body that a webhook contact point of Grafana sends. The
+// rest is as for the generic endpoint.
 //
 // Takes any type of body and a specified content type.
 //
@@ -1465,17 +1622,56 @@ func (c *Client) IngestGrafanaWithBody(ctx context.Context, contentType string, 
 	return c.Client.Do(req)
 }
 
-// IngestGrafana Receive a Grafana alerting webhook (stub)
+// IngestGrafana Receive a Grafana alerting webhook
 //
-// Stub for task EXC-151. Accepts the webhook payload that Grafana
-// alerting sends. Stored before the response, as for the generic
-// endpoint. The body is defined by Grafana and is not described here.
+// Takes the body that a webhook contact point of Grafana sends. The
+// rest is as for the generic endpoint.
 //
 // Takes a body of the `application/json` content type.
 //
 // Corresponds with POST /ingest/grafana (the `IngestGrafana` operationId).
 func (c *Client) IngestGrafana(ctx context.Context, body IngestGrafanaJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewIngestGrafanaRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// IngestGrafanaByUrlWithBody Receive a Grafana alerting webhook, with the token in the URL
+//
+// For sources that cannot send a header. Prefer the form with a
+// header: a URL can end up in the logs of a proxy.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /ingest/grafana/{token} (the `IngestGrafanaByUrl` operationId).
+func (c *Client) IngestGrafanaByUrlWithBody(ctx context.Context, token IntegrationToken, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewIngestGrafanaByUrlRequestWithBody(c.Server, token, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// IngestGrafanaByUrl Receive a Grafana alerting webhook, with the token in the URL
+//
+// For sources that cannot send a header. Prefer the form with a
+// header: a URL can end up in the logs of a proxy.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /ingest/grafana/{token} (the `IngestGrafanaByUrl` operationId).
+func (c *Client) IngestGrafanaByUrl(ctx context.Context, token IntegrationToken, body IngestGrafanaByUrlJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewIngestGrafanaByUrlRequest(c.Server, token, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2249,6 +2445,53 @@ func NewIngestAlertmanagerRequestWithBody(server string, contentType string, bod
 	return req, nil
 }
 
+// NewIngestAlertmanagerByUrlRequest calls the generic IngestAlertmanagerByUrl builder with application/json body
+func NewIngestAlertmanagerByUrlRequest(server string, token IntegrationToken, body IngestAlertmanagerByUrlJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewIngestAlertmanagerByUrlRequestWithBody(server, token, "application/json", bodyReader)
+}
+
+// NewIngestAlertmanagerByUrlRequestWithBody constructs an http.Request for the IngestAlertmanagerByUrl method, with any body, and a specified content type
+func NewIngestAlertmanagerByUrlRequestWithBody(server string, token IntegrationToken, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "token", token, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/ingest/alertmanager/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewIngestGenericRequest calls the generic IngestGeneric builder with application/json body
 func NewIngestGenericRequest(server string, body IngestGenericJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -2289,6 +2532,53 @@ func NewIngestGenericRequestWithBody(server string, contentType string, body io.
 	return req, nil
 }
 
+// NewIngestGenericByUrlRequest calls the generic IngestGenericByUrl builder with application/json body
+func NewIngestGenericByUrlRequest(server string, token IntegrationToken, body IngestGenericByUrlJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewIngestGenericByUrlRequestWithBody(server, token, "application/json", bodyReader)
+}
+
+// NewIngestGenericByUrlRequestWithBody constructs an http.Request for the IngestGenericByUrl method, with any body, and a specified content type
+func NewIngestGenericByUrlRequestWithBody(server string, token IntegrationToken, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "token", token, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/ingest/generic/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewIngestGrafanaRequest calls the generic IngestGrafana builder with application/json body
 func NewIngestGrafanaRequest(server string, body IngestGrafanaJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -2310,6 +2600,53 @@ func NewIngestGrafanaRequestWithBody(server string, contentType string, body io.
 	}
 
 	operationPath := "/ingest/grafana"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewIngestGrafanaByUrlRequest calls the generic IngestGrafanaByUrl builder with application/json body
+func NewIngestGrafanaByUrlRequest(server string, token IntegrationToken, body IngestGrafanaByUrlJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewIngestGrafanaByUrlRequestWithBody(server, token, "application/json", bodyReader)
+}
+
+// NewIngestGrafanaByUrlRequestWithBody constructs an http.Request for the IngestGrafanaByUrl method, with any body, and a specified content type
+func NewIngestGrafanaByUrlRequestWithBody(server string, token IntegrationToken, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "token", token, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/ingest/grafana/" + pathParam0
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -3958,73 +4295,135 @@ func WithBaseURL(baseURL string) ClientOption {
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
 
-	// IngestAlertmanagerWithBodyWithResponse Receive a Prometheus Alertmanager webhook (stub)
+	// IngestAlertmanagerWithBodyWithResponse Receive a Prometheus Alertmanager webhook
 	//
-	// Stub for task EXC-151. Accepts the webhook payload that Alertmanager
-	// sends. Stored before the response, as for the generic endpoint. The
-	// body is defined by Alertmanager and is not described here.
+	// Takes the body that Alertmanager sends to a `webhook_configs`
+	// receiver. The rest is as for the generic endpoint.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /ingest/alertmanager (the `IngestAlertmanager` operationId).
 	IngestAlertmanagerWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*IngestAlertmanagerResponse, error)
 
-	// IngestAlertmanagerWithResponse Receive a Prometheus Alertmanager webhook (stub)
+	// IngestAlertmanagerWithResponse Receive a Prometheus Alertmanager webhook
 	//
-	// Stub for task EXC-151. Accepts the webhook payload that Alertmanager
-	// sends. Stored before the response, as for the generic endpoint. The
-	// body is defined by Alertmanager and is not described here.
+	// Takes the body that Alertmanager sends to a `webhook_configs`
+	// receiver. The rest is as for the generic endpoint.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /ingest/alertmanager (the `IngestAlertmanager` operationId).
 	IngestAlertmanagerWithResponse(ctx context.Context, body IngestAlertmanagerJSONRequestBody, reqEditors ...RequestEditorFn) (*IngestAlertmanagerResponse, error)
 
-	// IngestGenericWithBodyWithResponse Send an alert in the generic format (stub)
+	// IngestAlertmanagerByUrlWithBodyWithResponse Receive a Prometheus Alertmanager webhook, with the token in the URL
 	//
-	// Stub for task EXC-151. The payload is stored before the response is
-	// sent: 202 is returned only after the database commit. The payload is
-	// mapped later, off the request path, so this endpoint does not
-	// validate its content. The body schema is not yet specified.
+	// For sources that cannot send a header. Prefer the form with a
+	// header: a URL can end up in the logs of a proxy.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /ingest/alertmanager/{token} (the `IngestAlertmanagerByUrl` operationId).
+	IngestAlertmanagerByUrlWithBodyWithResponse(ctx context.Context, token IntegrationToken, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*IngestAlertmanagerByUrlResponse, error)
+
+	// IngestAlertmanagerByUrlWithResponse Receive a Prometheus Alertmanager webhook, with the token in the URL
+	//
+	// For sources that cannot send a header. Prefer the form with a
+	// header: a URL can end up in the logs of a proxy.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /ingest/alertmanager/{token} (the `IngestAlertmanagerByUrl` operationId).
+	IngestAlertmanagerByUrlWithResponse(ctx context.Context, token IntegrationToken, body IngestAlertmanagerByUrlJSONRequestBody, reqEditors ...RequestEditorFn) (*IngestAlertmanagerByUrlResponse, error)
+
+	// IngestGenericWithBodyWithResponse Send an alert in the generic format
+	//
+	// The payload is stored before the response is sent: 202 is returned
+	// only after the database commit. The payload is read later, off the
+	// request path. One that cannot be read is accepted too, and reported
+	// to a person instead of getting lost.
+	//
+	// The integration of the token decides how the payload is read, not
+	// the path. The path names the format for people and for metrics.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /ingest/generic (the `IngestGeneric` operationId).
 	IngestGenericWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*IngestGenericResponse, error)
 
-	// IngestGenericWithResponse Send an alert in the generic format (stub)
+	// IngestGenericWithResponse Send an alert in the generic format
 	//
-	// Stub for task EXC-151. The payload is stored before the response is
-	// sent: 202 is returned only after the database commit. The payload is
-	// mapped later, off the request path, so this endpoint does not
-	// validate its content. The body schema is not yet specified.
+	// The payload is stored before the response is sent: 202 is returned
+	// only after the database commit. The payload is read later, off the
+	// request path. One that cannot be read is accepted too, and reported
+	// to a person instead of getting lost.
+	//
+	// The integration of the token decides how the payload is read, not
+	// the path. The path names the format for people and for metrics.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /ingest/generic (the `IngestGeneric` operationId).
 	IngestGenericWithResponse(ctx context.Context, body IngestGenericJSONRequestBody, reqEditors ...RequestEditorFn) (*IngestGenericResponse, error)
 
-	// IngestGrafanaWithBodyWithResponse Receive a Grafana alerting webhook (stub)
+	// IngestGenericByUrlWithBodyWithResponse Send an alert in the generic format, with the token in the URL
 	//
-	// Stub for task EXC-151. Accepts the webhook payload that Grafana
-	// alerting sends. Stored before the response, as for the generic
-	// endpoint. The body is defined by Grafana and is not described here.
+	// For sources that cannot send a header. Prefer the form with a
+	// header: a URL can end up in the logs of a proxy.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /ingest/generic/{token} (the `IngestGenericByUrl` operationId).
+	IngestGenericByUrlWithBodyWithResponse(ctx context.Context, token IntegrationToken, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*IngestGenericByUrlResponse, error)
+
+	// IngestGenericByUrlWithResponse Send an alert in the generic format, with the token in the URL
+	//
+	// For sources that cannot send a header. Prefer the form with a
+	// header: a URL can end up in the logs of a proxy.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /ingest/generic/{token} (the `IngestGenericByUrl` operationId).
+	IngestGenericByUrlWithResponse(ctx context.Context, token IntegrationToken, body IngestGenericByUrlJSONRequestBody, reqEditors ...RequestEditorFn) (*IngestGenericByUrlResponse, error)
+
+	// IngestGrafanaWithBodyWithResponse Receive a Grafana alerting webhook
+	//
+	// Takes the body that a webhook contact point of Grafana sends. The
+	// rest is as for the generic endpoint.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /ingest/grafana (the `IngestGrafana` operationId).
 	IngestGrafanaWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*IngestGrafanaResponse, error)
 
-	// IngestGrafanaWithResponse Receive a Grafana alerting webhook (stub)
+	// IngestGrafanaWithResponse Receive a Grafana alerting webhook
 	//
-	// Stub for task EXC-151. Accepts the webhook payload that Grafana
-	// alerting sends. Stored before the response, as for the generic
-	// endpoint. The body is defined by Grafana and is not described here.
+	// Takes the body that a webhook contact point of Grafana sends. The
+	// rest is as for the generic endpoint.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /ingest/grafana (the `IngestGrafana` operationId).
 	IngestGrafanaWithResponse(ctx context.Context, body IngestGrafanaJSONRequestBody, reqEditors ...RequestEditorFn) (*IngestGrafanaResponse, error)
+
+	// IngestGrafanaByUrlWithBodyWithResponse Receive a Grafana alerting webhook, with the token in the URL
+	//
+	// For sources that cannot send a header. Prefer the form with a
+	// header: a URL can end up in the logs of a proxy.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /ingest/grafana/{token} (the `IngestGrafanaByUrl` operationId).
+	IngestGrafanaByUrlWithBodyWithResponse(ctx context.Context, token IntegrationToken, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*IngestGrafanaByUrlResponse, error)
+
+	// IngestGrafanaByUrlWithResponse Receive a Grafana alerting webhook, with the token in the URL
+	//
+	// For sources that cannot send a header. Prefer the form with a
+	// header: a URL can end up in the logs of a proxy.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /ingest/grafana/{token} (the `IngestGrafanaByUrl` operationId).
+	IngestGrafanaByUrlWithResponse(ctx context.Context, token IntegrationToken, body IngestGrafanaByUrlJSONRequestBody, reqEditors ...RequestEditorFn) (*IngestGrafanaByUrlResponse, error)
 
 	// ListSchedulesWithResponse List schedules
 	//
@@ -4461,6 +4860,89 @@ func (r IngestAlertmanagerResponse) ContentType() string {
 	return ""
 }
 
+// IngestAlertmanagerByUrlResponse429Headers the declared response headers of an HTTP 429 response for IngestAlertmanagerByUrl
+type IngestAlertmanagerByUrlResponse429Headers struct {
+	RetryAfter *int32
+}
+
+// IngestAlertmanagerByUrlResponse503Headers the declared response headers of an HTTP 503 response for IngestAlertmanagerByUrl
+type IngestAlertmanagerByUrlResponse503Headers struct {
+	RetryAfter *int32
+}
+
+type IngestAlertmanagerByUrlResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *IngestAccepted
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *ContentTooLarge
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *TooManyRequests
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *ServiceUnavailable
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *IngestAlertmanagerByUrlResponse429Headers
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *IngestAlertmanagerByUrlResponse503Headers
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r IngestAlertmanagerByUrlResponse) GetJSON202() *IngestAccepted {
+	return r.JSON202
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r IngestAlertmanagerByUrlResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r IngestAlertmanagerByUrlResponse) GetApplicationproblemJSON413() *ContentTooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r IngestAlertmanagerByUrlResponse) GetApplicationproblemJSON429() *TooManyRequests {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r IngestAlertmanagerByUrlResponse) GetApplicationproblemJSON503() *ServiceUnavailable {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r IngestAlertmanagerByUrlResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r IngestAlertmanagerByUrlResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r IngestAlertmanagerByUrlResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r IngestAlertmanagerByUrlResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // IngestGenericResponse429Headers the declared response headers of an HTTP 429 response for IngestGeneric
 type IngestGenericResponse429Headers struct {
 	RetryAfter *int32
@@ -4544,6 +5026,89 @@ func (r IngestGenericResponse) ContentType() string {
 	return ""
 }
 
+// IngestGenericByUrlResponse429Headers the declared response headers of an HTTP 429 response for IngestGenericByUrl
+type IngestGenericByUrlResponse429Headers struct {
+	RetryAfter *int32
+}
+
+// IngestGenericByUrlResponse503Headers the declared response headers of an HTTP 503 response for IngestGenericByUrl
+type IngestGenericByUrlResponse503Headers struct {
+	RetryAfter *int32
+}
+
+type IngestGenericByUrlResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *IngestAccepted
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *ContentTooLarge
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *TooManyRequests
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *ServiceUnavailable
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *IngestGenericByUrlResponse429Headers
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *IngestGenericByUrlResponse503Headers
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r IngestGenericByUrlResponse) GetJSON202() *IngestAccepted {
+	return r.JSON202
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r IngestGenericByUrlResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r IngestGenericByUrlResponse) GetApplicationproblemJSON413() *ContentTooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r IngestGenericByUrlResponse) GetApplicationproblemJSON429() *TooManyRequests {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r IngestGenericByUrlResponse) GetApplicationproblemJSON503() *ServiceUnavailable {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r IngestGenericByUrlResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r IngestGenericByUrlResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r IngestGenericByUrlResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r IngestGenericByUrlResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // IngestGrafanaResponse429Headers the declared response headers of an HTTP 429 response for IngestGrafana
 type IngestGrafanaResponse429Headers struct {
 	RetryAfter *int32
@@ -4621,6 +5186,89 @@ func (r IngestGrafanaResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r IngestGrafanaResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// IngestGrafanaByUrlResponse429Headers the declared response headers of an HTTP 429 response for IngestGrafanaByUrl
+type IngestGrafanaByUrlResponse429Headers struct {
+	RetryAfter *int32
+}
+
+// IngestGrafanaByUrlResponse503Headers the declared response headers of an HTTP 503 response for IngestGrafanaByUrl
+type IngestGrafanaByUrlResponse503Headers struct {
+	RetryAfter *int32
+}
+
+type IngestGrafanaByUrlResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *IngestAccepted
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *ContentTooLarge
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *TooManyRequests
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *ServiceUnavailable
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *IngestGrafanaByUrlResponse429Headers
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *IngestGrafanaByUrlResponse503Headers
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r IngestGrafanaByUrlResponse) GetJSON202() *IngestAccepted {
+	return r.JSON202
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r IngestGrafanaByUrlResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r IngestGrafanaByUrlResponse) GetApplicationproblemJSON413() *ContentTooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r IngestGrafanaByUrlResponse) GetApplicationproblemJSON429() *TooManyRequests {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r IngestGrafanaByUrlResponse) GetApplicationproblemJSON503() *ServiceUnavailable {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r IngestGrafanaByUrlResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r IngestGrafanaByUrlResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r IngestGrafanaByUrlResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r IngestGrafanaByUrlResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -7649,11 +8297,10 @@ func (r DeleteContactMethodResponse) ContentType() string {
 	return ""
 }
 
-// IngestAlertmanagerWithBodyWithResponse Receive a Prometheus Alertmanager webhook (stub)
+// IngestAlertmanagerWithBodyWithResponse Receive a Prometheus Alertmanager webhook
 //
-// Stub for task EXC-151. Accepts the webhook payload that Alertmanager
-// sends. Stored before the response, as for the generic endpoint. The
-// body is defined by Alertmanager and is not described here.
+// Takes the body that Alertmanager sends to a `webhook_configs`
+// receiver. The rest is as for the generic endpoint.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -7666,11 +8313,10 @@ func (c *ClientWithResponses) IngestAlertmanagerWithBodyWithResponse(ctx context
 	return ParseIngestAlertmanagerResponse(rsp)
 }
 
-// IngestAlertmanagerWithResponse Receive a Prometheus Alertmanager webhook (stub)
+// IngestAlertmanagerWithResponse Receive a Prometheus Alertmanager webhook
 //
-// Stub for task EXC-151. Accepts the webhook payload that Alertmanager
-// sends. Stored before the response, as for the generic endpoint. The
-// body is defined by Alertmanager and is not described here.
+// Takes the body that Alertmanager sends to a `webhook_configs`
+// receiver. The rest is as for the generic endpoint.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -7683,12 +8329,47 @@ func (c *ClientWithResponses) IngestAlertmanagerWithResponse(ctx context.Context
 	return ParseIngestAlertmanagerResponse(rsp)
 }
 
-// IngestGenericWithBodyWithResponse Send an alert in the generic format (stub)
+// IngestAlertmanagerByUrlWithBodyWithResponse Receive a Prometheus Alertmanager webhook, with the token in the URL
 //
-// Stub for task EXC-151. The payload is stored before the response is
-// sent: 202 is returned only after the database commit. The payload is
-// mapped later, off the request path, so this endpoint does not
-// validate its content. The body schema is not yet specified.
+// For sources that cannot send a header. Prefer the form with a
+// header: a URL can end up in the logs of a proxy.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /ingest/alertmanager/{token} (the `IngestAlertmanagerByUrl` operationId).
+func (c *ClientWithResponses) IngestAlertmanagerByUrlWithBodyWithResponse(ctx context.Context, token IntegrationToken, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*IngestAlertmanagerByUrlResponse, error) {
+	rsp, err := c.IngestAlertmanagerByUrlWithBody(ctx, token, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseIngestAlertmanagerByUrlResponse(rsp)
+}
+
+// IngestAlertmanagerByUrlWithResponse Receive a Prometheus Alertmanager webhook, with the token in the URL
+//
+// For sources that cannot send a header. Prefer the form with a
+// header: a URL can end up in the logs of a proxy.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /ingest/alertmanager/{token} (the `IngestAlertmanagerByUrl` operationId).
+func (c *ClientWithResponses) IngestAlertmanagerByUrlWithResponse(ctx context.Context, token IntegrationToken, body IngestAlertmanagerByUrlJSONRequestBody, reqEditors ...RequestEditorFn) (*IngestAlertmanagerByUrlResponse, error) {
+	rsp, err := c.IngestAlertmanagerByUrl(ctx, token, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseIngestAlertmanagerByUrlResponse(rsp)
+}
+
+// IngestGenericWithBodyWithResponse Send an alert in the generic format
+//
+// The payload is stored before the response is sent: 202 is returned
+// only after the database commit. The payload is read later, off the
+// request path. One that cannot be read is accepted too, and reported
+// to a person instead of getting lost.
+//
+// The integration of the token decides how the payload is read, not
+// the path. The path names the format for people and for metrics.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -7701,12 +8382,15 @@ func (c *ClientWithResponses) IngestGenericWithBodyWithResponse(ctx context.Cont
 	return ParseIngestGenericResponse(rsp)
 }
 
-// IngestGenericWithResponse Send an alert in the generic format (stub)
+// IngestGenericWithResponse Send an alert in the generic format
 //
-// Stub for task EXC-151. The payload is stored before the response is
-// sent: 202 is returned only after the database commit. The payload is
-// mapped later, off the request path, so this endpoint does not
-// validate its content. The body schema is not yet specified.
+// The payload is stored before the response is sent: 202 is returned
+// only after the database commit. The payload is read later, off the
+// request path. One that cannot be read is accepted too, and reported
+// to a person instead of getting lost.
+//
+// The integration of the token decides how the payload is read, not
+// the path. The path names the format for people and for metrics.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -7719,11 +8403,42 @@ func (c *ClientWithResponses) IngestGenericWithResponse(ctx context.Context, bod
 	return ParseIngestGenericResponse(rsp)
 }
 
-// IngestGrafanaWithBodyWithResponse Receive a Grafana alerting webhook (stub)
+// IngestGenericByUrlWithBodyWithResponse Send an alert in the generic format, with the token in the URL
 //
-// Stub for task EXC-151. Accepts the webhook payload that Grafana
-// alerting sends. Stored before the response, as for the generic
-// endpoint. The body is defined by Grafana and is not described here.
+// For sources that cannot send a header. Prefer the form with a
+// header: a URL can end up in the logs of a proxy.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /ingest/generic/{token} (the `IngestGenericByUrl` operationId).
+func (c *ClientWithResponses) IngestGenericByUrlWithBodyWithResponse(ctx context.Context, token IntegrationToken, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*IngestGenericByUrlResponse, error) {
+	rsp, err := c.IngestGenericByUrlWithBody(ctx, token, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseIngestGenericByUrlResponse(rsp)
+}
+
+// IngestGenericByUrlWithResponse Send an alert in the generic format, with the token in the URL
+//
+// For sources that cannot send a header. Prefer the form with a
+// header: a URL can end up in the logs of a proxy.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /ingest/generic/{token} (the `IngestGenericByUrl` operationId).
+func (c *ClientWithResponses) IngestGenericByUrlWithResponse(ctx context.Context, token IntegrationToken, body IngestGenericByUrlJSONRequestBody, reqEditors ...RequestEditorFn) (*IngestGenericByUrlResponse, error) {
+	rsp, err := c.IngestGenericByUrl(ctx, token, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseIngestGenericByUrlResponse(rsp)
+}
+
+// IngestGrafanaWithBodyWithResponse Receive a Grafana alerting webhook
+//
+// Takes the body that a webhook contact point of Grafana sends. The
+// rest is as for the generic endpoint.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -7736,11 +8451,10 @@ func (c *ClientWithResponses) IngestGrafanaWithBodyWithResponse(ctx context.Cont
 	return ParseIngestGrafanaResponse(rsp)
 }
 
-// IngestGrafanaWithResponse Receive a Grafana alerting webhook (stub)
+// IngestGrafanaWithResponse Receive a Grafana alerting webhook
 //
-// Stub for task EXC-151. Accepts the webhook payload that Grafana
-// alerting sends. Stored before the response, as for the generic
-// endpoint. The body is defined by Grafana and is not described here.
+// Takes the body that a webhook contact point of Grafana sends. The
+// rest is as for the generic endpoint.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -7751,6 +8465,38 @@ func (c *ClientWithResponses) IngestGrafanaWithResponse(ctx context.Context, bod
 		return nil, err
 	}
 	return ParseIngestGrafanaResponse(rsp)
+}
+
+// IngestGrafanaByUrlWithBodyWithResponse Receive a Grafana alerting webhook, with the token in the URL
+//
+// For sources that cannot send a header. Prefer the form with a
+// header: a URL can end up in the logs of a proxy.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /ingest/grafana/{token} (the `IngestGrafanaByUrl` operationId).
+func (c *ClientWithResponses) IngestGrafanaByUrlWithBodyWithResponse(ctx context.Context, token IntegrationToken, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*IngestGrafanaByUrlResponse, error) {
+	rsp, err := c.IngestGrafanaByUrlWithBody(ctx, token, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseIngestGrafanaByUrlResponse(rsp)
+}
+
+// IngestGrafanaByUrlWithResponse Receive a Grafana alerting webhook, with the token in the URL
+//
+// For sources that cannot send a header. Prefer the form with a
+// header: a URL can end up in the logs of a proxy.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /ingest/grafana/{token} (the `IngestGrafanaByUrl` operationId).
+func (c *ClientWithResponses) IngestGrafanaByUrlWithResponse(ctx context.Context, token IntegrationToken, body IngestGrafanaByUrlJSONRequestBody, reqEditors ...RequestEditorFn) (*IngestGrafanaByUrlResponse, error) {
+	rsp, err := c.IngestGrafanaByUrl(ctx, token, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseIngestGrafanaByUrlResponse(rsp)
 }
 
 // ListSchedulesWithResponse List schedules
@@ -8427,6 +9173,83 @@ func ParseIngestAlertmanagerResponse(rsp *http.Response) (*IngestAlertmanagerRes
 	return response, nil
 }
 
+// ParseIngestAlertmanagerByUrlResponse parses an HTTP response from a IngestAlertmanagerByUrlWithResponse call
+func ParseIngestAlertmanagerByUrlResponse(rsp *http.Response) (*IngestAlertmanagerByUrlResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &IngestAlertmanagerByUrlResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest IngestAccepted
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest ContentTooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest TooManyRequests
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers IngestAlertmanagerByUrlResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	case rsp.StatusCode == 503:
+		var headers IngestAlertmanagerByUrlResponse503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
 // ParseIngestGenericResponse parses an HTTP response from a IngestGenericWithResponse call
 func ParseIngestGenericResponse(rsp *http.Response) (*IngestGenericResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -8504,6 +9327,83 @@ func ParseIngestGenericResponse(rsp *http.Response) (*IngestGenericResponse, err
 	return response, nil
 }
 
+// ParseIngestGenericByUrlResponse parses an HTTP response from a IngestGenericByUrlWithResponse call
+func ParseIngestGenericByUrlResponse(rsp *http.Response) (*IngestGenericByUrlResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &IngestGenericByUrlResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest IngestAccepted
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest ContentTooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest TooManyRequests
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers IngestGenericByUrlResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	case rsp.StatusCode == 503:
+		var headers IngestGenericByUrlResponse503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
 // ParseIngestGrafanaResponse parses an HTTP response from a IngestGrafanaWithResponse call
 func ParseIngestGrafanaResponse(rsp *http.Response) (*IngestGrafanaResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -8568,6 +9468,83 @@ func ParseIngestGrafanaResponse(rsp *http.Response) (*IngestGrafanaResponse, err
 		response.Headers429 = &headers
 	case rsp.StatusCode == 503:
 		var headers IngestGrafanaResponse503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseIngestGrafanaByUrlResponse parses an HTTP response from a IngestGrafanaByUrlWithResponse call
+func ParseIngestGrafanaByUrlResponse(rsp *http.Response) (*IngestGrafanaByUrlResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &IngestGrafanaByUrlResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest IngestAccepted
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest ContentTooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest TooManyRequests
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers IngestGrafanaByUrlResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	case rsp.StatusCode == 503:
+		var headers IngestGrafanaByUrlResponse503Headers
 		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
 			var value int32
 			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {

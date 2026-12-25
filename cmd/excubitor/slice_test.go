@@ -118,7 +118,7 @@ func get(t *testing.T, url string) (int, string) {
 
 func (s *server) sendAlert(t *testing.T, payload string) {
 	t.Helper()
-	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+s.address+ingest.Path, strings.NewReader(payload))
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+s.address+ingest.Path+"generic", strings.NewReader(payload))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -49,7 +49,7 @@ Editable source: [secret-storage.drawio](../diagrams/secret-storage.drawio).
 
 - A token is 256 bits from `crypto/rand`, written after a prefix that names its type.
 - The database stores the SHA-256 of the token in a hash column. No table has a column that holds a token in readable form. The raw value is shown once, at creation.
-- Lookup is by the hash, through a unique index, and the comparison is constant-time.
+- Lookup is by the hash, through an index. A constant-time comparison is not needed: a caller cannot choose the hash that is compared, so the timing says nothing about a stored token.
 - A token is accepted in a header. The integration token is also accepted in the URL, for alert sources that cannot set a header (EXC-153).
 - Tokens are masked in logs. The prefix makes them recognizable to the masking code and to secret scanners.
 - Revocation takes effect at once: the row is checked on every request.

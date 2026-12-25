@@ -65,6 +65,7 @@ internal/
     db/
     queue/
     secret/
+    token/
     outbound/
     obs/
   incident/
