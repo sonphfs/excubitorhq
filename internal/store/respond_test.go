@@ -278,3 +278,46 @@ func TestAStaleTimerChangesNothing(t *testing.T) {
 		o.want(t, "0 ann page 1.1")
 	}
 }
+
+// The second criterion of EXC-193: somebody hears of every alert, whatever
+// the route of its integration is worth.
+func TestNoAlertIsDroppedSilently(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		change string
+		want   string
+	}{
+		"a policy":                      {"", "0 ann page 1.1"},
+		"no policy":                     {"UPDATE integration SET escalation_policy_id = NULL", "0 server a firing"},
+		"a policy without steps":        {"DELETE FROM escalation_step", "0 shared unclaimed"},
+		"nobody can be paged":           {"DELETE FROM contact_method", "0 shared unclaimed 1.1 ann[ann]"},
+		"nobody, and no shared channel": {"DELETE FROM contact_method; UPDATE team SET shared_chat_channel_id = NULL", "0 server unclaimed 1.1 ann[ann]"},
+		"a deleted integration":         {"UPDATE integration SET deleted_at = now(), escalation_policy_id = NULL", "0 server a firing"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			o := newOffice(t, 0, "ann")
+			insertAt(t, o.Store, start, "a firing") // before the change
+			if tt.change != "" {
+				exec(t, o.pool, tt.change)
+			}
+			if _, err := o.ProcessInbox(t.Context(), org, start, 10, toPolicy); err != nil {
+				t.Fatal(err)
+			}
+			o.want(t, tt.want)
+		})
+	}
+}
+
+// An alert that cannot be read has no group that could escalate.
+func TestAnUnreadableAlertGoesToTheSharedChannel(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t, 0, "ann")
+	insertAt(t, o.Store, start, "?")
+	if _, err := o.ProcessInbox(t.Context(), org, start, 10, func(e store.Event) store.Decision {
+		return store.Decision{Voice: voice, Message: string(e.Payload), MappingError: "no title"}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	o.want(t, "0 shared ?")
+}

@@ -19,6 +19,9 @@ var (
 	ErrNoReference = errors.New("a row that this one refers to does not exist")
 	// ErrNoUser is an ErrNoReference whose missing row is a user.
 	ErrNoUser = fmt.Errorf("%w: user", ErrNoReference)
+	// ErrNoPolicy is an ErrNoReference whose missing row is an escalation
+	// policy.
+	ErrNoPolicy = fmt.Errorf("%w: escalation policy", ErrNoReference)
 	// ErrInUse means that another row still refers to the one to delete.
 	ErrInUse = errors.New("the row is in use")
 	// ErrTaken means that another row has the name, the email address or
@@ -39,6 +42,9 @@ func translate(err error) error {
 		case "23503": // foreign_key_violation
 			if strings.HasSuffix(e.ConstraintName, "_user_id_fkey") {
 				return ErrNoUser
+			}
+			if strings.HasSuffix(e.ConstraintName, "_escalation_policy_id_fkey") {
+				return ErrNoPolicy
 			}
 			return ErrNoReference
 		}

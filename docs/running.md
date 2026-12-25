@@ -15,7 +15,7 @@ The server reads environment variables. `excubitor serve -h` lists them too.
 | `EXCUBITOR_INGEST_MAX_BODY_BYTES` | role `ingest` | Largest payload of an alert source, from 1024 to 16777216 bytes. Default `1048576`, which is 1 MiB |
 | `EXCUBITOR_EVENT_RETENTION_DAYS` | role `engine` | How many days received payloads are kept, from 1 to 3650. Default `90`. The server deletes older ones for good, a whole UTC day at a time. Alert groups and their log stay. Give every replica the same value: the smallest one decides |
 | `EXCUBITOR_TELEGRAM_BOT_TOKEN` | role `notifier` | Token of your bot |
-| `EXCUBITOR_TELEGRAM_CHAT_ID` | role `engine` | The chat that receives every alert |
+| `EXCUBITOR_TELEGRAM_CHAT_ID` | role `engine` | The chat for every alert of an integration without an escalation policy, and for the notices of a team without a shared channel |
 | `EXCUBITOR_LISTEN_ADDRESS` | role `ingest` | Default `:8080` |
 | `EXCUBITOR_TELEGRAM_API_URL` | role `notifier` | Default `https://api.telegram.org`. Tests point it at the fake Telegram ([testing.md](testing.md)) |
 | `EXCUBITOR_INTERNAL_ADDRESS` | `serve` | Listener of `/healthz`, `/readyz` and `/metrics` ([observability.md](observability.md)). Default `127.0.0.1:9464`. It has no password: keep it private |

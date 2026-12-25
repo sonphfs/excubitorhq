@@ -43,7 +43,7 @@ var Help = "  " + DatabaseURL + "\n    \tPostgreSQL, for example postgres://user
 	"  " + IngestMaxBody + "\n    \tlargest payload of an alert source, from 1024 to 16777216 (default \"1048576\", 1 MiB)\n" +
 	"  " + EventRetention + "\n    \tdays to keep received payloads, from 1 to 3650 (default \"90\", role engine).\n    \tOlder ones are deleted for good\n" +
 	"  " + TelegramBotToken + "\n    \ttoken of the Telegram bot (role notifier)\n" +
-	"  " + TelegramChatID + "\n    \tTelegram chat that receives every alert (role engine)\n" +
+	"  " + TelegramChatID + "\n    \tTelegram chat for alerts without an escalation policy (role engine)\n" +
 	"  " + ListenAddress + "\n    \taddress of the server for alert sources (default \":8080\")\n" +
 	"  " + InternalAddress + "\n    \taddress of /healthz, /readyz and /metrics (default \"127.0.0.1:9464\").\n    \tIt has no password: keep it on a private network\n" +
 	"  " + TelegramAPI + "\n    \taddress of the Bot API (default \"" + telegram.DefaultAPI + "\")\n" +

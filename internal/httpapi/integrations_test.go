@@ -27,15 +27,16 @@ func TestIntegrationFromCreationToDeletion(t *testing.T) {
 	ctx := t.Context()
 	team := create(t, ann, "Payments", nil).JSON201
 	service := must(ann.CreateServiceWithResponse(ctx, nil, apiclient.ServiceCreate{TeamId: team.Id, Name: "Checkout"})).JSON201
+	policy, other := createPolicy(t, ann, team.Id, "Day"), createPolicy(t, ann, team.Id, "Night")
 	add := func(name string, service uuid.UUID, source string) *apiclient.CreateIntegrationResponse {
-		return must(ann.CreateIntegrationWithResponse(ctx, nil, apiclient.IntegrationCreate{ServiceId: service, Name: name, SourceType: source}))
+		return must(ann.CreateIntegrationWithResponse(ctx, nil, apiclient.IntegrationCreate{ServiceId: service, EscalationPolicyId: policy, Name: name, SourceType: source}))
 	}
 	created := add("Prometheus EU", service.Id, "alertmanager")
 	if created.JSON201 == nil {
 		t.Fatalf("create: %d %s", created.StatusCode(), created.Body)
 	}
 	v := *created.JSON201
-	same(t, "created", v, apiclient.Integration{Id: v.Id, ServiceId: &service.Id, Name: "Prometheus EU", SourceType: "alertmanager", CreatedAt: at, UpdatedAt: at})
+	same(t, "created", v, apiclient.Integration{Id: v.Id, ServiceId: &service.Id, EscalationPolicyId: &policy, Name: "Prometheus EU", SourceType: "alertmanager", CreatedAt: at, UpdatedAt: at})
 	same(t, "location", created.HTTPResponse.Header.Get("Location"), "/v1/integrations/"+v.Id.String())
 	same(t, "get", must(ann.GetIntegrationWithResponse(ctx, v.Id)).JSON200, &v)
 	wantCode(t, "taken name", add("Prometheus EU", service.Id, "generic").ApplicationproblemJSON409, "name_taken")
@@ -58,11 +59,26 @@ func TestIntegrationFromCreationToDeletion(t *testing.T) {
 	}
 	wantCode(t, "a mapping that is too long", update(`Alert{title: "`+strings.Repeat("x", 10000)+`"}`).ApplicationproblemJSON422, "invalid_field")
 	wantCode(t, "a mistake in a new integration", must(ann.CreateIntegrationWithResponse(ctx, nil, apiclient.IntegrationCreate{
-		ServiceId: service.Id, Name: "Other", SourceType: "generic", MappingExpression: ptr("1"),
+		ServiceId: service.Id, EscalationPolicyId: policy, Name: "Other", SourceType: "generic", MappingExpression: ptr("1"),
 	})).ApplicationproblemJSON422, "invalid_field")
 	same(t, "the mapping is still there", must(ann.GetIntegrationWithResponse(ctx, v.Id)).JSON200, &v)
 	v.MappingExpression = nil
 	same(t, "no mapping", update("").JSON200, &v)
+
+	// Every integration has a route, and it cannot lose it.
+	wantCode(t, "delete the policy", must(ann.DeleteEscalationPolicyWithResponse(ctx, policy)).ApplicationproblemJSON409, "in_use")
+	route := func(policy uuid.UUID) *apiclient.UpdateIntegrationResponse {
+		return must(ann.UpdateIntegrationWithResponse(ctx, v.Id, nil, apiclient.IntegrationUpdate{EscalationPolicyId: &policy}))
+	}
+	v.EscalationPolicyId = &other
+	same(t, "another policy", route(other).JSON200, &v)
+	same(t, "a policy that does not exist", pointers(route(uuid.New()).ApplicationproblemJSON422), "/escalation_policy_id")
+	missing := must(ann.CreateIntegrationWithBodyWithResponse(ctx, nil, "application/json",
+		strings.NewReader(`{"service_id": "`+service.Id.String()+`", "name": "Other", "source_type": "generic"}`)))
+	same(t, "no policy", pointers(missing.ApplicationproblemJSON422), "/escalation_policy_id")
+	eve := f.client(t, "eve")
+	evesPolicy := createPolicy(t, eve, create(t, eve, "Core", nil).JSON201.Id, "P")
+	same(t, "a policy of another organization", pointers(route(evesPolicy).ApplicationproblemJSON422), "/escalation_policy_id")
 	page := must(ann.ListIntegrationsWithResponse(ctx, nil)).JSON200
 	same(t, "names", []string{page.Items[0].Name, page.Items[1].Name}, []string{"Default", "Prometheus"})
 
@@ -118,7 +134,7 @@ func TestReplaceATokenWithoutLosingAlerts(t *testing.T) {
 	}
 	team := create(t, ann, "Payments", nil).JSON201
 	service := must(ann.CreateServiceWithResponse(ctx, nil, apiclient.ServiceCreate{TeamId: team.Id, Name: "Checkout"})).JSON201
-	id := must(ann.CreateIntegrationWithResponse(ctx, nil, apiclient.IntegrationCreate{ServiceId: service.Id, Name: "Grafana", SourceType: "grafana"})).JSON201.Id
+	id := must(ann.CreateIntegrationWithResponse(ctx, nil, apiclient.IntegrationCreate{ServiceId: service.Id, EscalationPolicyId: createPolicy(t, ann, team.Id, "P"), Name: "Grafana", SourceType: "grafana"})).JSON201.Id
 	add := func(minutes *int32) apiclient.NewIntegrationToken {
 		t.Helper()
 		answer := must(ann.CreateIntegrationTokenWithResponse(ctx, id, apiclient.IntegrationTokenCreate{ReplaceOthersAfterMinutes: minutes}))

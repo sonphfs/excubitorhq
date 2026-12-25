@@ -2821,6 +2821,13 @@ components:
           type: string
           format: uuid
           description: The service that the alerts are about. Absent for the default integration.
+        escalation_policy_id:
+          type: string
+          format: uuid
+          description: |
+            The policy that every alert follows. It can be absent for the default
+            integration only; its alerts then go to the chat in the settings
+            of the server.
         name:
           type: string
           description: Unique within the organization.
@@ -2847,12 +2854,16 @@ components:
 
     IntegrationCreate:
       type: object
-      required: [service_id, name, source_type]
+      required: [service_id, escalation_policy_id, name, source_type]
       properties:
         service_id:
           type: string
           format: uuid
           description: The service that the alerts are about.
+        escalation_policy_id:
+          type: string
+          format: uuid
+          description: The policy that every alert follows.
         name:
           type: string
           description: Unique within the organization.
@@ -2878,6 +2889,10 @@ components:
           type: string
           format: uuid
           description: The service that the alerts are about.
+        escalation_policy_id:
+          type: string
+          format: uuid
+          description: The policy that every alert follows. New alerts use it at once, a running escalation keeps its own.
         name:
           type: string
           description: Unique within the organization.

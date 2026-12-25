@@ -496,8 +496,13 @@ type IngestPayload map[string]any
 
 // Integration defines model for Integration.
 type Integration struct {
-	CreatedAt time.Time          `json:"created_at"`
-	Id        openapi_types.UUID `json:"id"`
+	CreatedAt time.Time `json:"created_at"`
+
+	// EscalationPolicyId The policy that every alert follows. It can be absent for the default
+	// integration only; its alerts then go to the chat in the settings
+	// of the server.
+	EscalationPolicyId *openapi_types.UUID `json:"escalation_policy_id,omitempty"`
+	Id                 openapi_types.UUID  `json:"id"`
 
 	// MappingExpression A CEL expression that makes an `Alert` out of `payload`, for
 	// example `Alert{title: payload.name}`. Absent if the
@@ -518,6 +523,9 @@ type Integration struct {
 
 // IntegrationCreate defines model for IntegrationCreate.
 type IntegrationCreate struct {
+	// EscalationPolicyId The policy that every alert follows.
+	EscalationPolicyId openapi_types.UUID `json:"escalation_policy_id"`
+
 	// MappingExpression A CEL expression that makes an `Alert` out of `payload`, for
 	// example `Alert{title: payload.name}`. Without it the
 	// source type decides how a payload is read.
@@ -572,6 +580,9 @@ type IntegrationTokenList struct {
 
 // IntegrationUpdate defines model for IntegrationUpdate.
 type IntegrationUpdate struct {
+	// EscalationPolicyId The policy that every alert follows. New alerts use it at once, a running escalation keeps its own.
+	EscalationPolicyId *openapi_types.UUID `json:"escalation_policy_id,omitempty"`
+
 	// MappingExpression A CEL expression that makes an `Alert` out of `payload`, for
 	// example `Alert{title: payload.name}`. An empty text
 	// lets the source type decide again.
