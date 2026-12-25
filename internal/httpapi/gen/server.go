@@ -49,6 +49,21 @@ func (e ContactMethodCreateType) Valid() bool {
 	}
 }
 
+// Defines values for OnCallWarningCode.
+const (
+	NoPagingChannel OnCallWarningCode = "no_paging_channel"
+)
+
+// Valid indicates whether the value is a known member of the OnCallWarningCode enum.
+func (e OnCallWarningCode) Valid() bool {
+	switch e {
+	case NoPagingChannel:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RotationHandoverWeekday.
 const (
 	Friday    RotationHandoverWeekday = "friday"
@@ -234,6 +249,35 @@ type FieldError struct {
 	// Examples: /name
 	Pointer string `json:"pointer"`
 }
+
+// OnCall defines model for OnCall.
+type OnCall struct {
+	// At The instant of the answer.
+	At time.Time `json:"at"`
+
+	// OverrideId The override that puts the user on call. Absent for the rotation.
+	OverrideId *openapi_types.UUID `json:"override_id,omitempty"`
+
+	// UserId Who is on call. Absent when nobody is.
+	UserId   *openapi_types.UUID `json:"user_id,omitempty"`
+	Warnings []OnCallWarning     `json:"warnings"`
+}
+
+// OnCallWarning defines model for OnCallWarning.
+type OnCallWarning struct {
+	// Code no_paging_channel means that the user has no verified paging channel. Email does not count.
+	Code OnCallWarningCode `json:"code"`
+
+	// Detail The warning in words, with the name of the user.
+	Detail string `json:"detail"`
+
+	// Start When the shift of the user begins, or now if it has begun.
+	Start  time.Time          `json:"start"`
+	UserId openapi_types.UUID `json:"user_id"`
+}
+
+// OnCallWarningCode no_paging_channel means that the user has no verified paging channel. Email does not count.
+type OnCallWarningCode string
 
 // Override defines model for Override.
 type Override struct {
@@ -555,6 +599,9 @@ type UserUpdate struct {
 // UserUpdateRole defines model for UserUpdate.Role.
 type UserUpdateRole string
 
+// At defines model for At.
+type At = time.Time
+
 // ContactMethodId defines model for ContactMethodId.
 type ContactMethodId = openapi_types.UUID
 
@@ -637,6 +684,13 @@ type UpdateScheduleParams struct {
 	// different request is refused with 422. A repeat that arrives while
 	// the first request is still running is refused with 409.
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// GetOnCallParams defines parameters for GetOnCall.
+type GetOnCallParams struct {
+	// At An instant from now up to 90 days ahead. Without it, the answer is
+	// for now.
+	At *At `form:"at,omitempty" json:"at,omitempty"`
 }
 
 // ListOverridesParams defines parameters for ListOverrides.
@@ -829,6 +883,9 @@ type ServerInterface interface {
 	// UpdateSchedule Update a schedule
 	// (PATCH /schedules/{schedule_id})
 	UpdateSchedule(w http.ResponseWriter, r *http.Request, scheduleId ScheduleId, params UpdateScheduleParams)
+	// GetOnCall Say who is on call
+	// (GET /schedules/{schedule_id}/on_call)
+	GetOnCall(w http.ResponseWriter, r *http.Request, scheduleId ScheduleId, params GetOnCallParams)
 	// ListOverrides List the overrides of a schedule
 	// (GET /schedules/{schedule_id}/overrides)
 	ListOverrides(w http.ResponseWriter, r *http.Request, scheduleId ScheduleId, params ListOverridesParams)
@@ -933,6 +990,12 @@ func (_ Unimplemented) GetSchedule(w http.ResponseWriter, r *http.Request, sched
 // UpdateSchedule Update a schedule
 // (PATCH /schedules/{schedule_id})
 func (_ Unimplemented) UpdateSchedule(w http.ResponseWriter, r *http.Request, scheduleId ScheduleId, params UpdateScheduleParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetOnCall Say who is on call
+// (GET /schedules/{schedule_id}/on_call)
+func (_ Unimplemented) GetOnCall(w http.ResponseWriter, r *http.Request, scheduleId ScheduleId, params GetOnCallParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1269,6 +1332,48 @@ func (siw *ServerInterfaceWrapper) UpdateSchedule(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateSchedule(w, r, scheduleId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetOnCall operation middleware
+func (siw *ServerInterfaceWrapper) GetOnCall(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "schedule_id" -------------
+	var scheduleId ScheduleId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "schedule_id", chi.URLParam(r, "schedule_id"), &scheduleId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "schedule_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetOnCallParams
+
+	// ------------- Optional query parameter "at" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "at", r.URL.Query(), &params.At, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "at"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "at", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOnCall(w, r, scheduleId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2451,6 +2556,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/schedules/{schedule_id}/overrides/{override_id}", wrapper.DeleteOverride)
 	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/schedules/{schedule_id}/on_call", wrapper.GetOnCall)
+	})
 
 	return r
 }
@@ -3208,6 +3316,143 @@ type UpdateSchedule503ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response UpdateSchedule503ApplicationProblemPlusJSONResponse) VisitUpdateScheduleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int32"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOnCallRequestObject struct {
+	ScheduleId ScheduleId `json:"schedule_id"`
+	Params     GetOnCallParams
+}
+
+type GetOnCallResponseObject interface {
+	VisitGetOnCallResponse(w http.ResponseWriter) error
+}
+
+type GetOnCall200JSONResponse OnCall
+
+func (response GetOnCall200JSONResponse) VisitGetOnCallResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOnCall400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetOnCall400ApplicationProblemPlusJSONResponse) VisitGetOnCallResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOnCall401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetOnCall401ApplicationProblemPlusJSONResponse) VisitGetOnCallResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOnCall403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetOnCall403ApplicationProblemPlusJSONResponse) VisitGetOnCallResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOnCall404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetOnCall404ApplicationProblemPlusJSONResponse) VisitGetOnCallResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOnCall429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response GetOnCall429ApplicationProblemPlusJSONResponse) VisitGetOnCallResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int32"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOnCall503ApplicationProblemPlusJSONResponse struct {
+	ServiceUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response GetOnCall503ApplicationProblemPlusJSONResponse) VisitGetOnCallResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -6798,6 +7043,9 @@ type StrictServerInterface interface {
 	// UpdateSchedule Update a schedule
 	// (PATCH /schedules/{schedule_id})
 	UpdateSchedule(ctx context.Context, request UpdateScheduleRequestObject) (UpdateScheduleResponseObject, error)
+	// GetOnCall Say who is on call
+	// (GET /schedules/{schedule_id}/on_call)
+	GetOnCall(ctx context.Context, request GetOnCallRequestObject) (GetOnCallResponseObject, error)
 	// ListOverrides List the overrides of a schedule
 	// (GET /schedules/{schedule_id}/overrides)
 	ListOverrides(ctx context.Context, request ListOverridesRequestObject) (ListOverridesResponseObject, error)
@@ -7052,6 +7300,33 @@ func (sh *strictHandler) UpdateSchedule(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateScheduleResponseObject); ok {
 		if err := validResponse.VisitUpdateScheduleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetOnCall operation middleware
+func (sh *strictHandler) GetOnCall(w http.ResponseWriter, r *http.Request, scheduleId ScheduleId, params GetOnCallParams) {
+	var request GetOnCallRequestObject
+
+	request.ScheduleId = scheduleId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetOnCall(ctx, request.(GetOnCallRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetOnCall")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetOnCallResponseObject); ok {
+		if err := validResponse.VisitGetOnCallResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

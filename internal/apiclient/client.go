@@ -64,6 +64,21 @@ func (e IngestAcceptedStatus) Valid() bool {
 	}
 }
 
+// Defines values for OnCallWarningCode.
+const (
+	NoPagingChannel OnCallWarningCode = "no_paging_channel"
+)
+
+// Valid indicates whether the value is a known member of the OnCallWarningCode enum.
+func (e OnCallWarningCode) Valid() bool {
+	switch e {
+	case NoPagingChannel:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RotationHandoverWeekday.
 const (
 	Friday    RotationHandoverWeekday = "friday"
@@ -261,6 +276,35 @@ type IngestAcceptedStatus string
 
 // IngestPayload Free-form JSON object. Its content is defined by the source and mapped after it is stored.
 type IngestPayload map[string]any
+
+// OnCall defines model for OnCall.
+type OnCall struct {
+	// At The instant of the answer.
+	At time.Time `json:"at"`
+
+	// OverrideId The override that puts the user on call. Absent for the rotation.
+	OverrideId *openapi_types.UUID `json:"override_id,omitempty"`
+
+	// UserId Who is on call. Absent when nobody is.
+	UserId   *openapi_types.UUID `json:"user_id,omitempty"`
+	Warnings []OnCallWarning     `json:"warnings"`
+}
+
+// OnCallWarning defines model for OnCallWarning.
+type OnCallWarning struct {
+	// Code no_paging_channel means that the user has no verified paging channel. Email does not count.
+	Code OnCallWarningCode `json:"code"`
+
+	// Detail The warning in words, with the name of the user.
+	Detail string `json:"detail"`
+
+	// Start When the shift of the user begins, or now if it has begun.
+	Start  time.Time          `json:"start"`
+	UserId openapi_types.UUID `json:"user_id"`
+}
+
+// OnCallWarningCode no_paging_channel means that the user has no verified paging channel. Email does not count.
+type OnCallWarningCode string
 
 // Override defines model for Override.
 type Override struct {
@@ -582,6 +626,9 @@ type UserUpdate struct {
 // UserUpdateRole defines model for UserUpdate.Role.
 type UserUpdateRole string
 
+// At defines model for At.
+type At = time.Time
+
 // ContactMethodId defines model for ContactMethodId.
 type ContactMethodId = openapi_types.UUID
 
@@ -664,6 +711,13 @@ type UpdateScheduleParams struct {
 	// different request is refused with 422. A repeat that arrives while
 	// the first request is still running is refused with 409.
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// GetOnCallParams defines parameters for GetOnCall.
+type GetOnCallParams struct {
+	// At An instant from now up to 90 days ahead. Without it, the answer is
+	// for now.
+	At *At `form:"at,omitempty" json:"at,omitempty"`
 }
 
 // ListOverridesParams defines parameters for ListOverrides.
@@ -1040,6 +1094,15 @@ type ClientInterface interface {
 	//
 	// Corresponds with PATCH /schedules/{schedule_id} (the `UpdateSchedule` operationId).
 	UpdateSchedule(ctx context.Context, scheduleId ScheduleId, params *UpdateScheduleParams, body UpdateScheduleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetOnCall Say who is on call
+	//
+	// Applies the overrides and the rotation as they are now. The answer also
+	// warns about people with a shift in the next 24 hours, counted from now,
+	// who cannot be paged.
+	//
+	// Corresponds with GET /schedules/{schedule_id}/on_call (the `GetOnCall` operationId).
+	GetOnCall(ctx context.Context, scheduleId ScheduleId, params *GetOnCallParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListOverrides List the overrides of a schedule
 	//
@@ -1532,6 +1595,25 @@ func (c *Client) UpdateScheduleWithBody(ctx context.Context, scheduleId Schedule
 // Corresponds with PATCH /schedules/{schedule_id} (the `UpdateSchedule` operationId).
 func (c *Client) UpdateSchedule(ctx context.Context, scheduleId ScheduleId, params *UpdateScheduleParams, body UpdateScheduleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateScheduleRequest(c.Server, scheduleId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetOnCall Say who is on call
+//
+// Applies the overrides and the rotation as they are now. The answer also
+// warns about people with a shift in the next 24 hours, counted from now,
+// who cannot be paged.
+//
+// Corresponds with GET /schedules/{schedule_id}/on_call (the `GetOnCall` operationId).
+func (c *Client) GetOnCall(ctx context.Context, scheduleId ScheduleId, params *GetOnCallParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetOnCallRequest(c.Server, scheduleId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -2489,6 +2571,67 @@ func NewUpdateScheduleRequestWithBody(server string, scheduleId ScheduleId, para
 			req.Header.Set("Idempotency-Key", headerParam0)
 		}
 
+	}
+
+	return req, nil
+}
+
+// NewGetOnCallRequest constructs an http.Request for the GetOnCall method
+func NewGetOnCallRequest(server string, scheduleId ScheduleId, params *GetOnCallParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "schedule_id", scheduleId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/schedules/" + pathParam0 + "/on_call"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.At != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "at", *params.At, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
 	}
 
 	return req, nil
@@ -3936,6 +4079,17 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with PATCH /schedules/{schedule_id} (the `UpdateSchedule` operationId).
 	UpdateScheduleWithResponse(ctx context.Context, scheduleId ScheduleId, params *UpdateScheduleParams, body UpdateScheduleJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateScheduleResponse, error)
 
+	// GetOnCallWithResponse Say who is on call
+	//
+	// Applies the overrides and the rotation as they are now. The answer also
+	// warns about people with a shift in the next 24 hours, counted from now,
+	// who cannot be paged.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /schedules/{schedule_id}/on_call (the `GetOnCall` operationId).
+	GetOnCallWithResponse(ctx context.Context, scheduleId ScheduleId, params *GetOnCallParams, reqEditors ...RequestEditorFn) (*GetOnCallResponse, error)
+
 	// ListOverridesWithResponse List the overrides of a schedule
 	//
 	// Returns the overrides that have not ended yet, in the order of time.
@@ -4967,6 +5121,103 @@ func (r UpdateScheduleResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r UpdateScheduleResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// GetOnCallResponse429Headers the declared response headers of an HTTP 429 response for GetOnCall
+type GetOnCallResponse429Headers struct {
+	RetryAfter *int32
+}
+
+// GetOnCallResponse503Headers the declared response headers of an HTTP 503 response for GetOnCall
+type GetOnCallResponse503Headers struct {
+	RetryAfter *int32
+}
+
+type GetOnCallResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *OnCall
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *TooManyRequests
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *ServiceUnavailable
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *GetOnCallResponse429Headers
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *GetOnCallResponse503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetOnCallResponse) GetJSON200() *OnCall {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r GetOnCallResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r GetOnCallResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r GetOnCallResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r GetOnCallResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r GetOnCallResponse) GetApplicationproblemJSON429() *TooManyRequests {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r GetOnCallResponse) GetApplicationproblemJSON503() *ServiceUnavailable {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetOnCallResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetOnCallResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetOnCallResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetOnCallResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -7595,6 +7846,23 @@ func (c *ClientWithResponses) UpdateScheduleWithResponse(ctx context.Context, sc
 	return ParseUpdateScheduleResponse(rsp)
 }
 
+// GetOnCallWithResponse Say who is on call
+//
+// Applies the overrides and the rotation as they are now. The answer also
+// warns about people with a shift in the next 24 hours, counted from now,
+// who cannot be paged.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /schedules/{schedule_id}/on_call (the `GetOnCall` operationId).
+func (c *ClientWithResponses) GetOnCallWithResponse(ctx context.Context, scheduleId ScheduleId, params *GetOnCallParams, reqEditors ...RequestEditorFn) (*GetOnCallResponse, error) {
+	rsp, err := c.GetOnCall(ctx, scheduleId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetOnCallResponse(rsp)
+}
+
 // ListOverridesWithResponse List the overrides of a schedule
 //
 // Returns the overrides that have not ended yet, in the order of time.
@@ -8774,6 +9042,97 @@ func ParseUpdateScheduleResponse(rsp *http.Response) (*UpdateScheduleResponse, e
 		response.Headers429 = &headers
 	case rsp.StatusCode == 503:
 		var headers UpdateScheduleResponse503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseGetOnCallResponse parses an HTTP response from a GetOnCallWithResponse call
+func ParseGetOnCallResponse(rsp *http.Response) (*GetOnCallResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetOnCallResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest OnCall
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest TooManyRequests
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers GetOnCallResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	case rsp.StatusCode == 503:
+		var headers GetOnCallResponse503Headers
 		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
 			var value int32
 			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {

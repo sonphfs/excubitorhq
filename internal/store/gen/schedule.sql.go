@@ -293,6 +293,52 @@ func (q *Queries) ListOverrides(ctx context.Context, arg ListOverridesParams) ([
 	return items, nil
 }
 
+const listOverridesBetween = `-- name: ListOverridesBetween :many
+SELECT organization_id, id, schedule_id, user_id, starts_at, ends_at, created_at FROM schedule_override
+WHERE organization_id = $1 AND schedule_id = $2 AND ends_at > $3 AND starts_at < $4
+ORDER BY starts_at
+`
+
+type ListOverridesBetweenParams struct {
+	OrganizationID string
+	ScheduleID     string
+	StartsAt       time.Time
+	EndsAt         time.Time
+}
+
+func (q *Queries) ListOverridesBetween(ctx context.Context, arg ListOverridesBetweenParams) ([]ScheduleOverride, error) {
+	rows, err := q.db.Query(ctx, listOverridesBetween,
+		arg.OrganizationID,
+		arg.ScheduleID,
+		arg.StartsAt,
+		arg.EndsAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ScheduleOverride
+	for rows.Next() {
+		var i ScheduleOverride
+		if err := rows.Scan(
+			&i.OrganizationID,
+			&i.ID,
+			&i.ScheduleID,
+			&i.UserID,
+			&i.StartsAt,
+			&i.EndsAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSchedules = `-- name: ListSchedules :many
 SELECT s.organization_id, s.id, s.team_id, s.name, s.time_zone, s.created_at, s.updated_at, l.organization_id, l.schedule_id, l.position, l.frequency, l.start_date, l.handover_time, array_agg(p.user_id::text ORDER BY p.position)::text[] AS participants
 FROM schedule AS s
@@ -345,6 +391,40 @@ func (q *Queries) ListSchedules(ctx context.Context, arg ListSchedulesParams) ([
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUsersThatCanBePaged = `-- name: ListUsersThatCanBePaged :many
+SELECT DISTINCT m.user_id FROM contact_method AS m
+JOIN chat_identity AS c ON c.organization_id = m.organization_id AND c.id = m.chat_identity_id
+WHERE m.organization_id = $1 AND m.user_id = ANY($2::uuid[])
+    AND m.type = 'telegram' AND m.verified_at IS NOT NULL AND c.unlinked_at IS NULL
+`
+
+type ListUsersThatCanBePagedParams struct {
+	OrganizationID string
+	UserIds        []string
+}
+
+// A page goes through a verified Telegram account that is still linked.
+// Email does not count.
+func (q *Queries) ListUsersThatCanBePaged(ctx context.Context, arg ListUsersThatCanBePagedParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listUsersThatCanBePaged, arg.OrganizationID, arg.UserIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var user_id string
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

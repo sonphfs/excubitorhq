@@ -2,7 +2,7 @@
 
 This page specifies how a single-layer on-call schedule and its overrides are computed, and what happens when a clock change makes a local time nonexistent or repeated. It prepares backlog tasks EXC-175 (schedule and override specification, milestone M1a) and EXC-129 (DST semantics specification, milestone M0).
 
-> **Status: approved by the project owner, 2026-12-25 (EXC-129).** `schedule.Shifts` in `internal/schedule` implements this page (EXC-177). The handlers of schedules and overrides are in `internal/httpapi` (EXC-178), but the server does not offer them before sign-in exists. The three DST rules come from the sources (design correction D11 in the [implementation analysis](../implementation-analysis.md), and tasks EXC-129 and EXC-177 in the [backlog](../backlog.md)). "Proposed" in a table below marks what the sources did not give; the approval covers it.
+> **Status: approved by the project owner, 2026-12-25 (EXC-129).** `schedule.Shifts` in `internal/schedule` implements this page (EXC-177). The handlers of schedules, overrides and the question who is on call are in `internal/httpapi` (EXC-178), but the server does not offer them before sign-in exists. The three DST rules come from the sources (design correction D11 in the [implementation analysis](../implementation-analysis.md), and tasks EXC-129 and EXC-177 in the [backlog](../backlog.md)). "Proposed" in a table below marks what the sources did not give; the approval covers it.
 
 The schedule algorithm and the shift log are the subject of [ADR-0013](../adr/0013-on-call-schedule-algorithm-and-shift-log.md) (EXC-096), which carries its own table of 20 DST cases. This page does not repeat that table. If the two documents ever disagree on a rule, ADR-0013 applies and this page is corrected.
 
@@ -93,7 +93,7 @@ For a schedule and an instant T:
 2. Otherwise, if T is at or after handover 0, the answer is the participant of the shift that contains T.
 3. Otherwise nobody is on call.
 
-The API answers for any instant in the next 90 days (EXC-178). When an escalation step targets a schedule that has nobody on call, the step is skipped at once (requirement B2 in [requirements and differentiators](../../requirements-and-differentiators.md)); the full behaviour is in the [escalation decision table](escalation-decision-table.md).
+The API answers for any instant in the next 90 days: `GET /v1/schedules/{schedule_id}/on_call` (EXC-178). The answer also warns about people with a shift in the next 24 hours who have no verified paging channel. An instant in the past is refused, because the rules of today do not say who was on call then; that is the job of the shift log (EXC-180). When an escalation step targets a schedule that has nobody on call, the step is skipped at once (requirement B2 in [requirements and differentiators](../../requirements-and-differentiators.md)); the full behaviour is in the [escalation decision table](escalation-decision-table.md).
 
 ## Branches and their test cases
 
@@ -121,7 +121,7 @@ EXC-175 requires a test case for every branch. The worked examples of this page 
 
 ## Worked examples
 
-The examples are hand-computed from the published clock-change rules. Each was checked twice (EXC-179): by the author, and by the minute-by-minute oracle of EXC-128. No second person has checked them, because the project has one. The calculator of EXC-177 agrees with all of them. The tests read every handover from this table, so a changed row changes the tests. The time zone data is release 2026f. A government can change its rules for future years; then the affected rows are recomputed.
+The examples are hand-computed from the published clock-change rules. Each was checked twice (EXC-179): by the author, and by the minute-by-minute oracle of EXC-128. No second person has checked them, because the project has one. The calculator of EXC-177 agrees with all of them. The API gives the right person for all of them, at the first and the last instant of every shift. The tests read every handover from this table, so a changed row changes the tests. The time zone data is release 2026f. A government can change its rules for future years; then the affected rows are recomputed.
 
 Clock changes used:
 

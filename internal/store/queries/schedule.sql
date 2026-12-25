@@ -67,3 +67,16 @@ LIMIT @max_rows;
 -- name: DeleteOverride :execrows
 DELETE FROM schedule_override
 WHERE organization_id = @organization_id AND schedule_id = @schedule_id AND id = @id;
+
+-- name: ListOverridesBetween :many
+SELECT * FROM schedule_override
+WHERE organization_id = @organization_id AND schedule_id = @schedule_id AND ends_at > @starts_at AND starts_at < @ends_at
+ORDER BY starts_at;
+
+-- A page goes through a verified Telegram account that is still linked.
+-- Email does not count.
+-- name: ListUsersThatCanBePaged :many
+SELECT DISTINCT m.user_id FROM contact_method AS m
+JOIN chat_identity AS c ON c.organization_id = m.organization_id AND c.id = m.chat_identity_id
+WHERE m.organization_id = @organization_id AND m.user_id = ANY(@user_ids::uuid[])
+    AND m.type = 'telegram' AND m.verified_at IS NOT NULL AND c.unlinked_at IS NULL;
