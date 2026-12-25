@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-24. Acceptance is tracked by task EXC-094 (milestone M0) and requires the project owner's approval of decision Q7, due 2027-01-15. The alert group and its event log exist in code since EXC-158 and EXC-160; acknowledgement, snooze and silence do not yet.
+Proposed, 2026-12-24. Acceptance is tracked by task EXC-094 (milestone M0) and requires the project owner's approval of decision Q7, due 2027-01-15. The alert group and its event log exist in code since EXC-158 and EXC-160, acknowledgement and snooze since EXC-191 and EXC-192 (`internal/store/respond.go`); silence does not yet.
 
 ## Context
 

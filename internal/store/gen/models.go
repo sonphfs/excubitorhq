@@ -32,13 +32,14 @@ type ContactMethod struct {
 }
 
 type EscalationPolicy struct {
-	OrganizationID string
-	ID             string
-	TeamID         string
-	Name           string
-	RepeatCount    int32
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	OrganizationID    string
+	ID                string
+	TeamID            string
+	Name              string
+	RepeatCount       int32
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	AckTimeoutSeconds int32
 }
 
 type EscalationRun struct {

@@ -15,14 +15,21 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/store/gen"
 )
 
-// EscalationStep is the kind of the timer that runs a step.
-const EscalationStep = "escalation_step"
+// The kinds of timers that Fire runs.
+const (
+	EscalationStep        = "escalation_step"
+	SnoozeExpiry          = "snooze_expiry"
+	AcknowledgementExpiry = "acknowledgement_expiry"
+)
 
 // Policy is an escalation policy of a team.
 type Policy struct {
 	ID     string
 	TeamID string
 	Name   string
+	// AckTimeout is how long an acknowledgement holds. Zero stands for
+	// DefaultAckTimeout in a new policy.
+	AckTimeout time.Duration
 	escalation.Policy
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -32,10 +39,14 @@ type Policy struct {
 
 // CreatePolicy stores a new policy with its steps.
 func (s *Store) CreatePolicy(ctx context.Context, organizationID string, v Policy, now time.Time) (Policy, error) {
+	if v.AckTimeout == 0 {
+		v.AckTimeout = DefaultAckTimeout
+	}
 	var created Policy
 	err := s.inTx(ctx, func(q *gen.Queries) error {
 		row, err := q.InsertPolicy(ctx, gen.InsertPolicyParams{
 			OrganizationID: organizationID, ID: newID(), TeamID: v.TeamID, Name: v.Name, RepeatCount: int32(v.Repeat), CreatedAt: now, //nolint:gosec // the table allows 0 to 5
+			AckTimeoutSeconds: int32(v.AckTimeout / time.Second), //nolint:gosec // the table allows a day
 		})
 		if err != nil {
 			return translate(err)
@@ -82,7 +93,7 @@ func getPolicy(ctx context.Context, q *gen.Queries, organizationID, id string) (
 	if err != nil {
 		return Policy{}, translate(err)
 	}
-	p := Policy{ID: row.ID, TeamID: row.TeamID, Name: row.Name, CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC()}
+	p := Policy{ID: row.ID, TeamID: row.TeamID, Name: row.Name, AckTimeout: time.Duration(row.AckTimeoutSeconds) * time.Second, CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC()}
 	p.Repeat = int(row.RepeatCount)
 	steps, err := q.ListSteps(ctx, gen.ListStepsParams{OrganizationID: organizationID, EscalationPolicyID: id})
 	if err != nil {
@@ -137,21 +148,36 @@ type Voice struct {
 	Texts     Texts
 }
 
-// startRun begins an escalation. The first step runs at once.
-func (s *Store) startRun(ctx context.Context, organizationID, groupID, policyID string, now time.Time, v Voice) error {
+// startRun begins an escalation. The first step runs at once. Without a
+// policy the run is over at once, and the chat of the server hears it.
+func (s *Store) startRun(ctx context.Context, organizationID, groupID string, policyID *string, now time.Time, v Voice) error {
 	id := newID()
 	err := s.queries.InsertRun(ctx, gen.InsertRunParams{
-		OrganizationID: organizationID, ID: id, AlertGroupID: groupID, EscalationPolicyID: &policyID, StartedAt: now,
+		OrganizationID: organizationID, ID: id, AlertGroupID: groupID, EscalationPolicyID: policyID, StartedAt: now,
 	})
 	if err != nil {
 		return err
 	}
-	return s.advance(ctx, organizationID, groupID, id, &policyID, escalation.First, now, v)
+	return s.advance(ctx, organizationID, groupID, id, policyID, escalation.First, now, v)
 }
 
-// RunStep does the work of a timer of the kind EscalationStep. Call it in
-// ExecuteTimer, which locks the group.
-func (s *Store) RunStep(ctx context.Context, organizationID string, t Timer, now time.Time, v Voice) error {
+// Fire does the work of a timer: it runs the next step, or it ends a snooze
+// or an acknowledgement. Call it in ExecuteTimer, which locks the group. It
+// changes nothing if the group is not in the state of the timer (E26).
+func (s *Store) Fire(ctx context.Context, organizationID string, t Timer, now time.Time, v Voice) error {
+	switch t.Kind {
+	case EscalationStep:
+		return s.runStep(ctx, organizationID, t, now, v)
+	case SnoozeExpiry:
+		return s.returnToFiring(ctx, organizationID, t.AlertGroupID, snoozed, "snooze_expired", now, v)
+	case AcknowledgementExpiry:
+		return s.returnToFiring(ctx, organizationID, t.AlertGroupID, acknowledged, "acknowledgement_expired", now, v)
+	default:
+		return errors.New("no work for a timer of the kind " + t.Kind)
+	}
+}
+
+func (s *Store) runStep(ctx context.Context, organizationID string, t Timer, now time.Time, v Voice) error {
 	run, err := s.queries.GetActiveRun(ctx, gen.GetActiveRunParams{OrganizationID: organizationID, ID: t.RunID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // the run is over (E26)
@@ -233,6 +259,9 @@ func (s *Store) advance(ctx context.Context, organizationID, groupID, runID stri
 		return err
 	}
 	if plan.Exhausted {
+		if err := s.queries.MarkGroupUnclaimed(ctx, gen.MarkGroupUnclaimedParams{OrganizationID: organizationID, ID: groupID, UnclaimedAt: &now}); err != nil {
+			return err
+		}
 		if err := s.queries.LogAlertGroupEvent(ctx, systemEvent(organizationID, groupID, "escalation_exhausted", now)); err != nil {
 			return err
 		}
@@ -386,30 +415,4 @@ func (s *Store) sharedChannel(ctx context.Context, organizationID, integrationID
 		return nil, v.Channel, v.Recipient, nil
 	}
 	return &chat.ID, chat.Provider, chat.ExternalChatID, err
-}
-
-// Acknowledge records that a user takes care of a group, and stops its
-// escalation. It returns false, and changes nothing, if the group is not
-// firing. The caller checks whether the user may do this.
-func (s *Store) Acknowledge(ctx context.Context, organizationID, groupID, userID string, now time.Time) (bool, error) {
-	err := s.within(ctx, func(tx *Store) error {
-		_, err := tx.queries.AcknowledgeGroup(ctx, gen.AcknowledgeGroupParams{OrganizationID: organizationID, ID: groupID, AcknowledgedByUserID: &userID, AcknowledgedAt: &now})
-		if err != nil {
-			return err
-		}
-		if err := tx.endRun(ctx, organizationID, groupID, "acknowledged", now); err != nil {
-			return err
-		}
-		return tx.queries.LogAlertGroupEvent(ctx, gen.LogAlertGroupEventParams{
-			OrganizationID: organizationID, AlertGroupID: groupID, Kind: "acknowledged", FromStatus: new(firing), ToStatus: new("acknowledged"),
-			ActorKind: "user", ActorUserID: &userID, OccurredAt: now,
-		})
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("acknowledge a group: %w", err)
-	}
-	return true, nil
 }

@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 -- name: InsertPolicy :one
-INSERT INTO escalation_policy (organization_id, id, team_id, name, repeat_count, created_at, updated_at)
-VALUES (@organization_id, @id, @team_id, @name, @repeat_count, @created_at, @created_at)
+INSERT INTO escalation_policy (organization_id, id, team_id, name, repeat_count, ack_timeout_seconds, created_at, updated_at)
+VALUES (@organization_id, @id, @team_id, @name, @repeat_count, @ack_timeout_seconds, @created_at, @created_at)
 RETURNING *;
 
 -- name: GetPolicy :one
@@ -103,7 +103,7 @@ SELECT pg_notify('excubitor_outbox', '')::text AS hint FROM added;
 -- Takes a group that is firing. No row means that it is not.
 -- name: AcknowledgeGroup :one
 UPDATE alert_group
-SET status = 'acknowledged', acknowledged_by_user_id = $3, acknowledged_at = $4, updated_at = $4
+SET status = 'acknowledged', acknowledged_by_user_id = $3, acknowledged_at = $4, unclaimed_at = NULL, updated_at = $4
 WHERE organization_id = $1 AND id = $2 AND status = 'firing'
 RETURNING id;
 
@@ -146,3 +146,48 @@ WHERE n.organization_id = $1 AND n.id = $2 AND n.alert_group_id IS NOT NULL
       WHERE o.organization_id = n.organization_id AND o.escalation_run_id = n.escalation_run_id
         AND o.loop_number = n.loop_number AND o.step_position = n.step_position
         AND o.alert_group_id IS NOT NULL AND o.status <> 'failed');
+
+-- name: SnoozeGroup :one
+UPDATE alert_group
+SET status = 'snoozed', snoozed_until = $3, unclaimed_at = NULL, updated_at = $4
+WHERE organization_id = $1 AND id = $2 AND status = 'firing'
+RETURNING id;
+
+-- name: ResolveGroup :one
+WITH open AS (
+    SELECT o.id, o.status
+    FROM alert_group AS o
+    WHERE o.organization_id = $1 AND o.id = $2 AND o.status <> 'resolved'
+    FOR NO KEY UPDATE
+)
+UPDATE alert_group AS g
+SET status = 'resolved', resolved_at = $3, snoozed_until = NULL, unclaimed_at = NULL, updated_at = $3
+FROM open
+WHERE g.organization_id = $1 AND g.id = open.id
+RETURNING open.status;
+
+-- Ends a snooze or an acknowledgement. No row means that the group has left
+-- that state. It returns the policy that pages now.
+-- name: ReturnGroupToFiring :one
+UPDATE alert_group AS g
+SET status = 'firing', acknowledged_by_user_id = NULL, acknowledged_at = NULL, snoozed_until = NULL, updated_at = $4
+FROM integration AS i
+WHERE g.organization_id = $1 AND g.id = $2 AND g.status = $3
+  AND i.organization_id = g.organization_id AND i.id = g.integration_id
+RETURNING i.escalation_policy_id;
+
+-- name: MarkGroupUnclaimed :exec
+UPDATE alert_group SET unclaimed_at = $3, updated_at = $3 WHERE organization_id = $1 AND id = $2;
+
+-- name: GetGroupState :one
+SELECT g.status, g.acknowledged_by_user_id, g.acknowledged_at, g.snoozed_until, g.unclaimed_at
+FROM alert_group AS g
+WHERE g.organization_id = @organization_id AND g.id = @id;
+
+-- Zero without a policy.
+-- name: GetAckTimeout :one
+SELECT coalesce(p.ack_timeout_seconds, 0)::integer AS seconds
+FROM alert_group AS g
+JOIN integration AS i ON i.organization_id = g.organization_id AND i.id = g.integration_id
+LEFT JOIN escalation_policy AS p ON p.organization_id = g.organization_id AND p.id = i.escalation_policy_id
+WHERE g.organization_id = @organization_id AND g.id = @id;

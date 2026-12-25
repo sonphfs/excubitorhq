@@ -12,7 +12,7 @@ import (
 
 const acknowledgeGroup = `-- name: AcknowledgeGroup :one
 UPDATE alert_group
-SET status = 'acknowledged', acknowledged_by_user_id = $3, acknowledged_at = $4, updated_at = $4
+SET status = 'acknowledged', acknowledged_by_user_id = $3, acknowledged_at = $4, unclaimed_at = NULL, updated_at = $4
 WHERE organization_id = $1 AND id = $2 AND status = 'firing'
 RETURNING id
 `
@@ -85,6 +85,27 @@ func (q *Queries) EndWaitOfFailedPage(ctx context.Context, arg EndWaitOfFailedPa
 	return err
 }
 
+const getAckTimeout = `-- name: GetAckTimeout :one
+SELECT coalesce(p.ack_timeout_seconds, 0)::integer AS seconds
+FROM alert_group AS g
+JOIN integration AS i ON i.organization_id = g.organization_id AND i.id = g.integration_id
+LEFT JOIN escalation_policy AS p ON p.organization_id = g.organization_id AND p.id = i.escalation_policy_id
+WHERE g.organization_id = $1 AND g.id = $2
+`
+
+type GetAckTimeoutParams struct {
+	OrganizationID string
+	ID             string
+}
+
+// Zero without a policy.
+func (q *Queries) GetAckTimeout(ctx context.Context, arg GetAckTimeoutParams) (int32, error) {
+	row := q.db.QueryRow(ctx, getAckTimeout, arg.OrganizationID, arg.ID)
+	var seconds int32
+	err := row.Scan(&seconds)
+	return seconds, err
+}
+
 const getActiveRun = `-- name: GetActiveRun :one
 SELECT organization_id, id, alert_group_id, escalation_policy_id, started_at, ended_at, end_reason FROM escalation_run WHERE organization_id = $1 AND id = $2 AND ended_at IS NULL
 `
@@ -129,6 +150,38 @@ func (q *Queries) GetChatChannel(ctx context.Context, arg GetChatChannelParams) 
 		&i.Title,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getGroupState = `-- name: GetGroupState :one
+SELECT g.status, g.acknowledged_by_user_id, g.acknowledged_at, g.snoozed_until, g.unclaimed_at
+FROM alert_group AS g
+WHERE g.organization_id = $1 AND g.id = $2
+`
+
+type GetGroupStateParams struct {
+	OrganizationID string
+	ID             string
+}
+
+type GetGroupStateRow struct {
+	Status               string
+	AcknowledgedByUserID *string
+	AcknowledgedAt       *time.Time
+	SnoozedUntil         *time.Time
+	UnclaimedAt          *time.Time
+}
+
+func (q *Queries) GetGroupState(ctx context.Context, arg GetGroupStateParams) (GetGroupStateRow, error) {
+	row := q.db.QueryRow(ctx, getGroupState, arg.OrganizationID, arg.ID)
+	var i GetGroupStateRow
+	err := row.Scan(
+		&i.Status,
+		&i.AcknowledgedByUserID,
+		&i.AcknowledgedAt,
+		&i.SnoozedUntil,
+		&i.UnclaimedAt,
 	)
 	return i, err
 }
@@ -180,7 +233,7 @@ func (q *Queries) GetGroupToTell(ctx context.Context, arg GetGroupToTellParams) 
 }
 
 const getPolicy = `-- name: GetPolicy :one
-SELECT organization_id, id, team_id, name, repeat_count, created_at, updated_at FROM escalation_policy WHERE organization_id = $1 AND id = $2
+SELECT organization_id, id, team_id, name, repeat_count, created_at, updated_at, ack_timeout_seconds FROM escalation_policy WHERE organization_id = $1 AND id = $2
 `
 
 type GetPolicyParams struct {
@@ -199,6 +252,7 @@ func (q *Queries) GetPolicy(ctx context.Context, arg GetPolicyParams) (Escalatio
 		&i.RepeatCount,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AckTimeoutSeconds,
 	)
 	return i, err
 }
@@ -308,18 +362,19 @@ func (q *Queries) InsertPage(ctx context.Context, arg InsertPageParams) error {
 
 const insertPolicy = `-- name: InsertPolicy :one
 
-INSERT INTO escalation_policy (organization_id, id, team_id, name, repeat_count, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $6)
-RETURNING organization_id, id, team_id, name, repeat_count, created_at, updated_at
+INSERT INTO escalation_policy (organization_id, id, team_id, name, repeat_count, ack_timeout_seconds, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+RETURNING organization_id, id, team_id, name, repeat_count, created_at, updated_at, ack_timeout_seconds
 `
 
 type InsertPolicyParams struct {
-	OrganizationID string
-	ID             string
-	TeamID         string
-	Name           string
-	RepeatCount    int32
-	CreatedAt      time.Time
+	OrganizationID    string
+	ID                string
+	TeamID            string
+	Name              string
+	RepeatCount       int32
+	AckTimeoutSeconds int32
+	CreatedAt         time.Time
 }
 
 // SPDX-License-Identifier: Apache-2.0
@@ -330,6 +385,7 @@ func (q *Queries) InsertPolicy(ctx context.Context, arg InsertPolicyParams) (Esc
 		arg.TeamID,
 		arg.Name,
 		arg.RepeatCount,
+		arg.AckTimeoutSeconds,
 		arg.CreatedAt,
 	)
 	var i EscalationPolicy
@@ -341,6 +397,7 @@ func (q *Queries) InsertPolicy(ctx context.Context, arg InsertPolicyParams) (Esc
 		&i.RepeatCount,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AckTimeoutSeconds,
 	)
 	return i, err
 }
@@ -599,4 +656,102 @@ type LockWaitOfPageParams struct {
 func (q *Queries) LockWaitOfPage(ctx context.Context, arg LockWaitOfPageParams) error {
 	_, err := q.db.Exec(ctx, lockWaitOfPage, arg.OrganizationID, arg.ID)
 	return err
+}
+
+const markGroupUnclaimed = `-- name: MarkGroupUnclaimed :exec
+UPDATE alert_group SET unclaimed_at = $3, updated_at = $3 WHERE organization_id = $1 AND id = $2
+`
+
+type MarkGroupUnclaimedParams struct {
+	OrganizationID string
+	ID             string
+	UnclaimedAt    *time.Time
+}
+
+func (q *Queries) MarkGroupUnclaimed(ctx context.Context, arg MarkGroupUnclaimedParams) error {
+	_, err := q.db.Exec(ctx, markGroupUnclaimed, arg.OrganizationID, arg.ID, arg.UnclaimedAt)
+	return err
+}
+
+const resolveGroup = `-- name: ResolveGroup :one
+WITH open AS (
+    SELECT o.id, o.status
+    FROM alert_group AS o
+    WHERE o.organization_id = $1 AND o.id = $2 AND o.status <> 'resolved'
+    FOR NO KEY UPDATE
+)
+UPDATE alert_group AS g
+SET status = 'resolved', resolved_at = $3, snoozed_until = NULL, unclaimed_at = NULL, updated_at = $3
+FROM open
+WHERE g.organization_id = $1 AND g.id = open.id
+RETURNING open.status
+`
+
+type ResolveGroupParams struct {
+	OrganizationID string
+	ID             string
+	ResolvedAt     *time.Time
+}
+
+func (q *Queries) ResolveGroup(ctx context.Context, arg ResolveGroupParams) (string, error) {
+	row := q.db.QueryRow(ctx, resolveGroup, arg.OrganizationID, arg.ID, arg.ResolvedAt)
+	var status string
+	err := row.Scan(&status)
+	return status, err
+}
+
+const returnGroupToFiring = `-- name: ReturnGroupToFiring :one
+UPDATE alert_group AS g
+SET status = 'firing', acknowledged_by_user_id = NULL, acknowledged_at = NULL, snoozed_until = NULL, updated_at = $4
+FROM integration AS i
+WHERE g.organization_id = $1 AND g.id = $2 AND g.status = $3
+  AND i.organization_id = g.organization_id AND i.id = g.integration_id
+RETURNING i.escalation_policy_id
+`
+
+type ReturnGroupToFiringParams struct {
+	OrganizationID string
+	ID             string
+	Status         string
+	UpdatedAt      time.Time
+}
+
+// Ends a snooze or an acknowledgement. No row means that the group has left
+// that state. It returns the policy that pages now.
+func (q *Queries) ReturnGroupToFiring(ctx context.Context, arg ReturnGroupToFiringParams) (*string, error) {
+	row := q.db.QueryRow(ctx, returnGroupToFiring,
+		arg.OrganizationID,
+		arg.ID,
+		arg.Status,
+		arg.UpdatedAt,
+	)
+	var escalation_policy_id *string
+	err := row.Scan(&escalation_policy_id)
+	return escalation_policy_id, err
+}
+
+const snoozeGroup = `-- name: SnoozeGroup :one
+UPDATE alert_group
+SET status = 'snoozed', snoozed_until = $3, unclaimed_at = NULL, updated_at = $4
+WHERE organization_id = $1 AND id = $2 AND status = 'firing'
+RETURNING id
+`
+
+type SnoozeGroupParams struct {
+	OrganizationID string
+	ID             string
+	SnoozedUntil   *time.Time
+	UpdatedAt      time.Time
+}
+
+func (q *Queries) SnoozeGroup(ctx context.Context, arg SnoozeGroupParams) (string, error) {
+	row := q.db.QueryRow(ctx, snoozeGroup,
+		arg.OrganizationID,
+		arg.ID,
+		arg.SnoozedUntil,
+		arg.UpdatedAt,
+	)
+	var id string
+	err := row.Scan(&id)
+	return id, err
 }
