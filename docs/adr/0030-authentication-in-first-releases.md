@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-24. Acceptance is tracked by task EXC-100 (milestone M0), together with ADR-0020 on secrets and tokens. Passwords, sessions and the first admin exist since EXC-225 (2026-12-26), API tokens since EXC-226, and permissions since EXC-228. The API is not served yet.
+Proposed, 2026-12-24. Acceptance is tracked by task EXC-100 (milestone M0), together with ADR-0020 on secrets and tokens. Passwords, sessions and the first admin exist since EXC-225 (2026-12-26), API tokens since EXC-226, and permissions since EXC-228. The role `api` serves the API.
 
 ## Context
 

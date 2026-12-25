@@ -6,8 +6,9 @@ info:
   summary: Design-phase skeleton of the Excubitor REST API.
   description: |
     This document is a design-phase skeleton (backlog task EXC-115). The
-    server answers the paths under `/ingest` only: the handlers of the
-    other resources exist, but wait for authentication. Nothing here is stable.
+    role `ingest` of the server answers the paths under `/ingest`, and the
+    role `api` all others, each on an address of its own. Nothing here is
+    stable.
 
     It holds the resources that milestone M1a has added so far, and the
     alert ingest endpoints.

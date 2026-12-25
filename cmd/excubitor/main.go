@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Command excubitor is the single binary of the project. At this stage it
-// holds the Opsgenie export tool and the skeleton of the server.
+// Command excubitor is the single binary of the project: the server and the
+// commands to set it up.
 package main
 
 import (
@@ -18,7 +18,7 @@ import (
 const usage = `Usage: excubitor <command>
 
 Commands:
-  serve     Run the server (no paging features yet)
+  serve     Run the server
   migrate   Create or upgrade the database schema
   admin     Create an admin, or give a user a new password
   opsgenie  Save and convert the configuration of an Opsgenie account

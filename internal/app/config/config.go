@@ -23,6 +23,7 @@ const (
 	DatabaseURL      = "EXCUBITOR_DATABASE_URL"
 	DatabasePollOnly = "EXCUBITOR_DATABASE_POLL_ONLY"
 	ListenAddress    = "EXCUBITOR_LISTEN_ADDRESS"
+	APIAddress       = "EXCUBITOR_API_ADDRESS"
 	IngestToken      = "EXCUBITOR_INGEST_TOKEN" //nolint:gosec // the name of the variable, not a token
 	IngestSourceType = "EXCUBITOR_INGEST_SOURCE_TYPE"
 	IngestMaxBody    = "EXCUBITOR_INGEST_MAX_BODY_BYTES"
@@ -45,6 +46,7 @@ var Help = "  " + DatabaseURL + "\n    \tPostgreSQL, for example postgres://user
 	"  " + TelegramBotToken + "\n    \ttoken of the Telegram bot (role notifier)\n" +
 	"  " + TelegramChatID + "\n    \tTelegram chat for alerts without an escalation policy (role engine)\n" +
 	"  " + ListenAddress + "\n    \taddress of the server for alert sources (default \":8080\")\n" +
+	"  " + APIAddress + "\n    \taddress of the REST API (role api, default \"127.0.0.1:8082\").\n    \tPut a proxy with TLS in front of it: a browser sends the session over HTTPS only\n" +
 	"  " + InternalAddress + "\n    \taddress of /healthz, /readyz and /metrics (default \"127.0.0.1:9464\").\n    \tIt has no password: keep it on a private network\n" +
 	"  " + TelegramAPI + "\n    \taddress of the Bot API (default \"" + telegram.DefaultAPI + "\")\n" +
 	"  " + LogLevel + "\n    \tdebug, info, warn or error (default \"info\")\n" +
@@ -65,6 +67,7 @@ type Config struct {
 	DatabaseURL      string
 	DatabasePollOnly bool
 	ListenAddress    string
+	APIAddress       string
 	IngestToken      string
 	IngestSourceType string
 	IngestMaxBody    int64
@@ -83,6 +86,7 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 	c := Config{
 		DatabaseURL:      getenv(DatabaseURL),
 		ListenAddress:    getenv(ListenAddress),
+		APIAddress:       getenv(APIAddress),
 		IngestToken:      getenv(IngestToken),
 		IngestSourceType: getenv(IngestSourceType),
 		IngestMaxBody:    defaultBody,
@@ -94,6 +98,9 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 	}
 	if c.ListenAddress == "" {
 		c.ListenAddress = ":8080"
+	}
+	if c.APIAddress == "" {
+		c.APIAddress = "127.0.0.1:8082"
 	}
 	if c.InternalAddress == "" {
 		c.InternalAddress = "127.0.0.1:9464"
