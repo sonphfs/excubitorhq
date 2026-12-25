@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -81,15 +82,18 @@ type Event struct {
 
 // Decision is what the engine makes of an event.
 type Decision struct {
-	Alert        []byte // the normalized alert in JSON; nil if there is none
+	Alert        *Alert // nil if there is none
 	MappingError string // set when the payload could not be read
-	Channel      string
-	Recipient    string
-	Message      string
+	// Whom to tell, and what. An event that only repeats what is known is
+	// not told. One without an alert always is.
+	Channel   string
+	Recipient string
+	Message   string
 }
 
 // ProcessInbox takes one integration with unprocessed events, asks decide
-// about each event in the order of arrival, and stores the notifications.
+// about each event in the order of arrival, and stores the alert groups and
+// the notifications.
 // All of it is one transaction: after a crash the events are still
 // unprocessed. The integration stays locked meanwhile, so that two engines
 // never mix up its order. It returns the number of events, 0 if there is
@@ -115,7 +119,7 @@ func (s *Store) ProcessInbox(ctx context.Context, organizationID string, now tim
 				ID: row.ID, ReceivedAt: row.ReceivedAt, Payload: row.RawPayload,
 				SourceType: integration.SourceType, MappingExpression: orEmpty(integration.MappingExpression),
 			}
-			if err := saveDecision(ctx, q, organizationID, now, event, decide(event)); err != nil {
+			if err := saveDecision(ctx, q, organizationID, integration.ID, now, event, decide(event)); err != nil {
 				return err
 			}
 		}
@@ -128,13 +132,27 @@ func (s *Store) ProcessInbox(ctx context.Context, organizationID string, now tim
 	return count, nil
 }
 
-func saveDecision(ctx context.Context, q *gen.Queries, organizationID string, now time.Time, e Event, d Decision) error {
-	err := q.InsertNotification(ctx, gen.InsertNotificationParams{
-		OrganizationID: organizationID, ID: newID(), AlertEventID: e.ID, AlertEventReceivedAt: e.ReceivedAt,
-		Channel: d.Channel, Recipient: d.Recipient, Message: d.Message, CreatedAt: now,
-	})
-	if err != nil {
-		return err
+func saveDecision(ctx context.Context, q *gen.Queries, organizationID, integrationID string, now time.Time, e Event, d Decision) error {
+	var normalized []byte
+	var groupID *string
+	tell := true
+	if d.Alert != nil {
+		var err error
+		if normalized, err = json.Marshal(d.Alert); err != nil {
+			return err
+		}
+		if groupID, tell, err = applyAlert(ctx, q, organizationID, integrationID, now, e.ReceivedAt, d.Alert); err != nil {
+			return err
+		}
+	}
+	if tell {
+		err := q.InsertNotification(ctx, gen.InsertNotificationParams{
+			OrganizationID: organizationID, ID: newID(), AlertEventID: e.ID, AlertEventReceivedAt: e.ReceivedAt,
+			Channel: d.Channel, Recipient: d.Recipient, Message: d.Message, CreatedAt: now,
+		})
+		if err != nil {
+			return err
+		}
 	}
 	outcome := "applied"
 	if d.MappingError != "" {
@@ -142,7 +160,7 @@ func saveDecision(ctx context.Context, q *gen.Queries, organizationID string, no
 	}
 	return q.MarkEventProcessed(ctx, gen.MarkEventProcessedParams{
 		OrganizationID: organizationID, ID: e.ID, ReceivedAt: e.ReceivedAt,
-		ProcessedAt: &now, Outcome: &outcome, Normalized: d.Alert, MappingError: orNull(d.MappingError),
+		ProcessedAt: &now, Outcome: &outcome, Normalized: normalized, MappingError: orNull(d.MappingError), AlertGroupID: groupID,
 	})
 }
 

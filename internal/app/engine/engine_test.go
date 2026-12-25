@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"slices"
@@ -41,8 +42,12 @@ func TestEveryPayloadBecomesAMessage(t *testing.T) {
 		if (d.MappingError == "") != (tt.wantProblem == "") || !strings.Contains(d.MappingError, tt.wantProblem) {
 			t.Errorf("%s: mapping error %q, want %q", tt.payload, d.MappingError, tt.wantProblem)
 		}
-		if (d.Alert == nil) != (tt.wantAlert == "") || !strings.Contains(string(d.Alert), tt.wantAlert) {
-			t.Errorf("%s: alert %s, want %s", tt.payload, d.Alert, tt.wantAlert)
+		got, err := json.Marshal(d.Alert)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (d.Alert == nil) != (tt.wantAlert == "") || !strings.Contains(string(got), tt.wantAlert) {
+			t.Errorf("%s: alert %s, want %s", tt.payload, got, tt.wantAlert)
 		}
 	}
 }

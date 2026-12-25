@@ -26,6 +26,11 @@ var (
 func setup(t *testing.T) (*store.Store, *pgxpool.Pool) {
 	t.Helper()
 	pool := dbtest.Pool(t)
+	return setupOn(t, pool), pool
+}
+
+func setupOn(t *testing.T, pool *pgxpool.Pool) *store.Store {
+	t.Helper()
 	if err := db.EnsurePartitions(t.Context(), pool, start); err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +40,7 @@ func setup(t *testing.T) (*store.Store, *pgxpool.Pool) {
 			t.Fatal(err)
 		}
 	}
-	return s, pool
+	return s
 }
 
 func insert(t *testing.T, s *store.Store, payload string) int64 {

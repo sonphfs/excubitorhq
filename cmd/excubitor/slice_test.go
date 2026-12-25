@@ -189,6 +189,27 @@ func TestAnAlertReachesTelegram(t *testing.T) {
 	}
 }
 
+// The acceptance test of EXC-158: repeats are silent, and the end is told.
+func TestRepeatedAlertsAreOneMessage(t *testing.T) {
+	t.Parallel()
+	fake, telegramURL := startTelegram(t)
+	s := startServer(t, dbtest.New(t), telegramURL, "ingest,engine,notifier")
+	for _, status := range []string{"firing", "firing", "firing", "resolved", "resolved"} {
+		s.sendAlert(t, `{"title":"Disk is full","status":"`+status+`"}`)
+	}
+	s.sendAlert(t, `{"title":"The last one"}`)
+	got := waitForMessages(t, fake, 3)
+	all := ""
+	for _, request := range got {
+		all += string(request.Body) + "\n"
+	}
+	for _, want := range []string{"FIRING critical", "RESOLVED critical", "The last one"} {
+		if len(got) != 3 || !strings.Contains(all, want) {
+			t.Errorf("%d messages, want 3 with %q:\n%s", len(got), want, all)
+		}
+	}
+}
+
 // The acceptance test of EXC-157: what Alertmanager sends is readable.
 func TestAWebhookOfAlertmanagerReachesTelegram(t *testing.T) {
 	t.Parallel()

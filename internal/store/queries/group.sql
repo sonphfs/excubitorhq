@@ -1,0 +1,57 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+-- The dedup rules are in ADR-0007. A group is open unless it is resolved.
+
+-- Takes back the last group of a fingerprint if it was resolved after
+-- @resolved_after. It must not touch it while another group is open: two
+-- would be against the unique index.
+-- name: ReopenAlertGroup :one
+WITH last AS (
+    SELECT r.id
+    FROM alert_group AS r
+    WHERE r.organization_id = @organization_id AND r.integration_id = @integration_id AND r.fingerprint = @fingerprint
+      AND r.status = 'resolved' AND r.resolved_at > @resolved_after::timestamptz
+      AND NOT EXISTS (
+          SELECT FROM alert_group AS o
+          WHERE o.organization_id = @organization_id AND o.integration_id = @integration_id AND o.fingerprint = @fingerprint
+            AND o.status <> 'resolved'
+      )
+    ORDER BY r.resolved_at DESC
+    LIMIT 1
+)
+UPDATE alert_group AS g
+SET status = 'firing', resolved_at = NULL, title = @title, severity = @severity, labels = @labels,
+    event_count = g.event_count + 1, last_event_at = @received_at, updated_at = @now
+FROM last
+WHERE g.organization_id = @organization_id AND g.id = last.id
+RETURNING g.id, g.suppressed;
+
+-- Creates a group, or counts the event in the open one. The count is 1 only
+-- for a new group.
+-- name: UpsertAlertGroup :one
+INSERT INTO alert_group AS g
+    (organization_id, id, integration_id, fingerprint, status, title, severity, labels, event_count,
+     first_event_at, last_event_at, created_at, updated_at)
+VALUES
+    (@organization_id, @id, @integration_id, @fingerprint, 'firing', @title, @severity, @labels, 1,
+     @received_at, @received_at, @now, @now)
+ON CONFLICT (organization_id, integration_id, fingerprint) WHERE status <> 'resolved'
+DO UPDATE SET title = EXCLUDED.title, severity = EXCLUDED.severity, labels = EXCLUDED.labels,
+    event_count = g.event_count + 1, last_event_at = EXCLUDED.last_event_at, updated_at = EXCLUDED.updated_at
+RETURNING g.id, g.suppressed, g.event_count;
+
+-- Closes the open group of a fingerprint, whether or not somebody has
+-- acknowledged it.
+-- name: ResolveAlertGroup :one
+WITH open AS (
+    SELECT o.id
+    FROM alert_group AS o
+    WHERE o.organization_id = @organization_id AND o.integration_id = @integration_id AND o.fingerprint = @fingerprint
+      AND o.status <> 'resolved'
+    FOR NO KEY UPDATE
+)
+UPDATE alert_group AS g
+SET status = 'resolved', resolved_at = @received_at::timestamptz, last_event_at = @received_at::timestamptz, updated_at = @now
+FROM open
+WHERE g.organization_id = @organization_id AND g.id = open.id
+RETURNING g.id, g.suppressed;

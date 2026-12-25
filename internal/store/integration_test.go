@@ -77,7 +77,7 @@ func TestTheEngineGetsTheMappingAndStoresTheAlert(t *testing.T) {
 	count, err := s.ProcessInbox(t.Context(), store.Default.OrganizationID, start, 10, func(e store.Event) store.Decision {
 		got = append(got, e)
 		if len(got) == 1 {
-			return store.Decision{Channel: "telegram", Recipient: "42", Message: "x", Alert: []byte(`{"title":"x"}`)}
+			return store.Decision{Channel: "telegram", Recipient: "42", Message: "x", Alert: &store.Alert{Title: "x", Severity: "info", Status: "firing", Fingerprint: "f"}}
 		}
 		return store.Decision{Channel: "telegram", Recipient: "42", Message: "?", MappingError: "no name"}
 	})
