@@ -11,9 +11,13 @@ import (
 )
 
 var (
-	// ErrNotFound means that the organization has no such row, or that a row
-	// the new one belongs to does not exist.
+	// ErrNotFound means that the organization has no such row.
 	ErrNotFound = errors.New("not found")
+	// ErrNoReference means that a row which the new one names does not exist
+	// in the organization.
+	ErrNoReference = errors.New("a row that this one refers to does not exist")
+	// ErrInUse means that another row still refers to the one to delete.
+	ErrInUse = errors.New("the row is in use")
 	// ErrTaken means that another row has the name, the email address or
 	// whatever else must be unique.
 	ErrTaken = errors.New("the value is taken")
@@ -30,7 +34,7 @@ func translate(err error) error {
 		case "23505": // unique_violation
 			return ErrTaken
 		case "23503": // foreign_key_violation
-			return ErrNotFound
+			return ErrNoReference
 		}
 	}
 	return fmt.Errorf("query: %w", err)
@@ -51,7 +55,10 @@ func all[Row, T any](rows []Row, err error, convert func(Row, error) (T, error))
 // deleted returns the error of a query that removes one row.
 func deleted(rows int64, err error) error {
 	if err != nil {
-		return translate(err)
+		if err = translate(err); errors.Is(err, ErrNoReference) {
+			return ErrInUse
+		}
+		return err
 	}
 	if rows == 0 {
 		return ErrNotFound

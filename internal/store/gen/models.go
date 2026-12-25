@@ -19,12 +19,31 @@ type ContactMethod struct {
 	CreatedAt      time.Time
 }
 
+type Service struct {
+	OrganizationID string
+	ID             string
+	TeamID         string
+	Name           string
+	Tier           *string
+	RunbookUrl     *string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
 type Team struct {
 	OrganizationID string
 	ID             string
 	Name           string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+}
+
+type TeamMember struct {
+	OrganizationID string
+	TeamID         string
+	UserID         string
+	Role           string
+	CreatedAt      time.Time
 }
 
 type User struct {

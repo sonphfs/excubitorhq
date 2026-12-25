@@ -25,6 +25,8 @@ func teamError(ctx context.Context, err error) error {
 		return newProblem(ctx, http.StatusNotFound, "not_found", "This team does not exist.")
 	case errors.Is(err, store.ErrTaken):
 		return newProblem(ctx, http.StatusConflict, "name_taken", "Another team has this name.")
+	case errors.Is(err, store.ErrInUse):
+		return newProblem(ctx, http.StatusConflict, "in_use", "The team still owns a service.")
 	}
 	return err
 }
@@ -90,4 +92,48 @@ func (a *api) DeleteTeam(ctx context.Context, r gen.DeleteTeamRequestObject) (ge
 		return nil, teamError(ctx, err)
 	}
 	return gen.DeleteTeam204Response{}, nil
+}
+
+func toTeamMember(m store.TeamMember) gen.TeamMember {
+	return gen.TeamMember{UserId: uuid.MustParse(m.UserID), Role: gen.TeamMemberRole(m.Role), CreatedAt: m.CreatedAt}
+}
+
+func teamMemberError(ctx context.Context, err error) error {
+	if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrNoReference) {
+		return newProblem(ctx, http.StatusNotFound, "not_found", "This team, user or member does not exist.")
+	}
+	return err
+}
+
+func (a *api) ListTeamMembers(ctx context.Context, r gen.ListTeamMembersRequestObject) (gen.ListTeamMembersResponseObject, error) {
+	organization, id := callerOf(ctx).OrganizationID, r.TeamId.String()
+	if _, err := a.Store.Team(ctx, organization, id); err != nil {
+		return nil, teamError(ctx, err)
+	}
+	items, next, err := list(ctx, r.Params.Cursor, r.Params.Limit, toTeamMember, func(after string, limit int32) ([]store.TeamMember, error) {
+		return a.Store.TeamMembers(ctx, organization, id, after, limit)
+	}, func(m store.TeamMember) string { return m.UserID })
+	if err != nil {
+		return nil, err
+	}
+	return gen.ListTeamMembers200JSONResponse{Items: items, NextCursor: next}, nil
+}
+
+func (a *api) PutTeamMember(ctx context.Context, r gen.PutTeamMemberRequestObject) (gen.PutTeamMemberResponseObject, error) {
+	if !r.Body.Role.Valid() {
+		return nil, (&fields{{Pointer: "/role", Detail: "must be manager or member"}}).problem(ctx)
+	}
+	member, err := result(ctx, toTeamMember, teamMemberError)(a.Store.PutTeamMember(
+		ctx, callerOf(ctx).OrganizationID, r.TeamId.String(), r.UserId.String(), string(r.Body.Role), a.Clock.Now()))
+	if err != nil {
+		return nil, err
+	}
+	return gen.PutTeamMember200JSONResponse(member), nil
+}
+
+func (a *api) DeleteTeamMember(ctx context.Context, r gen.DeleteTeamMemberRequestObject) (gen.DeleteTeamMemberResponseObject, error) {
+	if err := a.Store.DeleteTeamMember(ctx, callerOf(ctx).OrganizationID, r.TeamId.String(), r.UserId.String()); err != nil {
+		return nil, teamMemberError(ctx, err)
+	}
+	return gen.DeleteTeamMember204Response{}, nil
 }
