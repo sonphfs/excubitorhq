@@ -82,9 +82,9 @@ const insertNotification = `-- name: InsertNotification :exec
 
 WITH added AS (
     INSERT INTO notification
-        (organization_id, id, alert_event_id, alert_event_received_at, channel, recipient, message, next_attempt_at, created_at)
+        (organization_id, id, alert_event_id, alert_event_received_at, alert_group_id, channel, recipient, message, next_attempt_at, created_at)
     VALUES
-        ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+        ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
     ON CONFLICT ON CONSTRAINT notification_once_key DO NOTHING
     RETURNING id
 )
@@ -96,6 +96,7 @@ type InsertNotificationParams struct {
 	ID                   string
 	AlertEventID         int64
 	AlertEventReceivedAt time.Time
+	AlertGroupID         *string
 	Channel              string
 	Recipient            string
 	Message              string
@@ -111,6 +112,7 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 		arg.ID,
 		arg.AlertEventID,
 		arg.AlertEventReceivedAt,
+		arg.AlertGroupID,
 		arg.Channel,
 		arg.Recipient,
 		arg.Message,
@@ -175,10 +177,11 @@ func (q *Queries) MarkNotificationPending(ctx context.Context, arg MarkNotificat
 	return result.RowsAffected(), nil
 }
 
-const markNotificationSent = `-- name: MarkNotificationSent :execrows
+const markNotificationSent = `-- name: MarkNotificationSent :one
 UPDATE notification
 SET status = 'sent', sent_at = $4, provider_message_id = $5, last_error = NULL, lease_owner = NULL, lease_expires_at = NULL
 WHERE organization_id = $1 AND id = $2 AND lease_owner = $3 AND status = 'sending'
+RETURNING alert_group_id
 `
 
 type MarkNotificationSentParams struct {
@@ -190,16 +193,15 @@ type MarkNotificationSentParams struct {
 }
 
 // The caller must hold the lease. This is true for the next two as well.
-func (q *Queries) MarkNotificationSent(ctx context.Context, arg MarkNotificationSentParams) (int64, error) {
-	result, err := q.db.Exec(ctx, markNotificationSent,
+func (q *Queries) MarkNotificationSent(ctx context.Context, arg MarkNotificationSentParams) (*string, error) {
+	row := q.db.QueryRow(ctx, markNotificationSent,
 		arg.OrganizationID,
 		arg.ID,
 		arg.LeaseOwner,
 		arg.SentAt,
 		arg.ProviderMessageID,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	var alert_group_id *string
+	err := row.Scan(&alert_group_id)
+	return alert_group_id, err
 }

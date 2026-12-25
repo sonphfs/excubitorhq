@@ -44,7 +44,7 @@ RETURNING g.id, g.suppressed, g.event_count;
 -- acknowledged it.
 -- name: ResolveAlertGroup :one
 WITH open AS (
-    SELECT o.id
+    SELECT o.id, o.status
     FROM alert_group AS o
     WHERE o.organization_id = @organization_id AND o.integration_id = @integration_id AND o.fingerprint = @fingerprint
       AND o.status <> 'resolved'
@@ -54,4 +54,43 @@ UPDATE alert_group AS g
 SET status = 'resolved', resolved_at = @received_at::timestamptz, last_event_at = @received_at::timestamptz, updated_at = @now
 FROM open
 WHERE g.organization_id = @organization_id AND g.id = open.id
-RETURNING g.id, g.suppressed;
+RETURNING g.id, g.suppressed, open.status AS old_status;
+
+-- name: LogAlertGroupEvent :exec
+INSERT INTO alert_group_event
+    (organization_id, alert_group_id, kind, from_status, to_status, actor_kind, actor_user_id, occurred_at)
+VALUES
+    (@organization_id, @alert_group_id, @kind, sqlc.narg(from_status), sqlc.narg(to_status), @actor_kind, sqlc.narg(actor_user_id), @occurred_at);
+
+-- Logs a page, unless one is logged since the group began to fire. Two
+-- notifiers at the same moment can both log one, so a reader takes the first.
+-- name: LogAlertGroupNotified :exec
+INSERT INTO alert_group_event
+    (organization_id, alert_group_id, kind, actor_kind, occurred_at)
+SELECT @organization_id, @alert_group_id::uuid, 'notified', 'system', @occurred_at::timestamptz
+WHERE NOT EXISTS (
+    SELECT FROM alert_group_event AS n
+    WHERE n.organization_id = @organization_id AND n.alert_group_id = @alert_group_id::uuid AND n.kind = 'notified'
+      AND n.id > (
+          SELECT coalesce(max(s.id), 0)
+          FROM alert_group_event AS s
+          WHERE s.organization_id = @organization_id AND s.alert_group_id = @alert_group_id::uuid AND s.kind IN ('created', 'reopened')
+      )
+);
+
+-- The first page and the first acknowledgement of each time that the group
+-- fired. It leaves out the times without the one or the other.
+-- name: ListAlertGroupResponses :many
+WITH logged AS (
+    SELECT e.kind, e.occurred_at,
+        count(*) FILTER (WHERE e.kind IN ('created', 'reopened')) OVER (ORDER BY e.id) AS firing
+    FROM alert_group_event AS e
+    WHERE e.organization_id = @organization_id AND e.alert_group_id = @alert_group_id
+)
+SELECT
+    (min(occurred_at) FILTER (WHERE kind = 'notified'))::timestamptz AS notified_at,
+    (min(occurred_at) FILTER (WHERE kind = 'acknowledged'))::timestamptz AS acknowledged_at
+FROM logged
+GROUP BY firing
+HAVING count(*) FILTER (WHERE kind = 'notified') > 0 AND count(*) FILTER (WHERE kind = 'acknowledged') > 0
+ORDER BY firing;

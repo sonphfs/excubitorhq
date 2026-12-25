@@ -17,7 +17,11 @@ import (
 // group, instead of making a new one (requirement A3).
 const reopenWindow = 5 * time.Minute
 
-const resolved = "resolved" // the other status of an alert is firing
+// The states of an alert. A group has two more: acknowledged and snoozed.
+const (
+	firing   = "firing"
+	resolved = "resolved"
+)
 
 // Alert is what the mapping of an integration makes of a payload.
 type Alert struct {
@@ -28,10 +32,17 @@ type Alert struct {
 	Fingerprint string            `json:"fingerprint"`
 }
 
-// applyAlert changes the group of an alert by the table in ADR-0007. It
+// applyAlert changes the group of an alert by the table in ADR-0007, and
+// logs the change. It
 // returns the group, nil if there is none, and whether people have to hear
 // of the change.
 func applyAlert(ctx context.Context, q *gen.Queries, organizationID, integrationID string, now, receivedAt time.Time, a *Alert) (*string, bool, error) {
+	log := func(groupID, kind string, from *string, to string) error {
+		return q.LogAlertGroupEvent(ctx, gen.LogAlertGroupEventParams{
+			OrganizationID: organizationID, AlertGroupID: groupID, Kind: kind, FromStatus: from, ToStatus: &to,
+			ActorKind: "source", OccurredAt: receivedAt,
+		})
+	}
 	if a.Status == resolved {
 		group, err := q.ResolveAlertGroup(ctx, gen.ResolveAlertGroupParams{
 			OrganizationID: organizationID, IntegrationID: integrationID, Fingerprint: a.Fingerprint, ReceivedAt: receivedAt, Now: now,
@@ -42,7 +53,7 @@ func applyAlert(ctx context.Context, q *gen.Queries, organizationID, integration
 		if err != nil {
 			return nil, false, err
 		}
-		return &group.ID, !group.Suppressed, nil
+		return &group.ID, !group.Suppressed, log(group.ID, "resolved", &group.OldStatus, resolved)
 	}
 
 	labels, err := json.Marshal(a.Labels)
@@ -57,7 +68,7 @@ func applyAlert(ctx context.Context, q *gen.Queries, organizationID, integration
 		Title: a.Title, Severity: a.Severity, Labels: labels, ReceivedAt: receivedAt, Now: now,
 	})
 	if err == nil {
-		return &reopened.ID, !reopened.Suppressed, nil
+		return &reopened.ID, !reopened.Suppressed, log(reopened.ID, "reopened", new(resolved), firing)
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, err
@@ -69,5 +80,29 @@ func applyAlert(ctx context.Context, q *gen.Queries, organizationID, integration
 	if err != nil {
 		return nil, false, err
 	}
-	return &group.ID, group.EventCount == 1 && !group.Suppressed, nil
+	if group.EventCount > 1 {
+		return &group.ID, false, nil // nothing new
+	}
+	return &group.ID, !group.Suppressed, log(group.ID, "created", nil, firing)
+}
+
+// Response is how fast people reacted to one time that a group fired.
+type Response struct {
+	NotifiedAt     time.Time // the first page
+	AcknowledgedAt time.Time
+}
+
+// Responses returns the reactions to a group in their order. The time to
+// acknowledge is the difference of the two times. A group that nobody
+// acknowledged has none, and one that was reopened can have several.
+func (s *Store) Responses(ctx context.Context, organizationID, groupID string) ([]Response, error) {
+	rows, err := s.queries.ListAlertGroupResponses(ctx, gen.ListAlertGroupResponsesParams{OrganizationID: organizationID, AlertGroupID: groupID})
+	if err != nil {
+		return nil, translate(err)
+	}
+	responses := make([]Response, len(rows))
+	for i, row := range rows {
+		responses[i] = Response{NotifiedAt: row.NotifiedAt.UTC(), AcknowledgedAt: row.AcknowledgedAt.UTC()}
+	}
+	return responses, nil
 }

@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-24. Acceptance is tracked by task EXC-094 (milestone M0) and requires the project owner's approval of decision Q7, due 2027-01-15. The project has no code yet.
+Proposed, 2026-12-24. Acceptance is tracked by task EXC-094 (milestone M0) and requires the project owner's approval of decision Q7, due 2027-01-15. The alert group and its event log exist in code since EXC-158 and EXC-160; acknowledgement, snooze and silence do not yet.
 
 ## Context
 
@@ -28,6 +28,8 @@ Delivery by milestone: the suppressed flag is in the model from M1a (EXC-158). S
 - A4 becomes testable with a fake clock: silence expires while the group is firing, and a page goes out within 60 seconds.
 - Silenced alerts still create rows. The saving is in notifications, not in storage.
 - An append-only event log per alert group records every transition with actor and time, so time to acknowledge can be computed with one query (EXC-160).
+  - The first page of each time that a group fires is logged too, when it is sent. Time to acknowledge runs from there to the first acknowledgement, and a reopened group can have several. A message that the alert is over is not a page.
+  - Events that only raise the counter are not logged. They are in `alert_event`.
 - When an escalation step points to a person with no usable paging channel, the engine moves to the next step at once and tells the team's shared channel.
 - No edge of the state machine may send a duplicate; this is checked together with [ADR-0006](0006-notification-delivery-semantics-and-idempotency-key.md).
 

@@ -146,8 +146,12 @@ func saveDecision(ctx context.Context, q *gen.Queries, organizationID, integrati
 		}
 	}
 	if tell {
+		var pagesFor *string
+		if d.Alert != nil && d.Alert.Status != resolved {
+			pagesFor = groupID
+		}
 		err := q.InsertNotification(ctx, gen.InsertNotificationParams{
-			OrganizationID: organizationID, ID: newID(), AlertEventID: e.ID, AlertEventReceivedAt: e.ReceivedAt,
+			OrganizationID: organizationID, ID: newID(), AlertEventID: e.ID, AlertEventReceivedAt: e.ReceivedAt, AlertGroupID: pagesFor,
 			Channel: d.Channel, Recipient: d.Recipient, Message: d.Message, CreatedAt: now,
 		})
 		if err != nil {
