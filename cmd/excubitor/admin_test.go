@@ -3,11 +3,15 @@
 package main
 
 import (
+	"context"
+	"io"
+	"net/http"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/sonphfs/excubitorhq/internal/apiclient"
 	"github.com/sonphfs/excubitorhq/internal/app/config"
 	"github.com/sonphfs/excubitorhq/internal/auth"
 	"github.com/sonphfs/excubitorhq/internal/platform/db/dbtest"
@@ -96,4 +100,52 @@ func TestTheFirstAdmin(t *testing.T) {
 			t.Errorf("%q printed %q", args, out)
 		}
 	}
+}
+
+// The way of a new installation: create the admin, sign in, and route the
+// alerts of the server to a person.
+func TestTheAPIOfARunningServer(t *testing.T) {
+	t.Parallel()
+	url := dbtest.New(t)
+	_, telegramURL := startTelegram(t)
+	s := startServer(t, url, telegramURL, "ingest,api")
+	var out strings.Builder
+	getenv := func(name string) string { return map[string]string{config.DatabaseURL: url}[name] }
+	if code := run(t.Context(), []string{"admin", "create", "-email", "ann@example.com", "-name", "Ann"}, getenv, &out, io.Discard); code != exitOK {
+		t.Fatalf("exit code %d", code)
+	}
+	password := strings.Fields(out.String())[3]
+
+	var headers []string
+	client, err := apiclient.NewClientWithResponses("http://"+s.api+"/v1", apiclient.WithRequestEditorFn(func(_ context.Context, r *http.Request) error {
+		for i := 0; i < len(headers); i += 2 {
+			r.Header.Set(headers[i], headers[i+1])
+		}
+		return nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := client.ListIntegrationsWithResponse(t.Context(), nil); err != nil || got.StatusCode() != http.StatusUnauthorized {
+		t.Fatalf("without a sign-in: %v, %v", got, err)
+	}
+	session, err := client.CreateSessionWithResponse(t.Context(), apiclient.SessionCreate{Email: "ann@example.com", Password: password})
+	if err != nil || session.JSON201 == nil {
+		t.Fatalf("sign in: %v", err)
+	}
+	cookie, _, _ := strings.Cut(session.HTTPResponse.Header.Get("Set-Cookie"), ";")
+	headers = []string{"Cookie", cookie, "X-CSRF-Token", session.JSON201.CsrfToken}
+	created, err := client.CreateApiTokenWithResponse(t.Context(), apiclient.ApiTokenCreate{Name: "setup"})
+	if err != nil || created.JSON201 == nil {
+		t.Fatalf("create a token: %v", err)
+	}
+	headers = []string{"Authorization", "Bearer " + created.JSON201.Token}
+	list, err := client.ListIntegrationsWithResponse(t.Context(), nil)
+	if err != nil || list.JSON200 == nil || len(list.JSON200.Items) != 1 {
+		t.Fatalf("the integrations: %v", err)
+	}
+	if status, _ := get(t, "http://"+s.address+"/v1/teams"); status != http.StatusNotFound {
+		t.Errorf("the listener for alert sources answers for the API: %d", status)
+	}
+	s.terminate(t)
 }

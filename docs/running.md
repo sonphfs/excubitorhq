@@ -1,6 +1,6 @@
 # Run the server
 
-> **Early development version.** Every new alert, and its end, becomes one Telegram message to one fixed chat. There are no teams, schedules, escalation or acknowledgement yet. Do not rely on it to wake anyone.
+> **Early development version.** Without further setup, every new alert, and its end, becomes one Telegram message to one fixed chat. Teams, schedules and escalation policies can be created through the REST API. But nobody can link a Telegram account yet (EXC-214), so a policy reaches chats and not people, and nobody can acknowledge an alert (EXC-215). Do not rely on it to wake anyone.
 
 ## Settings
 
@@ -17,6 +17,7 @@ The server reads environment variables. `excubitor serve -h` lists them too.
 | `EXCUBITOR_TELEGRAM_BOT_TOKEN` | role `notifier` | Token of your bot |
 | `EXCUBITOR_TELEGRAM_CHAT_ID` | role `engine` | The chat for every alert of an integration without an escalation policy, and for the notices of a team without a shared channel |
 | `EXCUBITOR_LISTEN_ADDRESS` | role `ingest` | Default `:8080` |
+| `EXCUBITOR_API_ADDRESS` | role `api` | Listener of the REST API. Default `127.0.0.1:8082`, so only the machine itself reaches it |
 | `EXCUBITOR_TELEGRAM_API_URL` | role `notifier` | Default `https://api.telegram.org`. Tests point it at the fake Telegram ([testing.md](testing.md)) |
 | `EXCUBITOR_INTERNAL_ADDRESS` | `serve` | Listener of `/healthz`, `/readyz` and `/metrics` ([observability.md](observability.md)). Default `127.0.0.1:9464`. It has no password: keep it private |
 | `EXCUBITOR_LOG_LEVEL` | `serve` | `debug`, `info` (default), `warn` or `error` |
@@ -34,7 +35,15 @@ excubitor admin create -email ann@example.com -name "Ann Lee" -time-zone Europe/
 
 The command makes up a password and prints it once. If somebody has lost theirs, `excubitor admin reset-password -email ann@example.com` prints a new one and ends all their sessions. It works for every user, not only for admins.
 
-The accounts are of no use yet: the API that asks for them is not served before permissions exist (EXC-228).
+Then sign in to the REST API ([OpenAPI document](../api/openapi.yaml)) and create a token for scripts:
+
+```sh
+curl -si http://127.0.0.1:8082/v1/session -d '{"email": "ann@example.com", "password": "..."}'
+curl -s http://127.0.0.1:8082/v1/api_tokens -H 'Cookie: <from Set-Cookie>' -H 'X-CSRF-Token: <csrf_token>' -d '{"name": "setup"}'
+curl -s http://127.0.0.1:8082/v1/integrations -H "Authorization: Bearer $EXCUBITOR_API_TOKEN"
+```
+
+Before another machine reaches the API, put a proxy with TLS in front of it. The proxy sends the paths under `/v1/ingest/` to `EXCUBITOR_LISTEN_ADDRESS` and all others to `EXCUBITOR_API_ADDRESS`. A browser sends the session cookie over HTTPS only. There is no web UI yet.
 
 ## Behind PgBouncer
 
@@ -87,7 +96,7 @@ curl -i http://localhost:8080/v1/ingest/generic \
 - Send `"status": "resolved"` with the same fingerprint, labels or title when the problem is over. That sends a message and closes the alert. If the alert comes back, it is sent again.
 - **An alert that is never resolved is sent once and never again.** Nothing but the source can close it until people can (EXC-215).
 - A payload without a `title` is sent too, with a note that it could not be read. This is so each time.
-- `/v1/ingest/alertmanager` and `/v1/ingest/grafana` take the webhooks of Alertmanager and Grafana. One webhook is one alert: a notification group of the tool, which fires as long as one of its members does. Set `EXCUBITOR_INGEST_SOURCE_TYPE` to `alertmanager` or `grafana`, on every replica the same: the token decides how a payload is read, not the path. One server reads one format until integrations can be created through the API, which waits for sign-in (EXC-225).
+- `/v1/ingest/alertmanager` and `/v1/ingest/grafana` take the webhooks of Alertmanager and Grafana. One webhook is one alert: a notification group of the tool, which fires as long as one of its members does. Set `EXCUBITOR_INGEST_SOURCE_TYPE` to `alertmanager` or `grafana`, on every replica the same: the token decides how a payload is read, not the path. To read another format as well, create an integration through the REST API. It gets a token of its own.
 - A source that cannot send a header can put the token at the end of the URL: `/v1/ingest/generic/<token>`. Prefer the header, because a proxy can write URLs to its log.
 - A failed send is repeated after 2 seconds, then after longer waits of up to 5 minutes, or as long as Telegram asks. If Telegram answers 400 or 403 (no such chat, bot blocked), the server gives up on that message and logs an error.
 - After a crash in the middle of a send, the same message can arrive twice ([ADR-0006](adr/0006-notification-delivery-semantics-and-idempotency-key.md)).

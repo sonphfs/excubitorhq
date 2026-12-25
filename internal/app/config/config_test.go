@@ -22,7 +22,7 @@ func TestLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.ListenAddress != ":8080" || c.TelegramAPI != "https://api.telegram.org" ||
+	if c.ListenAddress != ":8080" || c.APIAddress != "127.0.0.1:8082" || c.TelegramAPI != "https://api.telegram.org" ||
 		c.InternalAddress != "127.0.0.1:9464" || c.LogLevel != slog.LevelInfo || c.LogText || c.DatabasePollOnly || c.IngestMaxBody != 1<<20 || c.EventRetention != 90 || c.IngestSourceType != "generic" {
 		t.Errorf("defaults = %+v", c)
 	}
@@ -60,7 +60,7 @@ func TestLoad(t *testing.T) {
 }
 
 func TestHelpNamesEveryVariable(t *testing.T) {
-	for _, name := range []string{DatabaseURL, ListenAddress, IngestToken, TelegramBotToken, TelegramChatID, TelegramAPI, InternalAddress, LogLevel, LogFormat, DatabasePollOnly, IngestMaxBody, IngestSourceType, EventRetention} {
+	for _, name := range []string{DatabaseURL, ListenAddress, APIAddress, IngestToken, TelegramBotToken, TelegramChatID, TelegramAPI, InternalAddress, LogLevel, LogFormat, DatabasePollOnly, IngestMaxBody, IngestSourceType, EventRetention} {
 		if !strings.Contains(Help, name) {
 			t.Errorf("the help text lacks %s", name)
 		}

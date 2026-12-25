@@ -41,6 +41,7 @@ type server struct {
 	command  *exec.Cmd
 	address  string        // set when the ingest role runs
 	internal string        // the internal listener
+	api      string        // set when the api role runs
 	logged   chan struct{} // closed at the end of the log
 }
 
@@ -49,7 +50,7 @@ func startServer(t *testing.T, databaseURL, telegramURL, roles string, settings 
 	t.Helper()
 	command := exec.CommandContext(t.Context(), os.Args[0], "serve", "--roles", roles) //nolint:gosec // this test binary itself
 	command.Env = append(os.Environ(), asProgram+"=1",
-		config.DatabaseURL+"="+databaseURL, config.ListenAddress+"=127.0.0.1:0", config.InternalAddress+"=127.0.0.1:0", config.IngestToken+"="+ingestToken,
+		config.DatabaseURL+"="+databaseURL, config.ListenAddress+"=127.0.0.1:0", config.APIAddress+"=127.0.0.1:0", config.InternalAddress+"=127.0.0.1:0", config.IngestToken+"="+ingestToken,
 		config.TelegramBotToken+"=1:made-up", config.TelegramChatID+"=42", config.TelegramAPI+"="+telegramURL)
 	command.Env = append(command.Env, settings...)
 	stderr, err := command.StderrPipe()
@@ -60,7 +61,7 @@ func startServer(t *testing.T, databaseURL, telegramURL, roles string, settings 
 		t.Fatal(err)
 	}
 	s := &server{command: command, logged: make(chan struct{})}
-	listening, internal := make(chan string, 1), make(chan string, 1)
+	listening, api, internal := make(chan string, 1), make(chan string, 1), make(chan string, 1)
 	go func() {
 		defer close(s.logged)
 		lines := bufio.NewScanner(stderr)
@@ -73,6 +74,8 @@ func startServer(t *testing.T, databaseURL, telegramURL, roles string, settings 
 			switch entry.Msg {
 			case "listening":
 				listening <- entry.Address
+			case "API listening":
+				api <- entry.Address
 			case "internal listener ready":
 				internal <- entry.Address
 			}
@@ -95,6 +98,9 @@ func startServer(t *testing.T, databaseURL, telegramURL, roles string, settings 
 	s.internal = wait(internal)
 	if strings.Contains(roles, "ingest") {
 		s.address = wait(listening)
+	}
+	if strings.Contains(roles, "api") {
+		s.api = wait(api)
 	}
 	return s
 }

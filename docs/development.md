@@ -23,6 +23,7 @@ make dev-sample
 | Address | What is there |
 | --- | --- |
 | `http://127.0.0.1:8080` | The server. [running.md](running.md) shows a request; the token is `DEV_INGEST_TOKEN` in `dev/.env` |
+| `http://127.0.0.1:8082` | The REST API. [running.md](running.md#the-first-admin) shows how to create an admin and sign in |
 | `http://127.0.0.1:9464` | `/healthz`, `/readyz`, `/metrics` |
 | `http://127.0.0.1:8081/_control/requests` | The messages that arrived. [testing.md](testing.md) lists what else the fake Telegram can do, such as fail |
 | `127.0.0.1:5432` | PostgreSQL 16, user and database `excubitor`, password `DEV_DATABASE_PASSWORD` in `dev/.env` |
@@ -51,6 +52,7 @@ Next, read [CONTRIBUTING.md](../CONTRIBUTING.md) for the checks and the commit f
 | --- | --- |
 | `cmd/excubitor` | The binary and its subcommands |
 | `internal/app` | The roles of the server: `ingest`, `engine`, `notifier` |
+| `internal/httpapi`, `internal/auth` | The role `api`: REST API, sign-in and permissions |
 | `internal/store` | Queries on business data |
 | `internal/notify` | Notification channels |
 | `internal/platform` | Database, queue, logs and metrics |

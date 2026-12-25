@@ -17,6 +17,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/app/ingest"
 	"github.com/sonphfs/excubitorhq/internal/app/notifier"
 	"github.com/sonphfs/excubitorhq/internal/clock"
+	"github.com/sonphfs/excubitorhq/internal/httpapi"
 	"github.com/sonphfs/excubitorhq/internal/notify"
 	"github.com/sonphfs/excubitorhq/internal/notify/telegram"
 	"github.com/sonphfs/excubitorhq/internal/platform/db"
@@ -32,9 +33,6 @@ const clockInterval = 5 * time.Second
 // role returns the work of one role. It opens its own connections each time
 // it starts, so a database that is down at first only delays it.
 func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metrics, logger *slog.Logger) app.RunFunc {
-	if name == app.API {
-		return idle(status)
-	}
 	return func(ctx context.Context) error {
 		ctx, cancel := context.WithCancel(ctx) // ends db.Hints when the role fails
 		defer cancel()
@@ -72,6 +70,9 @@ func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metri
 				return fmt.Errorf("store the hash of the ingest token: %w", err)
 			}
 			return serveIngest(ctx, c, s, dbClock, status, logger.With("component", "ingest"))
+		case app.API:
+			handler := httpapi.New(httpapi.Config{Store: s, Clock: dbClock, Logger: logger.With("component", "api"), Authenticate: httpapi.Authenticate(s, dbClock)})
+			return serveAPI(ctx, c.APIAddress, handler, dbClock, status, logger.With("component", "api"))
 		case app.Engine:
 			return (&engine.Engine{
 				Inbox: s, Timers: s, Clock: dbClock, Logger: logger.With("component", "inbox"), Status: status, OrganizationID: store.Default.OrganizationID,
@@ -134,14 +135,24 @@ func serveIngest(ctx context.Context, c config.Config, s *store.Store, dbClock c
 	return err
 }
 
-// idle stands in for the api role, which has no work yet (EXC-115).
-func idle(status *app.Status) app.RunFunc {
-	return func(ctx context.Context) error {
-		status.Set(true)
-		defer status.Set(false)
-		<-ctx.Done()
-		return ctx.Err()
+// serveAPI has a listener of its own, so that an operator can keep the API on
+// a private network while alert sources reach the ingest endpoints.
+func serveAPI(ctx context.Context, address string, handler http.Handler, dbClock clock.Clock, status *app.Status, logger *slog.Logger) error {
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", address)
+	if err != nil {
+		return err
 	}
+	logger.Info("API listening", "address", listener.Addr().String())
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var running sync.WaitGroup
+	running.Go(func() {
+		_ = app.Loop(ctx, dbClock, clockInterval, nil, logger, status, func(context.Context, time.Time) error { return nil })
+	})
+	err = app.ServeHTTP(ctx, listener, handler)
+	cancel()
+	running.Wait()
+	return err
 }
 
 // startInternal serves what only the operator may see, on its own listener
