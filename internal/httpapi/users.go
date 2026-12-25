@@ -64,7 +64,7 @@ func userError(ctx context.Context, err error) error {
 	case errors.Is(err, store.ErrTaken):
 		return newProblem(ctx, http.StatusConflict, "email_taken", "Another user has this email address.")
 	case errors.Is(err, store.ErrInUse):
-		return newProblem(ctx, http.StatusConflict, "in_use", "The user is part of a schedule.")
+		return newProblem(ctx, http.StatusConflict, "in_use", "The user is part of a schedule or of an escalation policy.")
 	}
 	return err
 }

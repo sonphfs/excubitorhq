@@ -8,6 +8,26 @@ RETURNING *;
 -- name: GetPolicy :one
 SELECT * FROM escalation_policy WHERE organization_id = @organization_id AND id = @id;
 
+-- name: ListPolicies :many
+SELECT * FROM escalation_policy
+WHERE organization_id = @organization_id AND name > @after_name
+ORDER BY name
+LIMIT @max_rows;
+
+-- name: LockPolicy :one
+SELECT * FROM escalation_policy WHERE organization_id = @organization_id AND id = @id FOR UPDATE;
+
+-- name: UpdatePolicy :one
+UPDATE escalation_policy SET team_id = $3, name = $4, repeat_count = $5, ack_timeout_seconds = $6, updated_at = $7
+WHERE organization_id = $1 AND id = $2
+RETURNING *;
+
+-- name: DeletePolicy :execrows
+DELETE FROM escalation_policy WHERE organization_id = @organization_id AND id = @id;
+
+-- name: DeleteSteps :exec
+DELETE FROM escalation_step WHERE organization_id = @organization_id AND escalation_policy_id = @escalation_policy_id;
+
 -- name: InsertStep :exec
 INSERT INTO escalation_step
     (organization_id, escalation_policy_id, position, wait_seconds, target_kind,
@@ -17,7 +37,7 @@ VALUES
      sqlc.narg(target_schedule_id), sqlc.narg(target_user_id), sqlc.narg(target_team_id), sqlc.narg(target_chat_channel_id));
 
 -- name: ListSteps :many
-SELECT t.position, t.wait_seconds, t.target_kind,
+SELECT t.escalation_policy_id, t.wait_seconds, t.target_kind,
     coalesce(t.target_schedule_id, t.target_user_id, t.target_team_id, t.target_chat_channel_id)::uuid AS target_id,
     coalesce(s.name, u.name, m.name, c.title, '')::text AS target_name
 FROM escalation_step AS t
@@ -25,8 +45,8 @@ LEFT JOIN schedule AS s ON s.organization_id = t.organization_id AND s.id = t.ta
 LEFT JOIN users AS u ON u.organization_id = t.organization_id AND u.id = t.target_user_id
 LEFT JOIN team AS m ON m.organization_id = t.organization_id AND m.id = t.target_team_id
 LEFT JOIN chat_channel AS c ON c.organization_id = t.organization_id AND c.id = t.target_chat_channel_id
-WHERE t.organization_id = @organization_id AND t.escalation_policy_id = @escalation_policy_id
-ORDER BY t.position;
+WHERE t.organization_id = @organization_id AND t.escalation_policy_id = ANY (@escalation_policy_ids::uuid[])
+ORDER BY t.escalation_policy_id, t.position;
 
 -- What a message about a group says.
 -- name: GetGroupToTell :one
@@ -83,9 +103,6 @@ ORDER BY u.name, u.id, m.created_at, m.id;
 
 -- name: ListMemberIDs :many
 SELECT user_id FROM team_member WHERE organization_id = @organization_id AND team_id = @team_id ORDER BY user_id;
-
--- name: GetChatChannel :one
-SELECT * FROM chat_channel WHERE organization_id = @organization_id AND id = @id;
 
 -- name: InsertPage :exec
 WITH added AS (

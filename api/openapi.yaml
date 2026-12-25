@@ -43,6 +43,10 @@ tags:
     description: What alerts are about. A service belongs to one team.
   - name: schedules
     description: Who is on call, and when.
+  - name: chat_channels
+    description: The chats that receive messages of a team or of an escalation step.
+  - name: escalation_policies
+    description: Whom an alert pages, in which order, and how often.
   - name: integrations
     description: The tools that send alerts, and the tokens they use.
   - name: ingest
@@ -678,6 +682,306 @@ paths:
       responses:
         '204':
           description: The service was deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /chat_channels:
+    get:
+      tags: [chat_channels]
+      operationId: listChatChannels
+      summary: List chat channels
+      description: Returns the chat channels of the organization, ordered by their identifiers, one page at a time.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: One page of chat channels.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatChannelList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags: [chat_channels]
+      operationId: createChatChannel
+      summary: Create a chat channel
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatChannelCreate'
+      responses:
+        '201':
+          description: The chat channel was created.
+          headers:
+            Location:
+              description: URL of the new chat channel.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatChannel'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/ContentTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /chat_channels/{chat_channel_id}:
+    parameters:
+      - $ref: '#/components/parameters/ChatChannelId'
+    get:
+      tags: [chat_channels]
+      operationId: getChatChannel
+      summary: Get a chat channel
+      responses:
+        '200':
+          description: The chat channel.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatChannel'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    patch:
+      tags: [chat_channels]
+      operationId: updateChatChannel
+      summary: Update a chat channel
+      description: Only the title can change. Another chat is another chat channel.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatChannelUpdate'
+      responses:
+        '200':
+          description: The chat channel after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatChannel'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/ContentTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags: [chat_channels]
+      operationId: deleteChatChannel
+      summary: Delete a chat channel
+      responses:
+        '204':
+          description: The chat channel was deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /escalation_policies:
+    get:
+      tags: [escalation_policies]
+      operationId: listEscalationPolicies
+      summary: List escalation policies
+      description: Returns the escalation policies of the organization, ordered by name, one page at a time.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: One page of escalation policies.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EscalationPolicyList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags: [escalation_policies]
+      operationId: createEscalationPolicy
+      summary: Create an escalation policy
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EscalationPolicyCreate'
+      responses:
+        '201':
+          description: The escalation policy was created.
+          headers:
+            Location:
+              description: URL of the new escalation policy.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EscalationPolicy'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/ContentTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /escalation_policies/{escalation_policy_id}:
+    parameters:
+      - $ref: '#/components/parameters/EscalationPolicyId'
+    get:
+      tags: [escalation_policies]
+      operationId: getEscalationPolicy
+      summary: Get an escalation policy
+      responses:
+        '200':
+          description: The escalation policy.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EscalationPolicy'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    patch:
+      tags: [escalation_policies]
+      operationId: updateEscalationPolicy
+      summary: Update an escalation policy
+      description: |
+        Changes only the fields present in the request body. An escalation that
+        is under way follows the policy as it is when its next step comes due.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EscalationPolicyUpdate'
+      responses:
+        '200':
+          description: The escalation policy after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EscalationPolicy'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/ContentTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags: [escalation_policies]
+      operationId: deleteEscalationPolicy
+      summary: Delete an escalation policy
+      responses:
+        '204':
+          description: The escalation policy was deleted.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1599,6 +1903,22 @@ components:
       schema:
         type: string
         format: uuid
+    ChatChannelId:
+      name: chat_channel_id
+      in: path
+      required: true
+      description: Identifier of the chat channel.
+      schema:
+        type: string
+        format: uuid
+    EscalationPolicyId:
+      name: escalation_policy_id
+      in: path
+      required: true
+      description: Identifier of the escalation policy.
+      schema:
+        type: string
+        format: uuid
     ScheduleId:
       name: schedule_id
       in: path
@@ -1815,6 +2135,12 @@ components:
           description: Unique within the organization.
           minLength: 1
           maxLength: 100
+        shared_chat_channel_id:
+          type: string
+          description: |
+            The chat channel that is told when a step pages nobody and when a policy ends without an acknowledgement.
+            Absent if the team has none; the chat in the settings of the server is told then.
+          format: uuid
         created_at:
           type: string
           format: date-time
@@ -1839,6 +2165,9 @@ components:
           type: string
           minLength: 1
           maxLength: 100
+        shared_chat_channel_id:
+          type: string
+          description: Identifier of the chat channel that is told when a step pages nobody. An empty text removes it.
 
     TeamList:
       type: object
@@ -2097,6 +2426,188 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Service'
+        next_cursor:
+          type: string
+          description: Pass it as `cursor` to get the next page. Absent on the last page.
+
+    ChatChannel:
+      type: object
+      required: [id, provider, external_chat_id, title, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        provider:
+          type: string
+          enum: [telegram]
+        external_chat_id:
+          type: string
+          description: The identifier that the provider gives the chat. For Telegram digits, with a leading minus for a group.
+          maxLength: 20
+        title:
+          type: string
+          description: The name that people see in the API and in messages.
+          minLength: 1
+          maxLength: 100
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ChatChannelCreate:
+      type: object
+      required: [provider, external_chat_id, title]
+      properties:
+        provider:
+          type: string
+          enum: [telegram]
+        external_chat_id:
+          type: string
+          description: The identifier that the provider gives the chat. For Telegram digits, with a leading minus for a group.
+          maxLength: 20
+        title:
+          type: string
+          description: The name that people see in the API and in messages.
+          minLength: 1
+          maxLength: 100
+
+    ChatChannelUpdate:
+      type: object
+      properties:
+        title:
+          type: string
+          description: The name that people see in the API and in messages.
+          minLength: 1
+          maxLength: 100
+
+    ChatChannelList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatChannel'
+        next_cursor:
+          type: string
+          description: Pass it as `cursor` to get the next page. Absent on the last page.
+
+    EscalationStep:
+      type: object
+      required: [wait_minutes, target_type, target_id]
+      properties:
+        wait_minutes:
+          type: integer
+          description: How long to wait for an acknowledgement before the next step, from 1 to 60.
+          format: int32
+        target_type:
+          type: string
+          description: Whom the step pages. A schedule stands for the person on call at that moment, a team for every member.
+          enum: [schedule, user, team, chat_channel]
+        target_id:
+          type: string
+          description: Identifier of the schedule, user, team or chat channel.
+          format: uuid
+
+    EscalationPolicy:
+      type: object
+      required: [id, team_id, name, repeat_count, ack_timeout_minutes, steps, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        team_id:
+          type: string
+          description: The team that owns the policy.
+          format: uuid
+        name:
+          type: string
+          description: Unique within the organization.
+          minLength: 1
+          maxLength: 100
+        repeat_count:
+          type: integer
+          description: How often the steps start again while nobody acknowledges, from 0 to 5.
+          format: int32
+        ack_timeout_minutes:
+          type: integer
+          description: An alert group fires again this long after its acknowledgement, from 5 to 1440.
+          format: int32
+        steps:
+          type: array
+          description: 1 to 20 steps, in order.
+          items:
+            $ref: '#/components/schemas/EscalationStep'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    EscalationPolicyCreate:
+      type: object
+      required: [team_id, name, steps]
+      properties:
+        team_id:
+          type: string
+          description: The team that owns the policy.
+          format: uuid
+        name:
+          type: string
+          description: Unique within the organization.
+          minLength: 1
+          maxLength: 100
+        repeat_count:
+          type: integer
+          description: How often the steps start again while nobody acknowledges, from 0 to 5. The default is 0.
+          format: int32
+        ack_timeout_minutes:
+          type: integer
+          description: An alert group fires again this long after its acknowledgement, from 5 to 1440. The default is 30.
+          format: int32
+        steps:
+          type: array
+          description: 1 to 20 steps, in order.
+          items:
+            $ref: '#/components/schemas/EscalationStep'
+
+    EscalationPolicyUpdate:
+      type: object
+      properties:
+        team_id:
+          type: string
+          description: The team that owns the policy.
+          format: uuid
+        name:
+          type: string
+          description: Unique within the organization.
+          minLength: 1
+          maxLength: 100
+        repeat_count:
+          type: integer
+          description: How often the steps start again while nobody acknowledges, from 0 to 5.
+          format: int32
+        ack_timeout_minutes:
+          type: integer
+          description: An alert group fires again this long after its acknowledgement, from 5 to 1440.
+          format: int32
+        steps:
+          type: array
+          description: 1 to 20 steps, in order. They replace all steps. A run that is under way continues with them.
+          items:
+            $ref: '#/components/schemas/EscalationStep'
+
+    EscalationPolicyList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/EscalationPolicy'
         next_cursor:
           type: string
           description: Pass it as `cursor` to get the next page. Absent on the last page.

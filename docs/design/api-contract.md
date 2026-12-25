@@ -71,7 +71,7 @@ The tests in `internal/httpapi` reject everything else. They also check that eve
 2. **Whether `Idempotency-Key` is required.** The system analysis says "for every write". The API accepts it and does not require it. ADR-0014 names `POST`, `PUT` and `DELETE` and is silent on `PATCH`, which the spec uses for updates.
 3. **Ingest of a broken payload.** Settled with EXC-151: it is stored and answered with 202, like any other. The engine reports that it could not be read.
 4. **CSRF protection** for requests made with a session cookie, and the cookie name.
-5. **Problem types.** `type` is `about:blank` for now, and `code` tells the kind: `malformed_request`, `invalid_field`, `unauthenticated`, `not_found`, `method_not_allowed`, `name_taken`, `email_taken`, `contact_method_exists`, `in_use`, `override_overlaps`, `idempotency_key_in_use`, `idempotency_key_reused`, `body_too_large`, `unavailable`. Whether each gets a URI of its own is open.
+5. **Problem types.** `type` is `about:blank` for now, and `code` tells the kind: `malformed_request`, `invalid_field`, `unauthenticated`, `not_found`, `method_not_allowed`, `name_taken`, `email_taken`, `contact_method_exists`, `chat_taken`, `in_use`, `override_overlaps`, `idempotency_key_in_use`, `idempotency_key_reused`, `body_too_large`, `unavailable`. Whether each gets a URI of its own is open.
 6. **Limits.** The default and maximum page size (50 and 200 in the skeleton) and field lengths are placeholders.
 7. **Concurrent updates.** No `ETag` or `If-Match` is defined.
-8. **Every other resource** and the sign-in endpoints. They arrive with their M1a tasks.
+8. **Every other resource**, above all alert groups, and the sign-in endpoints. They arrive with their M1a tasks.

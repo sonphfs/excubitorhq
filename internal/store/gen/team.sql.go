@@ -189,6 +189,29 @@ func (q *Queries) ListTeams(ctx context.Context, arg ListTeamsParams) ([]Team, e
 	return items, nil
 }
 
+const lockTeam = `-- name: LockTeam :one
+SELECT organization_id, id, name, created_at, updated_at, shared_chat_channel_id FROM team WHERE organization_id = $1 AND id = $2 FOR UPDATE
+`
+
+type LockTeamParams struct {
+	OrganizationID string
+	ID             string
+}
+
+func (q *Queries) LockTeam(ctx context.Context, arg LockTeamParams) (Team, error) {
+	row := q.db.QueryRow(ctx, lockTeam, arg.OrganizationID, arg.ID)
+	var i Team
+	err := row.Scan(
+		&i.OrganizationID,
+		&i.ID,
+		&i.Name,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.SharedChatChannelID,
+	)
+	return i, err
+}
+
 const putTeamMember = `-- name: PutTeamMember :one
 INSERT INTO team_member (organization_id, team_id, user_id, role, created_at)
 VALUES ($1, $2, $3, $4, $5)
@@ -223,24 +246,26 @@ func (q *Queries) PutTeamMember(ctx context.Context, arg PutTeamMemberParams) (T
 	return i, err
 }
 
-const updateTeamName = `-- name: UpdateTeamName :one
-UPDATE team SET name = $3, updated_at = $4
+const updateTeam = `-- name: UpdateTeam :one
+UPDATE team SET name = $3, shared_chat_channel_id = $4, updated_at = $5
 WHERE organization_id = $1 AND id = $2
 RETURNING organization_id, id, name, created_at, updated_at, shared_chat_channel_id
 `
 
-type UpdateTeamNameParams struct {
-	OrganizationID string
-	ID             string
-	Name           string
-	UpdatedAt      time.Time
+type UpdateTeamParams struct {
+	OrganizationID      string
+	ID                  string
+	Name                string
+	SharedChatChannelID *string
+	UpdatedAt           time.Time
 }
 
-func (q *Queries) UpdateTeamName(ctx context.Context, arg UpdateTeamNameParams) (Team, error) {
-	row := q.db.QueryRow(ctx, updateTeamName,
+func (q *Queries) UpdateTeam(ctx context.Context, arg UpdateTeamParams) (Team, error) {
+	row := q.db.QueryRow(ctx, updateTeam,
 		arg.OrganizationID,
 		arg.ID,
 		arg.Name,
+		arg.SharedChatChannelID,
 		arg.UpdatedAt,
 	)
 	var i Team
