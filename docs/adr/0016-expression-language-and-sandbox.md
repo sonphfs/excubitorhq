@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-24. The sandbox spike moved from M0 to M1a; the limits are set and measured in task EXC-156. No limit below is measured yet.
+Proposed, 2026-12-24. The sandbox spike moved from M0 to M1a; the limits were set and measured in task EXC-156 (2026-12-25), on one laptop.
 
 ## Context
 
@@ -35,10 +35,44 @@ The security review added that "CEL is safe" holds only with a budget, and that 
   A type of its own lets the check on save find a misspelled field or a number in the place of a text. Besides the standard functions there are those for texts, optional fields (`payload.?host.orValue("")`), `cel.bind`, and macros over maps such as `transformMap`.
 - **Whole numbers stay whole.** A number without a fraction becomes an `int`, any other a `double`, so that `string(payload.id)` does not turn a long identifier into `1.2e+18`.
 - **Doubt makes an alert louder.** Only `title` is required. A severity that is missing or unknown counts as `critical`, and such a status as `firing`. A payload that cannot be read is stored with the reason and still pages.
-- **Sandbox.** Limits on cost, input size, nesting depth and output length. No function performs I/O.
-- **Measured at the real ceiling.** The time limit is measured with a payload at the default body limit of 1 MiB before it is written into documentation. 50 ms is a proposal, not a measurement.
+- **Sandbox.** Limits on cost, input size, nesting depth and output length, listed below. No function performs I/O.
+- **Measured at the real ceiling.** The time limit was measured with a payload at the default body limit of 1 MiB. The proposed 50 ms was too tight: an ordinary mapping takes up to that long.
 - **Presets.** Ready-made presets ship for generic webhooks, Alertmanager and Grafana. Adding a preset needs one CEL file and one golden test, with no Go change (EXC-157).
 - **No user-written templates for messages.** Message content is built by per-channel functions in code that escape their output. Users choose fields through CEL; they do not write raw markup (ADR-0017, planned).
+
+### Limits
+
+| Limit | Value | What happens |
+| --- | --- | --- |
+| Length of an expression | 10,000 characters | Refused on save |
+| Nesting of an expression | 50 levels | Refused on save |
+| Parts of an expression, after macros are expanded | 2,000 | Refused on save |
+| Compiled size of a regular expression | 100 instructions | Refused on save, or stopped if it comes from the payload |
+| Cost of an evaluation | 2,000,000 units, about one per operation | Stopped |
+| Time of an evaluation | 1 second, without the decoding of the JSON | Stopped after the function that is running |
+| One text of a payload | 64 KiB | Cut, because a function over a text cannot be interrupted |
+| Title, name and value of a label | 500, 100 and 500 characters | Cut, with ` [cut]` at the end |
+| Labels | 100 | The first 100 in the order of their names |
+
+A payload whose evaluation is stopped counts as one that cannot be read: it is stored and pages.
+
+What the hostile expressions of the tests showed about the library, v0.33.5:
+
+- **It looks at the size of a result after the result exists.** `replace`, `join` and `format` can turn a payload of 1 MiB into many gigabytes in one step, so expressions do not have them.
+- **Its cost of a call can be far below the work.** Joining texts with `+`, `split` and regular expressions had to get a cost of their own (`internal/expr/meter.go`). Before that, an expression of less than 1,000 characters used more than 3 GB.
+- **Its limit on memory is not used.** It measures a list again after every item that a loop adds, and a test with ordinary payloads of 1 and 16 MiB did not finish in two minutes.
+- **It checks the time in loops only.** The meter also checks it after each call.
+
+Measured with `TestMeasure` in Docker on a laptop, mean of 5 runs, with the decoding of the JSON:
+
+| Case | Payload | Time | Memory allocated |
+| --- | --- | ---: | ---: |
+| Ordinary mapping | 1 KiB | under 0.1 ms | under 1 MiB |
+| Ordinary mapping | 1 MiB | 19 to 46 ms | 12 to 50 MiB |
+| Ordinary mapping without a regular expression | 16 MiB | 0.3 s | 240 to 270 MiB |
+| Hostile expression, worst case | 1 MiB | 1.0 s | 660 MiB |
+
+A mapping that runs a regular expression over every alert of a 16 MiB payload goes over the cost. Such payloads need a raised `EXCUBITOR_INGEST_MAX_BODY_BYTES`.
 
 ## Consequences
 

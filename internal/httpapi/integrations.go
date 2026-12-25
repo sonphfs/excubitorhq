@@ -18,9 +18,8 @@ import (
 )
 
 const (
-	maxIntegrationName   = 100
-	maxMappingExpression = 10000
-	maxOverlap           = 7 * 24 * 60 // minutes
+	maxIntegrationName = 100
+	maxOverlap         = 7 * 24 * 60 // minutes
 )
 
 func toIntegration(v store.Source) gen.Integration {
@@ -61,8 +60,8 @@ func tokenError(ctx context.Context, err error) error {
 
 // mapping compiles an expression. It is nil if the expression is not valid.
 func (f *fields) mapping(pointer, expression string) (*expr.Mapping, error) {
-	if utf8.RuneCountInString(expression) > maxMappingExpression {
-		f.add(pointer, fmt.Sprintf("must have at most %d characters", maxMappingExpression))
+	if utf8.RuneCountInString(expression) > expr.MaxExpression {
+		f.add(pointer, fmt.Sprintf("must have at most %d characters", expr.MaxExpression))
 		return nil, nil
 	}
 	mapping, err := expr.Compile(expression)

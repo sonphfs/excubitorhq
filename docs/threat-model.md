@@ -99,7 +99,7 @@ Delivered in: M1a (EXC-153, EXC-226), M1b (EXC-332), M1c (EXC-501, EXC-502).
 
 ### User-written CEL expressions and message content
 
-CEL has no built-in cost limit, and the output of a mapping is data controlled by whoever sends the alert.
+CEL has no cost limit unless one is set, its own estimates miss some expensive calls ([ADR-0016](adr/0016-expression-language-and-sandbox.md)), and the output of a mapping is data controlled by whoever sends the alert.
 
 | STRIDE | Threat | Control |
 | --- | --- | --- |
