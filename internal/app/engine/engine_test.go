@@ -65,12 +65,24 @@ func (f inboxFunc) ProcessInbox(context.Context, string, time.Time, int32, func(
 	return f()
 }
 
+// noTimers is a store without any timer.
+type noTimers struct{}
+
+func (noTimers) DueTimers(context.Context, string, time.Time, []string, store.Timer, int32) ([]store.Timer, error) {
+	return nil, nil
+}
+
+func (noTimers) ExecuteTimer(context.Context, string, store.Timer, time.Time, func(*store.Store) error) (bool, error) {
+	return false, nil
+}
+
 func TestRunMaintainsPartitionsAndSurvivesErrors(t *testing.T) {
 	fake := clock.NewFake(start)
 	var partitions, records []time.Duration
 	ticks := 0
 	e := &Engine{
 		Clock:  fake,
+		Timers: noTimers{},
 		Logger: slog.New(slog.DiscardHandler),
 		Inbox: inboxFunc(func() (int, error) {
 			ticks++
@@ -98,10 +110,10 @@ func TestRunMaintainsPartitionsAndSurvivesErrors(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- e.Run(ctx) }()
 	for _, step := range []time.Duration{time.Second, time.Second, time.Hour, time.Minute} {
-		fake.BlockUntil(1)
+		fake.BlockUntil(2) // the inbox and the timers
 		fake.Advance(step)
 	}
-	fake.BlockUntil(1)
+	fake.BlockUntil(2)
 	stop()
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Errorf("Run returned %v", err)

@@ -27,8 +27,8 @@ import (
 var Start = time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC)
 
 // loopsPerReplica is the number of loops that wait on the clock between two
-// ticks: the engine and the notifier.
-const loopsPerReplica = 2
+// ticks: the inbox and the timers of the engine, and the notifier.
+const loopsPerReplica = 3
 
 // ChatID receives every alert of a cluster.
 const ChatID = "42"
@@ -131,7 +131,7 @@ func (c *Cluster) start(t testing.TB, name, databaseURL string, connection Conne
 	}
 	roles := []func(context.Context) error{
 		(&engine.Engine{
-			Inbox: s, Clock: c.Clock, Logger: logger, OrganizationID: store.Default.OrganizationID, ChatID: ChatID, Hints: hints(db.InboxChannel),
+			Inbox: s, Timers: s, Clock: c.Clock, Logger: logger, OrganizationID: store.Default.OrganizationID, ChatID: ChatID, Hints: hints(db.InboxChannel),
 			MaintainPartitions: func(ctx context.Context, now time.Time) error {
 				_, err := db.MaintainPartitions(ctx, pool, now, 90)
 				return err

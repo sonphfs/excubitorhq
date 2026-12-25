@@ -100,3 +100,41 @@ func TestAHintStartsATick(t *testing.T) {
 		}
 	})
 }
+
+func TestTogetherEndsWithTheFirst(t *testing.T) {
+	problem := errors.New("broken")
+	others := 0
+	wait := func(ctx context.Context) error {
+		<-ctx.Done()
+		others++ // no race: Together has to wait for it
+		return ctx.Err()
+	}
+	if err := Together(t.Context(), wait, func(context.Context) error { return problem }); !errors.Is(err, problem) || others != 1 {
+		t.Errorf("%v, %d others ended", err, others)
+	}
+	err := Together(t.Context(), func(context.Context) error { panic("oops") }, wait)
+	if p, ok := errors.AsType[*panicError](err); !ok || p.value != "oops" || others != 2 {
+		t.Errorf("%v, %d others ended", err, others)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	if err := Together(ctx, wait); !errors.Is(err, context.Canceled) {
+		t.Errorf("after the stop: %v", err)
+	}
+}
+
+func TestARoleIsReadyWhenAllItsLoopsAre(t *testing.T) {
+	health := NewHealth([]Role{Engine})
+	parts := health.Role(Engine).Split(2)
+	for i, step := range []struct {
+		part  int
+		ready bool
+		want  int
+	}{{0, true, 503}, {1, true, 200}, {0, false, 503}, {1, false, 503}, {0, true, 503}, {1, true, 200}} {
+		parts[step.part].Set(step.ready)
+		if code, _ := ready(health); code != step.want {
+			t.Errorf("step %d: status %d, want %d", i, code, step.want)
+		}
+	}
+	(*Status)(nil).Split(1)[0].Set(true) // a role without a status
+}

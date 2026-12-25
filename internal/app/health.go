@@ -7,18 +7,40 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 )
 
 // Status says whether one role is doing its work right now. The zero value
 // and nil both mean that it is not.
-type Status struct{ ready atomic.Bool }
+type Status struct {
+	ready   atomic.Bool
+	changed func() // nil unless this is a part of another status
+}
 
 // Set records the state of the role. A nil Status ignores it.
 func (s *Status) Set(ready bool) {
 	if s != nil {
 		s.ready.Store(ready)
+		if s.changed != nil {
+			s.changed()
+		}
 	}
+}
+
+// Split returns the status of each of several loops that do the work of the
+// role together. The role is ready while all of them are.
+func (s *Status) Split(count int) []*Status {
+	var mu sync.Mutex
+	parts := make([]*Status, count)
+	for i := range parts {
+		parts[i] = &Status{changed: func() {
+			mu.Lock()
+			defer mu.Unlock()
+			s.Set(!slices.ContainsFunc(parts, func(part *Status) bool { return !part.ready.Load() }))
+		}}
+	}
+	return parts
 }
 
 // Health collects the status of the roles of one process.

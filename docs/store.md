@@ -31,3 +31,4 @@ Parameters are numbered in the order that sqlc finds them, and it reads `SET` an
 - Inside the function, use only the `*gen.Queries` it receives. `s.queries` runs outside of the transaction.
 - No network call inside a transaction. The row stays locked for as long as the other side takes.
 - A row that a worker takes is locked with `FOR UPDATE SKIP LOCKED`. Work that outlives the transaction needs a lease ([ADR-0003](adr/0003-hot-path-queue-on-domain-tables.md)).
+- Change an alert group first and its timers after that, in the same transaction. The other order can end in a deadlock ([ADR-0005](adr/0005-leaderless-timers-and-periodic-work.md)).

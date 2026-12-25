@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -41,6 +42,27 @@ func Loop(ctx context.Context, c clock.Clock, every time.Duration, hints <-chan 
 			return err
 		}
 	}
+}
+
+// Together runs several loops of one role until the first of them returns,
+// ends the others, and returns what the first one did, together with what
+// goes wrong in the others at the end. A panic in one is an
+// error, which the Supervisor handles like a panic of the role.
+func Together(ctx context.Context, runs ...RunFunc) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	results := make(chan error, len(runs))
+	for _, run := range runs {
+		go func() { results <- runOnce(ctx, run) }()
+	}
+	err := <-results
+	cancel()
+	for range len(runs) - 1 {
+		if other := <-results; !errors.Is(other, context.Canceled) {
+			err = errors.Join(err, other)
+		}
+	}
+	return err
 }
 
 // sleep waits for d, for a hint, or for the end of ctx, which is an error.
