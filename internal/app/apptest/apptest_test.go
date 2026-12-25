@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/sonphfs/excubitorhq/internal/notify"
+	"github.com/sonphfs/excubitorhq/internal/schedule"
+	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
 // ADR-0006 promises no duplicate while nothing fails.
@@ -119,5 +121,39 @@ func TestAStoppedReplicaLeavesTheWorkToTheOther(t *testing.T) {
 	}
 	if wait := sent[1].At.Sub(sent[0].At); wait != 30*time.Second {
 		t.Errorf("tried again after %v, want the 30s that the provider asked for", wait)
+	}
+}
+
+// Two engines record the shifts of a schedule, each shift once.
+func TestReplicasRecordEveryShiftOnce(t *testing.T) {
+	t.Parallel()
+	c := New(t, 2)
+	ctx, organization := t.Context(), store.Default.OrganizationID
+	team, err := c.Store.CreateTeam(ctx, organization, "Core", Start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err := c.Store.CreateUser(ctx, organization, store.User{Email: "ann@example.com", Name: "Ann", Role: "user", TimeZone: "UTC"}, Start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 5 {
+		_, err := c.Store.CreateSchedule(ctx, organization, store.Schedule{
+			TeamID: team.ID, Name: fmt.Sprint("schedule ", i), TimeZone: "UTC",
+			Rotation: schedule.Layer{
+				Frequency: schedule.Daily, StartsOn: schedule.Date{Year: 2027, Month: 1, Day: 4},
+				HandoverTime: schedule.TimeOfDay{Hour: 9}, Participants: []string{user.ID},
+			},
+		}, Start)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 3 {
+		c.Tick(t, 24*time.Hour)
+		c.Tick(t, time.Second)
+	}
+	if got := c.count(t, "SELECT count(*) FROM oncall_shift_log WHERE ends_at - starts_at = interval '24 hours'"); got != 15 {
+		t.Errorf("%d shifts of 24 hours in the log, want 3 for each of 5 schedules", got)
 	}
 }

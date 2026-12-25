@@ -715,8 +715,8 @@ type UpdateScheduleParams struct {
 
 // GetOnCallParams defines parameters for GetOnCall.
 type GetOnCallParams struct {
-	// At An instant from now up to 90 days ahead. Without it, the answer is
-	// for now.
+	// At An instant between the creation of the schedule and 90 days from
+	// now. Without it, the answer is for now.
 	At *At `form:"at,omitempty" json:"at,omitempty"`
 }
 
@@ -1097,8 +1097,10 @@ type ClientInterface interface {
 
 	// GetOnCall Say who is on call
 	//
-	// Applies the overrides and the rotation as they are now. The answer also
-	// warns about people with a shift in the next 24 hours, counted from now,
+	// For the present and the future, applies the overrides and the
+	// rotation as they are now. For the past, reads the shifts that have
+	// taken place, which no later change touches. The answer also warns
+	// about people with a shift in the next 24 hours, counted from now,
 	// who cannot be paged.
 	//
 	// Corresponds with GET /schedules/{schedule_id}/on_call (the `GetOnCall` operationId).
@@ -1607,8 +1609,10 @@ func (c *Client) UpdateSchedule(ctx context.Context, scheduleId ScheduleId, para
 
 // GetOnCall Say who is on call
 //
-// Applies the overrides and the rotation as they are now. The answer also
-// warns about people with a shift in the next 24 hours, counted from now,
+// For the present and the future, applies the overrides and the
+// rotation as they are now. For the past, reads the shifts that have
+// taken place, which no later change touches. The answer also warns
+// about people with a shift in the next 24 hours, counted from now,
 // who cannot be paged.
 //
 // Corresponds with GET /schedules/{schedule_id}/on_call (the `GetOnCall` operationId).
@@ -4081,8 +4085,10 @@ type ClientWithResponsesInterface interface {
 
 	// GetOnCallWithResponse Say who is on call
 	//
-	// Applies the overrides and the rotation as they are now. The answer also
-	// warns about people with a shift in the next 24 hours, counted from now,
+	// For the present and the future, applies the overrides and the
+	// rotation as they are now. For the past, reads the shifts that have
+	// taken place, which no later change touches. The answer also warns
+	// about people with a shift in the next 24 hours, counted from now,
 	// who cannot be paged.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -7848,8 +7854,10 @@ func (c *ClientWithResponses) UpdateScheduleWithResponse(ctx context.Context, sc
 
 // GetOnCallWithResponse Say who is on call
 //
-// Applies the overrides and the rotation as they are now. The answer also
-// warns about people with a shift in the next 24 hours, counted from now,
+// For the present and the future, applies the overrides and the
+// rotation as they are now. For the past, reads the shifts that have
+// taken place, which no later change touches. The answer also warns
+// about people with a shift in the next 24 hours, counted from now,
 // who cannot be paged.
 //
 // Returns a wrapper object for the known response body format(s).

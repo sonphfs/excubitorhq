@@ -76,7 +76,7 @@ func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metri
 		case app.Engine:
 			return (&engine.Engine{
 				Inbox: s, Clock: dbClock, Logger: logger.With("component", "inbox"), Status: status, OrganizationID: store.Default.OrganizationID,
-				ChatID: c.TelegramChatID, EnsurePartitions: ensurePartitions, Hints: hints(db.InboxChannel),
+				ChatID: c.TelegramChatID, EnsurePartitions: ensurePartitions, RecordShifts: s.RecordShifts, Hints: hints(db.InboxChannel),
 			}).Run(ctx)
 		case app.Notifier:
 			return (&notifier.Notifier{

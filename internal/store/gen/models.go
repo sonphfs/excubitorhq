@@ -21,6 +21,16 @@ type ContactMethod struct {
 	CreatedAt      time.Time
 }
 
+type OncallShiftLog struct {
+	OrganizationID string
+	ScheduleID     string
+	StartsAt       time.Time
+	EndsAt         time.Time
+	UserID         string
+	OverrideID     *string
+	RecordedAt     time.Time
+}
+
 type Schedule struct {
 	OrganizationID string
 	ID             string
@@ -29,6 +39,8 @@ type Schedule struct {
 	TimeZone       string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+	RecordedUntil  time.Time
+	RecordAt       time.Time
 }
 
 type ScheduleLayer struct {

@@ -55,6 +55,23 @@ func (q *Queries) DeleteOverride(ctx context.Context, arg DeleteOverrideParams) 
 	return result.RowsAffected(), nil
 }
 
+const deleteRecordedOverrides = `-- name: DeleteRecordedOverrides :exec
+DELETE FROM schedule_override
+WHERE organization_id = $1 AND schedule_id = $2 AND ends_at <= $3
+`
+
+type DeleteRecordedOverridesParams struct {
+	OrganizationID string
+	ScheduleID     string
+	RecordedUntil  time.Time
+}
+
+// Overrides that are over are in the log and no longer needed.
+func (q *Queries) DeleteRecordedOverrides(ctx context.Context, arg DeleteRecordedOverridesParams) error {
+	_, err := q.db.Exec(ctx, deleteRecordedOverrides, arg.OrganizationID, arg.ScheduleID, arg.RecordedUntil)
+	return err
+}
+
 const deleteSchedule = `-- name: DeleteSchedule :execrows
 DELETE FROM schedule WHERE organization_id = $1 AND id = $2
 `
@@ -87,7 +104,7 @@ func (q *Queries) DeleteScheduleLayers(ctx context.Context, arg DeleteScheduleLa
 }
 
 const getSchedule = `-- name: GetSchedule :one
-SELECT s.organization_id, s.id, s.team_id, s.name, s.time_zone, s.created_at, s.updated_at, l.organization_id, l.schedule_id, l.position, l.frequency, l.start_date, l.handover_time, array_agg(p.user_id::text ORDER BY p.position)::text[] AS participants
+SELECT s.organization_id, s.id, s.team_id, s.name, s.time_zone, s.created_at, s.updated_at, s.recorded_until, s.record_at, l.organization_id, l.schedule_id, l.position, l.frequency, l.start_date, l.handover_time, array_agg(p.user_id::text ORDER BY p.position)::text[] AS participants
 FROM schedule AS s
 JOIN schedule_layer AS l ON l.organization_id = s.organization_id AND l.schedule_id = s.id
 JOIN schedule_participant AS p
@@ -120,6 +137,8 @@ func (q *Queries) GetSchedule(ctx context.Context, arg GetScheduleParams) (GetSc
 		&i.Schedule.TimeZone,
 		&i.Schedule.CreatedAt,
 		&i.Schedule.UpdatedAt,
+		&i.Schedule.RecordedUntil,
+		&i.Schedule.RecordAt,
 		&i.ScheduleLayer.OrganizationID,
 		&i.ScheduleLayer.ScheduleID,
 		&i.ScheduleLayer.Position,
@@ -127,6 +146,32 @@ func (q *Queries) GetSchedule(ctx context.Context, arg GetScheduleParams) (GetSc
 		&i.ScheduleLayer.StartDate,
 		&i.ScheduleLayer.HandoverTime,
 		&i.Participants,
+	)
+	return i, err
+}
+
+const getShiftAt = `-- name: GetShiftAt :one
+SELECT organization_id, schedule_id, starts_at, ends_at, user_id, override_id, recorded_at FROM oncall_shift_log
+WHERE organization_id = $1 AND schedule_id = $2 AND starts_at <= $3 AND ends_at > $3
+`
+
+type GetShiftAtParams struct {
+	OrganizationID string
+	ScheduleID     string
+	At             time.Time
+}
+
+func (q *Queries) GetShiftAt(ctx context.Context, arg GetShiftAtParams) (OncallShiftLog, error) {
+	row := q.db.QueryRow(ctx, getShiftAt, arg.OrganizationID, arg.ScheduleID, arg.At)
+	var i OncallShiftLog
+	err := row.Scan(
+		&i.OrganizationID,
+		&i.ScheduleID,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.UserID,
+		&i.OverrideID,
+		&i.RecordedAt,
 	)
 	return i, err
 }
@@ -172,8 +217,8 @@ func (q *Queries) InsertOverride(ctx context.Context, arg InsertOverrideParams) 
 
 const insertSchedule = `-- name: InsertSchedule :exec
 
-INSERT INTO schedule (organization_id, id, team_id, name, time_zone, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $6)
+INSERT INTO schedule (organization_id, id, team_id, name, time_zone, created_at, updated_at, recorded_until, record_at)
+VALUES ($1, $2, $3, $4, $5, $6, $6, $6, $6)
 `
 
 type InsertScheduleParams struct {
@@ -240,6 +285,34 @@ func (q *Queries) InsertScheduleParticipant(ctx context.Context, arg InsertSched
 		arg.ScheduleID,
 		arg.Position,
 		arg.UserID,
+	)
+	return err
+}
+
+const insertShift = `-- name: InsertShift :exec
+INSERT INTO oncall_shift_log (organization_id, schedule_id, starts_at, ends_at, user_id, override_id, recorded_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+`
+
+type InsertShiftParams struct {
+	OrganizationID string
+	ScheduleID     string
+	StartsAt       time.Time
+	EndsAt         time.Time
+	UserID         string
+	OverrideID     *string
+	RecordedAt     time.Time
+}
+
+func (q *Queries) InsertShift(ctx context.Context, arg InsertShiftParams) error {
+	_, err := q.db.Exec(ctx, insertShift,
+		arg.OrganizationID,
+		arg.ScheduleID,
+		arg.StartsAt,
+		arg.EndsAt,
+		arg.UserID,
+		arg.OverrideID,
+		arg.RecordedAt,
 	)
 	return err
 }
@@ -340,7 +413,7 @@ func (q *Queries) ListOverridesBetween(ctx context.Context, arg ListOverridesBet
 }
 
 const listSchedules = `-- name: ListSchedules :many
-SELECT s.organization_id, s.id, s.team_id, s.name, s.time_zone, s.created_at, s.updated_at, l.organization_id, l.schedule_id, l.position, l.frequency, l.start_date, l.handover_time, array_agg(p.user_id::text ORDER BY p.position)::text[] AS participants
+SELECT s.organization_id, s.id, s.team_id, s.name, s.time_zone, s.created_at, s.updated_at, s.recorded_until, s.record_at, l.organization_id, l.schedule_id, l.position, l.frequency, l.start_date, l.handover_time, array_agg(p.user_id::text ORDER BY p.position)::text[] AS participants
 FROM schedule AS s
 JOIN schedule_layer AS l ON l.organization_id = s.organization_id AND l.schedule_id = s.id
 JOIN schedule_participant AS p
@@ -380,6 +453,8 @@ func (q *Queries) ListSchedules(ctx context.Context, arg ListSchedulesParams) ([
 			&i.Schedule.TimeZone,
 			&i.Schedule.CreatedAt,
 			&i.Schedule.UpdatedAt,
+			&i.Schedule.RecordedUntil,
+			&i.Schedule.RecordAt,
 			&i.ScheduleLayer.OrganizationID,
 			&i.ScheduleLayer.ScheduleID,
 			&i.ScheduleLayer.Position,
@@ -433,7 +508,7 @@ func (q *Queries) ListUsersThatCanBePaged(ctx context.Context, arg ListUsersThat
 }
 
 const lockSchedule = `-- name: LockSchedule :one
-SELECT id FROM schedule WHERE organization_id = $1 AND id = $2 FOR UPDATE
+SELECT id, recorded_until FROM schedule WHERE organization_id = $1 AND id = $2 FOR UPDATE
 `
 
 type LockScheduleParams struct {
@@ -441,11 +516,63 @@ type LockScheduleParams struct {
 	ID             string
 }
 
-func (q *Queries) LockSchedule(ctx context.Context, arg LockScheduleParams) (string, error) {
+type LockScheduleRow struct {
+	ID            string
+	RecordedUntil time.Time
+}
+
+func (q *Queries) LockSchedule(ctx context.Context, arg LockScheduleParams) (LockScheduleRow, error) {
 	row := q.db.QueryRow(ctx, lockSchedule, arg.OrganizationID, arg.ID)
-	var id string
-	err := row.Scan(&id)
-	return id, err
+	var i LockScheduleRow
+	err := row.Scan(&i.ID, &i.RecordedUntil)
+	return i, err
+}
+
+const lockScheduleToRecord = `-- name: LockScheduleToRecord :one
+SELECT id, recorded_until FROM schedule
+WHERE organization_id = $1 AND record_at <= $2
+ORDER BY record_at
+LIMIT 1
+FOR UPDATE SKIP LOCKED
+`
+
+type LockScheduleToRecordParams struct {
+	OrganizationID string
+	Present        time.Time
+}
+
+type LockScheduleToRecordRow struct {
+	ID            string
+	RecordedUntil time.Time
+}
+
+func (q *Queries) LockScheduleToRecord(ctx context.Context, arg LockScheduleToRecordParams) (LockScheduleToRecordRow, error) {
+	row := q.db.QueryRow(ctx, lockScheduleToRecord, arg.OrganizationID, arg.Present)
+	var i LockScheduleToRecordRow
+	err := row.Scan(&i.ID, &i.RecordedUntil)
+	return i, err
+}
+
+const markScheduleRecorded = `-- name: MarkScheduleRecorded :exec
+UPDATE schedule SET recorded_until = $3, record_at = $4
+WHERE organization_id = $1 AND id = $2
+`
+
+type MarkScheduleRecordedParams struct {
+	OrganizationID string
+	ID             string
+	RecordedUntil  time.Time
+	RecordAt       time.Time
+}
+
+func (q *Queries) MarkScheduleRecorded(ctx context.Context, arg MarkScheduleRecordedParams) error {
+	_, err := q.db.Exec(ctx, markScheduleRecorded,
+		arg.OrganizationID,
+		arg.ID,
+		arg.RecordedUntil,
+		arg.RecordAt,
+	)
+	return err
 }
 
 const updateSchedule = `-- name: UpdateSchedule :exec

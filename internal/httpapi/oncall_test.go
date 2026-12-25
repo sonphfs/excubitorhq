@@ -49,13 +49,16 @@ func TestOnCall(t *testing.T) {
 	must(r.DeleteOverrideWithResponse(ctx, s.Id, o.Id))
 	same(t, "without it", who(nil), &r.ann)
 
-	// So does a new rotation.
+	// So does a new rotation. It does not change the past.
+	f.clock.Advance(time.Hour)
 	later := r.daily()
 	later.StartDate = "2027-01-06"
 	must(r.UpdateScheduleWithResponse(ctx, s.Id, nil, apiclient.ScheduleUpdate{Rotation: &later}))
 	same(t, "before the first handover", who(nil), (*uuid.UUID)(nil))
 
-	for name, when := range map[string]*time.Time{"before now": ptr(at.Add(-time.Second)), "after 90 days": ptr(at.Add(90*24*time.Hour + time.Second))} {
+	same(t, "a minute ago, before the change", who(ptr(at.Add(59*time.Minute))), &r.ann)
+
+	for name, when := range map[string]*time.Time{"before the schedule existed": ptr(at.Add(-time.Second)), "after 90 days": ptr(at.Add(90*24*time.Hour + time.Hour + time.Second))} {
 		got := must(r.GetOnCallWithResponse(ctx, s.Id, &apiclient.GetOnCallParams{At: when}))
 		wantCode(t, name, got.ApplicationproblemJSON400, "malformed_request")
 	}

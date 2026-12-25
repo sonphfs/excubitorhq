@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"errors"
+	"reflect"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -27,6 +28,9 @@ type Schedule struct {
 	Rotation  schedule.Layer
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	// recordedUntil divides the past, which the shift log knows, from the
+	// time in which the rules count.
+	recordedUntil time.Time
 }
 
 // Override puts a user on call from Start up to, but not including, End.
@@ -51,7 +55,7 @@ func toSchedule(row gen.GetScheduleRow, err error) (Schedule, error) {
 			HandoverTime: schedule.TimeOfDay{Hour: minutes / 60, Minute: minutes % 60},
 			Participants: row.Participants,
 		},
-		CreatedAt: row.Schedule.CreatedAt.UTC(), UpdatedAt: row.Schedule.UpdatedAt.UTC(),
+		CreatedAt: row.Schedule.CreatedAt.UTC(), UpdatedAt: row.Schedule.UpdatedAt.UTC(), recordedUntil: row.Schedule.RecordedUntil.UTC(),
 	}, nil
 }
 
@@ -118,15 +122,17 @@ func (s *Store) Schedules(ctx context.Context, organizationID, after string, lim
 
 // UpdateSchedule lets change edit a schedule and stores the result.
 func (s *Store) UpdateSchedule(ctx context.Context, organizationID, id string, now time.Time, change func(*Schedule)) (Schedule, error) {
-	get := func(q *gen.Queries) (Schedule, error) {
-		return toSchedule(q.GetSchedule(ctx, gen.GetScheduleParams{OrganizationID: organizationID, ID: id}))
-	}
+	var before Schedule
 	return update(ctx, s, change, func(q *gen.Queries) (Schedule, error) {
-		if err := lockSchedule(ctx, q, organizationID, id); err != nil {
-			return Schedule{}, err
-		}
-		return get(q)
+		var err error
+		before, err = lockSchedule(ctx, q, organizationID, id)
+		return before, err
 	}, func(q *gen.Queries, v Schedule) (Schedule, error) {
+		if v.TimeZone != before.TimeZone || !reflect.DeepEqual(v.Rotation, before.Rotation) {
+			if err := closeShifts(ctx, q, organizationID, before, now); err != nil {
+				return Schedule{}, err
+			}
+		}
 		err := q.UpdateSchedule(ctx, gen.UpdateScheduleParams{
 			OrganizationID: organizationID, ID: id, TeamID: v.TeamID, Name: v.Name, TimeZone: v.TimeZone, UpdatedAt: now,
 		})
@@ -139,20 +145,28 @@ func (s *Store) UpdateSchedule(ctx context.Context, organizationID, id string, n
 		if err != nil {
 			return Schedule{}, translate(err)
 		}
-		return get(q)
+		return toSchedule(q.GetSchedule(ctx, gen.GetScheduleParams{OrganizationID: organizationID, ID: id}))
 	})
 }
 
-func lockSchedule(ctx context.Context, q *gen.Queries, organizationID, id string) error {
+// lockSchedule keeps every other change of the schedule out until the end of
+// the transaction, and returns the schedule.
+func lockSchedule(ctx context.Context, q *gen.Queries, organizationID, id string) (Schedule, error) {
 	if _, err := q.LockSchedule(ctx, gen.LockScheduleParams{OrganizationID: organizationID, ID: id}); err != nil {
-		return translate(err)
+		return Schedule{}, translate(err)
 	}
-	return nil
+	return toSchedule(q.GetSchedule(ctx, gen.GetScheduleParams{OrganizationID: organizationID, ID: id}))
 }
 
-// DeleteSchedule removes a schedule with its overrides.
-func (s *Store) DeleteSchedule(ctx context.Context, organizationID, id string) error {
-	return deleted(s.queries.DeleteSchedule(ctx, gen.DeleteScheduleParams{OrganizationID: organizationID, ID: id}))
+// DeleteSchedule removes a schedule with its overrides. Its shifts stay in
+// the log.
+func (s *Store) DeleteSchedule(ctx context.Context, organizationID, id string, now time.Time) error {
+	return s.inTx(ctx, func(q *gen.Queries) error {
+		if err := lockAndCloseShifts(ctx, q, organizationID, id, now); err != nil {
+			return err
+		}
+		return deleted(q.DeleteSchedule(ctx, gen.DeleteScheduleParams{OrganizationID: organizationID, ID: id}))
+	})
 }
 
 // CreateOverride stores a new override. The ID and the creation time of o are
@@ -160,7 +174,7 @@ func (s *Store) DeleteSchedule(ctx context.Context, organizationID, id string) e
 func (s *Store) CreateOverride(ctx context.Context, organizationID, scheduleID string, o Override, now time.Time) (Override, error) {
 	err := s.inTx(ctx, func(q *gen.Queries) error {
 		// The lock keeps a second override out until this one is visible.
-		if err := lockSchedule(ctx, q, organizationID, scheduleID); err != nil {
+		if err := lockAndCloseShifts(ctx, q, organizationID, scheduleID, now); err != nil {
 			return err
 		}
 		overlaps, err := q.CountOverlappingOverrides(ctx, gen.CountOverlappingOverridesParams{
@@ -192,32 +206,15 @@ func (s *Store) Overrides(ctx context.Context, organizationID, scheduleID string
 	return all(rows, err, toOverride)
 }
 
-// DeleteOverride removes an override of a schedule.
-func (s *Store) DeleteOverride(ctx context.Context, organizationID, scheduleID, id string) error {
-	return deleted(s.queries.DeleteOverride(ctx, gen.DeleteOverrideParams{OrganizationID: organizationID, ScheduleID: scheduleID, ID: id}))
-}
-
-// Rules returns a schedule in the form of the calculator, with the overrides
-// that matter from one instant to another. The second result has the IDs of
-// these overrides, in the same order.
-func (s *Store) Rules(ctx context.Context, organizationID, id string, from, to time.Time) (schedule.Schedule, []string, error) {
-	v, err := s.Schedule(ctx, organizationID, id)
-	if err != nil {
-		return schedule.Schedule{}, nil, err
-	}
-	rows, err := s.queries.ListOverridesBetween(ctx, gen.ListOverridesBetweenParams{
-		OrganizationID: organizationID, ScheduleID: id, StartsAt: from, EndsAt: to,
+// DeleteOverride removes an override of a schedule. The part of it that has
+// taken place stays in the log.
+func (s *Store) DeleteOverride(ctx context.Context, organizationID, scheduleID, id string, now time.Time) error {
+	return s.inTx(ctx, func(q *gen.Queries) error {
+		if err := lockAndCloseShifts(ctx, q, organizationID, scheduleID, now); err != nil {
+			return err
+		}
+		return deleted(q.DeleteOverride(ctx, gen.DeleteOverrideParams{OrganizationID: organizationID, ScheduleID: scheduleID, ID: id}))
 	})
-	if err != nil {
-		return schedule.Schedule{}, nil, translate(err)
-	}
-	rules := schedule.Schedule{TimeZone: v.TimeZone, Layers: []schedule.Layer{v.Rotation}}
-	var ids []string
-	for _, row := range rows {
-		rules.Overrides = append(rules.Overrides, schedule.Override{Participant: row.UserID, Start: row.StartsAt, End: row.EndsAt})
-		ids = append(ids, row.ID)
-	}
-	return rules, ids, nil
 }
 
 // CanBePaged returns those of the users who have a verified paging channel.

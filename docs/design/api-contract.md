@@ -29,7 +29,7 @@ Compatibility endpoints that follow another vendor's format, such as the PagerDu
 - Shared components: the `Problem` and `FieldError` schemas, one response per error status, the `Cursor`, `Limit` and `Idempotency-Key` parameters, and the `Retry-After` header.
 - `teams`, `users` and `services` with full CRUD: list, create, get, update, delete.
 - `schedules` with full CRUD, and their overrides: list, create, delete. The fields of a rotation are those of the [DST specification](../specs/schedule-dst.md).
-- `/schedules/{schedule_id}/on_call`: who is on call now or at an instant in the next 90 days, with a warning for everyone who has a shift in the next 24 hours and no verified paging channel.
+- `/schedules/{schedule_id}/on_call`: who is on call now or at an instant in the next 90 days, or was on call at one since the schedule was created, with a warning for everyone who has a shift in the next 24 hours and no verified paging channel.
 - The members of a team: list, add or change with `PUT`, remove. A member is a `manager` or a `member`; what a manager may do is decided with EXC-228.
 - The contact methods of a user: list, create, delete. The API adds email addresses only; a Telegram account is linked by its owner (EXC-214). Until EXC-228, every caller of the organization can read them.
 - The three ingest endpoints of task EXC-151 as stubs that return 202: `/ingest/generic`, `/ingest/alertmanager` and `/ingest/grafana`. Their request body is a free-form JSON object.

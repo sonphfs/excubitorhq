@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -50,6 +51,7 @@ func (f inboxFunc) ProcessInbox(context.Context, string, time.Time, int32, func(
 func TestRunCreatesPartitionsEveryHourAndSurvivesErrors(t *testing.T) {
 	fake := clock.NewFake(start)
 	var partitions []time.Time
+	var records []time.Duration
 	ticks := 0
 	e := &Engine{
 		Clock:  fake,
@@ -64,6 +66,13 @@ func TestRunCreatesPartitionsEveryHourAndSurvivesErrors(t *testing.T) {
 		EnsurePartitions: func(_ context.Context, now time.Time) error {
 			partitions = append(partitions, now)
 			return nil
+		},
+		RecordShifts: func(_ context.Context, _ string, now time.Time) (bool, error) {
+			records = append(records, now.Sub(start))
+			if len(records) == 1 {
+				return false, errors.New("the log is broken")
+			}
+			return len(records) == 2, nil
 		},
 	}
 	ctx, stop := context.WithCancel(t.Context())
@@ -80,6 +89,12 @@ func TestRunCreatesPartitionsEveryHourAndSurvivesErrors(t *testing.T) {
 	}
 	if ticks != 4 {
 		t.Errorf("%d ticks, want 4", ticks)
+	}
+	// After the failure nobody looks for a minute, and alerts go on. A
+	// schedule with work is followed by the next one at once.
+	later := time.Hour + 2*time.Second
+	if !slices.Equal(records, []time.Duration{0, later, later}) {
+		t.Errorf("shifts recorded after %v", records)
 	}
 	if len(partitions) != 2 || partitions[1].Sub(partitions[0]) != time.Hour+2*time.Second {
 		t.Errorf("partitions created at %v", partitions)
