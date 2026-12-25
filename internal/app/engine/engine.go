@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package engine turns stored events into notifications. In this first slice
-// every event becomes one message to one chat; grouping, routing and
-// escalation arrive in M1a.
+// Package engine turns stored events into alert groups and notifications.
+// Every change of a group is one message to one chat; routing and escalation
+// arrive later in M1a.
 package engine
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"maps"
@@ -102,12 +101,12 @@ func (e *Engine) decide(ctx context.Context, event store.Event) store.Decision {
 	d := store.Decision{Channel: "telegram", Recipient: e.ChatID}
 	alert, err := e.read(ctx, event)
 	if err == nil {
-		d.Alert, err = json.Marshal(alert)
-	}
-	if err != nil {
+		d.Alert = new(store.Alert(alert))
+	} else {
 		// Someone meant to raise an alarm. A page without a title is better
-		// than no page.
-		d.Alert, d.MappingError = nil, err.Error()
+		// than no page. It has no group, because nothing would close it, and
+		// an open group keeps later pages back.
+		d.MappingError = err.Error()
 		alert = expr.Alert{Status: expr.Firing, Severity: expr.Critical, Title: "An alert arrived that could not be read: " + d.MappingError}
 	}
 	d.Message = message(alert, event.ReceivedAt)

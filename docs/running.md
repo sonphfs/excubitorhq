@@ -1,6 +1,6 @@
 # Run the server
 
-> **Early development version.** Every alert becomes one Telegram message to one fixed chat. There are no teams, schedules, escalation or acknowledgement yet. Do not rely on it to wake anyone.
+> **Early development version.** Every new alert, and its end, becomes one Telegram message to one fixed chat. There are no teams, schedules, escalation or acknowledgement yet. Do not rely on it to wake anyone.
 
 ## Settings
 
@@ -48,7 +48,10 @@ curl -i http://localhost:8080/v1/ingest/generic \
 - `202` means that the alert is committed to the database. It is sent even if the server is killed right after.
 - After no answer, or a status that is not listed here, send the alert again.
 - `413` means that the payload is larger than the limit, and `400` that its JSON is nested deeper than 100 levels. Nothing is stored then, and sending it again does not help. A request has 5 seconds for its headers and 30 seconds in all; after that the answer is `408`, or none.
-- A payload without a `title` is sent too, with a note that it could not be read.
+- The same alert again is counted, not sent. An alert is the same if it has the same `fingerprint`, or without one the same `labels`, or without those the same `title`.
+- Send `"status": "resolved"` with the same fingerprint, labels or title when the problem is over. That sends a message and closes the alert. If the alert comes back, it is sent again.
+- **An alert that is never resolved is sent once and never again.** Nothing but the source can close it until people can (EXC-215).
+- A payload without a `title` is sent too, with a note that it could not be read. This is so each time.
 - `/v1/ingest/alertmanager` and `/v1/ingest/grafana` take the webhooks of Alertmanager and Grafana. One webhook is one alert: a notification group of the tool, which fires as long as one of its members does. Set `EXCUBITOR_INGEST_SOURCE_TYPE` to `alertmanager` or `grafana`, on every replica the same: the token decides how a payload is read, not the path. One server reads one format until integrations can be created through the API, which waits for sign-in (EXC-225).
 - A source that cannot send a header can put the token at the end of the URL: `/v1/ingest/generic/<token>`. Prefer the header, because a proxy can write URLs to its log.
 - A failed send is repeated after 2 seconds, then after longer waits of up to 5 minutes, or as long as Telegram asks. If Telegram answers 400 or 403 (no such chat, bot blocked), the server gives up on that message and logs an error.

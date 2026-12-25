@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-24. This ADR prepares backlog task EXC-094 (milestone M0), which accepts it together with ADR-0006 and ADR-0008 after the project owner approves decision Q7, due 2027-01-15. The implementation is task EXC-158 (M1a). The project has no code and nothing below is measured.
+Proposed, 2026-12-24. This ADR prepares backlog task EXC-094 (milestone M0), which accepts it together with ADR-0006 and ADR-0008 after the project owner approves decision Q7, due 2027-01-15. The implementation came with task EXC-158 (2026-12-25): `internal/store/group.go` and `internal/store/queries/group.sql`. Nothing below is measured.
 
 ## Context
 
@@ -41,9 +41,9 @@ DO UPDATE SET event_count  = alert_group.event_count + 1,
               last_event_at = EXCLUDED.last_event_at;
 ```
 
-"Open" means firing, acknowledged or snoozed. For a firing event the engine applies the reopen rule below first and runs this statement when no group is reopened. The first event sets `event_count` to 1, so 1,000 events give 1,000. Timestamps are parameters, never `now()` ([ADR-0012](0012-time-source-and-simulated-time.md)).
+"Open" means firing, acknowledged or snoozed. For a firing event the engine applies the reopen rule below first and runs this statement when no group is reopened. A group shows the title, the severity and the labels of its last firing event. The first event sets `event_count` to 1, so 1,000 events give 1,000. Timestamps are parameters, never `now()` ([ADR-0012](0012-time-source-and-simulated-time.md)).
 
-**What one event does.** The engine handles each event in one transaction. The outcome depends on the event status and on the newest group with that fingerprint.
+**What one event does.** The engine handles an event, its group and its notification in one transaction, together with up to 99 other events of the integration. The outcome depends on the event status and on the newest group with that fingerprint.
 
 | Event status | An open group exists | Newest group resolved less than 5 minutes before | Otherwise |
 | --- | --- | --- | --- |
@@ -68,7 +68,8 @@ flowchart TD
 
 **Reopen within 5 minutes.**
 
-- The window runs from the group's `resolved_at` to the `received_at` of the new firing event. Both come from PostgreSQL time ([ADR-0012](0012-time-source-and-simulated-time.md)). When the engine is behind, the window can only get longer, never shorter.
+- The window runs from the group's `resolved_at` to the `received_at` of the new firing event. For a resolve by the source, `resolved_at` is the `received_at` of its event, so an engine that is behind changes nothing.
+- A group is reopened only if no other group with the fingerprint is open. Two would be against the index.
 - Reopening changes the existing row back to firing. The partial unique index then covers it again, so a concurrent insert for the same fingerprint cannot create a second group.
 - A reopened group starts a new escalation run. The escalation run is part 2 of the idempotency key, so the new page is not blocked ([ADR-0006](0006-notification-delivery-semantics-and-idempotency-key.md)).
 - The window applies to a resolve by the source and to a resolve by a responder alike.
@@ -78,21 +79,24 @@ flowchart TD
 **Ordering per integration.** Three rules that tests can check:
 
 1. At any moment at most one engine worker processes events of a given integration. Different integrations are processed in parallel.
-2. Within an integration, events are processed in arrival order: by `received_at`, then by event id. Two events whose ingest transactions overlapped in time have no defined order.
+2. Within an integration, events are processed in arrival order: by event id, which the database gives when it stores an event. Two events whose ingest transactions overlapped in time have no defined order.
 3. An event that was committed is never skipped, including one whose ingest transaction committed late.
 
-Proposed mechanism for rule 1: `pg_try_advisory_xact_lock` on a key derived from the integration id, taken at the start of each batch transaction. It is a transaction-level lock, as in [ADR-0005](0005-leaderless-timers-and-periodic-work.md), and works behind PgBouncer in transaction mode. A key collision between two integrations only delays one of them.
+Mechanism for rule 1: the engine locks the row of the integration with `FOR NO KEY UPDATE SKIP LOCKED` at the start of each batch transaction. It works behind PgBouncer in transaction mode. An advisory lock was proposed first; the row lock needs no key and takes the integration and its settings in one query.
 
 Arrival order is the only order. The engine does not reorder events by timestamps inside the payload, because source clocks are not trusted ([ADR-0012](0012-time-source-and-simulated-time.md)).
+
+**A payload that cannot be read** has no fingerprint and no group. Each one pages. In a group, only the first would page until somebody closes the group, and a source with a broken mapping could then hide a real alarm.
 
 **Out of scope here.** Grouping alerts with different fingerprints by label and time window (the second half of A3) is task EXC-306 in M1b. Silences do not change deduplication: `suppressed` is a flag checked when a notification would be created ([ADR-0008](0008-alert-group-state-machine-silence-snooze.md)).
 
 ### Open points
 
 - **How a processed event is marked.** Two candidates. (a) A marker on the event row: no committed event can be skipped, but every event costs one update on `alert_event`. (b) A cursor per integration: one update per batch, but a transaction that commits late can fall behind the cursor and be skipped unless the reader also waits for older transactions to finish. Proposed: (a), because it meets rule 3 with no extra condition. EXC-091 measures the batched inbox; the choice is confirmed or changed with those numbers, which do not exist yet.
-- **Order key.** Rule 2 orders by `received_at`, then by event id. The inbox index of [schema v0](../design/schema-v0.md) orders by event id alone. With several `ingest` replicas the two orders can differ. One of the two must change; EXC-091 and EXC-158 decide.
 - **Batch size.** A setting. Its default comes from EXC-091.
 - **An event that keeps failing.** It blocks only its own integration. Whether it is set aside after a number of attempts is not decided.
+- **A source that never sends a resolve.** Its group stays open, so the same alert does not page again. Until people can resolve a group (EXC-215), nothing else closes it.
+- **Many payloads that cannot be read.** Each pages, so a broken source can send many messages. EXC-357 limits a source, not these messages.
 - **Reopen window per integration.** The sources give one default and do not say whether it can be set per integration.
 
 ## Consequences

@@ -37,7 +37,7 @@ LIMIT @max_rows;
 
 -- name: MarkEventProcessed :exec
 UPDATE alert_event
-SET processed_at = $4, outcome = $5, normalized = $6, mapping_error = $7
+SET processed_at = $4, outcome = $5, normalized = $6, mapping_error = $7, alert_group_id = $8
 WHERE organization_id = $1 AND id = $2 AND received_at = $3;
 
 -- name: ListUnmappableEvents :many
