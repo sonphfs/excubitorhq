@@ -5,12 +5,15 @@
 package ingest
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -25,8 +28,9 @@ import (
 const Path = "/v1/ingest/"
 
 const (
-	// maxPayload is the default body limit of the API contract.
-	maxPayload = 1 << 20
+	// maxDepth is how deep a JSON payload may be nested. Those of
+	// Alertmanager and Grafana have 4 levels.
+	maxDepth = 100
 	// minToken is shorter than every token. It saves a query.
 	minToken = 32
 )
@@ -53,6 +57,8 @@ type Handler struct {
 	Events Events
 	Clock  clock.Clock
 	Logger *slog.Logger
+	// MaxBody is the largest payload in bytes.
+	MaxBody int64
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -81,13 +87,21 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		unavailable(w)
 		return
 	}
-	payload, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPayload))
+	payload, err := io.ReadAll(http.MaxBytesReader(w, r.Body, h.MaxBody))
 	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
-		problem(w, http.StatusRequestEntityTooLarge, "The payload is larger than 1 MiB.")
+		problem(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("The payload is larger than %d bytes.", h.MaxBody))
+		return
+	}
+	if timeout, ok := errors.AsType[net.Error](err); ok && timeout.Timeout() {
+		problem(w, http.StatusRequestTimeout, "The payload did not arrive in time.")
 		return
 	}
 	if err != nil {
 		problem(w, http.StatusBadRequest, "The body could not be read.")
+		return
+	}
+	if tooDeep(payload) {
+		problem(w, http.StatusBadRequest, fmt.Sprintf("The JSON is nested deeper than %d levels.", maxDepth))
 		return
 	}
 
@@ -104,6 +118,32 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
 	_, _ = io.WriteString(w, `{"status":"accepted"}`+"\n") // the event is safe either way
+}
+
+// tooDeep reports whether JSON is nested too deep to be worth reading. Other
+// text is not: the engine refuses it by its first character.
+func tooDeep(payload []byte) bool {
+	text := bytes.TrimLeft(payload, " \t\r\n")
+	if len(text) == 0 || text[0] != '{' && text[0] != '[' {
+		return false
+	}
+	depth, inString := 0, false
+	for i := 0; i < len(text); i++ {
+		switch c := text[i]; {
+		case inString && c == '\\':
+			i++ // the next character does not end the string
+		case c == '"':
+			inString = !inString
+		case inString:
+		case c == '{' || c == '[':
+			if depth++; depth > maxDepth {
+				return true
+			}
+		case c == '}' || c == ']':
+			depth--
+		}
+	}
+	return false
 }
 
 func bearer(r *http.Request) string {

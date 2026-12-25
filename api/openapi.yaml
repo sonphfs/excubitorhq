@@ -1242,8 +1242,12 @@ paths:
       responses:
         '202':
           $ref: '#/components/responses/IngestAccepted'
+        '400':
+          $ref: '#/components/responses/UnreadablePayload'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '408':
+          $ref: '#/components/responses/RequestTimeout'
         '413':
           $ref: '#/components/responses/ContentTooLarge'
         '429':
@@ -1266,8 +1270,12 @@ paths:
       responses:
         '202':
           $ref: '#/components/responses/IngestAccepted'
+        '400':
+          $ref: '#/components/responses/UnreadablePayload'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '408':
+          $ref: '#/components/responses/RequestTimeout'
         '413':
           $ref: '#/components/responses/ContentTooLarge'
         '429':
@@ -1290,8 +1298,12 @@ paths:
       responses:
         '202':
           $ref: '#/components/responses/IngestAccepted'
+        '400':
+          $ref: '#/components/responses/UnreadablePayload'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '408':
+          $ref: '#/components/responses/RequestTimeout'
         '413':
           $ref: '#/components/responses/ContentTooLarge'
         '429':
@@ -1315,8 +1327,12 @@ paths:
       responses:
         '202':
           $ref: '#/components/responses/IngestAccepted'
+        '400':
+          $ref: '#/components/responses/UnreadablePayload'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '408':
+          $ref: '#/components/responses/RequestTimeout'
         '413':
           $ref: '#/components/responses/ContentTooLarge'
         '429':
@@ -1340,8 +1356,12 @@ paths:
       responses:
         '202':
           $ref: '#/components/responses/IngestAccepted'
+        '400':
+          $ref: '#/components/responses/UnreadablePayload'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '408':
+          $ref: '#/components/responses/RequestTimeout'
         '413':
           $ref: '#/components/responses/ContentTooLarge'
         '429':
@@ -1365,8 +1385,12 @@ paths:
       responses:
         '202':
           $ref: '#/components/responses/IngestAccepted'
+        '400':
+          $ref: '#/components/responses/UnreadablePayload'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '408':
+          $ref: '#/components/responses/RequestTimeout'
         '413':
           $ref: '#/components/responses/ContentTooLarge'
         '429':
@@ -1572,6 +1596,18 @@ components:
         The request conflicts with the current state, for example a name that
         is already taken, or a request with the same Idempotency-Key that is
         still running.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    UnreadablePayload:
+      description: The body broke off, or its JSON is nested deeper than 100 levels. Nothing was stored.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    RequestTimeout:
+      description: The body did not arrive in time. Nothing was stored.
       content:
         application/problem+json:
           schema:

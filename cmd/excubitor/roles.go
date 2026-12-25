@@ -101,7 +101,7 @@ func serveIngest(ctx context.Context, c config.Config, s *store.Store, dbClock c
 	}
 	mux := http.NewServeMux()
 	events := ingest.NewBatcher(s)
-	mux.Handle(ingest.Path, &ingest.Handler{Tokens: s, Events: events, Clock: dbClock, Logger: logger})
+	mux.Handle(ingest.Path, &ingest.Handler{Tokens: s, Events: events, Clock: dbClock, Logger: logger, MaxBody: c.IngestMaxBody})
 	logger.Info("listening", "address", listener.Addr().String())
 
 	ctx, cancel := context.WithCancel(ctx)

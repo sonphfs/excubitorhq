@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/url"
 	"slices"
+	"strconv"
 
 	"github.com/sonphfs/excubitorhq/internal/app"
 	"github.com/sonphfs/excubitorhq/internal/notify/telegram"
@@ -20,7 +21,8 @@ const (
 	DatabaseURL      = "EXCUBITOR_DATABASE_URL"
 	DatabasePollOnly = "EXCUBITOR_DATABASE_POLL_ONLY"
 	ListenAddress    = "EXCUBITOR_LISTEN_ADDRESS"
-	IngestToken      = "EXCUBITOR_INGEST_TOKEN"       //nolint:gosec // the name of the variable, not a token
+	IngestToken      = "EXCUBITOR_INGEST_TOKEN" //nolint:gosec // the name of the variable, not a token
+	IngestMaxBody    = "EXCUBITOR_INGEST_MAX_BODY_BYTES"
 	TelegramBotToken = "EXCUBITOR_TELEGRAM_BOT_TOKEN" //nolint:gosec // the name of the variable, not a token
 	TelegramChatID   = "EXCUBITOR_TELEGRAM_CHAT_ID"
 	TelegramAPI      = "EXCUBITOR_TELEGRAM_API_URL"
@@ -33,6 +35,7 @@ const (
 const Help = "  " + DatabaseURL + "\n    \tPostgreSQL, for example postgres://user:password@localhost:5432/excubitor\n" +
 	"  " + DatabasePollOnly + "\n    \ttrue if the database is behind PgBouncer in transaction mode (default \"false\")\n" +
 	"  " + IngestToken + "\n    \ttoken that alert sources send, at least 32 characters (role ingest)\n" +
+	"  " + IngestMaxBody + "\n    \tlargest payload of an alert source, from 1024 to 16777216 (default \"1048576\", 1 MiB)\n" +
 	"  " + TelegramBotToken + "\n    \ttoken of the Telegram bot (role notifier)\n" +
 	"  " + TelegramChatID + "\n    \tTelegram chat that receives every alert (role engine)\n" +
 	"  " + ListenAddress + "\n    \taddress of the server for alert sources (default \":8080\")\n" +
@@ -41,7 +44,12 @@ const Help = "  " + DatabaseURL + "\n    \tPostgreSQL, for example postgres://us
 	"  " + LogLevel + "\n    \tdebug, info, warn or error (default \"info\")\n" +
 	"  " + LogFormat + "\n    \tjson or text (default \"json\")\n"
 
-const minTokenLength = 32
+const (
+	minTokenLength = 32
+	minBody        = 1 << 10
+	defaultBody    = 1 << 20
+	maxBody        = 16 << 20
+)
 
 // Config holds the settings of one process.
 type Config struct {
@@ -49,6 +57,7 @@ type Config struct {
 	DatabasePollOnly bool
 	ListenAddress    string
 	IngestToken      string
+	IngestMaxBody    int64
 	TelegramBotToken string
 	TelegramChatID   string
 	TelegramAPI      string
@@ -64,6 +73,7 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 		DatabaseURL:      getenv(DatabaseURL),
 		ListenAddress:    getenv(ListenAddress),
 		IngestToken:      getenv(IngestToken),
+		IngestMaxBody:    defaultBody,
 		TelegramBotToken: getenv(TelegramBotToken),
 		TelegramChatID:   getenv(TelegramChatID),
 		TelegramAPI:      getenv(TelegramAPI),
@@ -93,6 +103,12 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 	require(c.TelegramBotToken, TelegramBotToken, app.Notifier)
 	if c.IngestToken != "" && len(c.IngestToken) < minTokenLength {
 		problems = append(problems, fmt.Errorf("%s must have at least %d characters", IngestToken, minTokenLength))
+	}
+	if text := getenv(IngestMaxBody); text != "" {
+		var err error
+		if c.IngestMaxBody, err = strconv.ParseInt(text, 10, 64); err != nil || c.IngestMaxBody < minBody || c.IngestMaxBody > maxBody {
+			problems = append(problems, fmt.Errorf("%s must be a number from %d to %d", IngestMaxBody, minBody, maxBody))
+		}
 	}
 	if u, err := url.Parse(c.TelegramAPI); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
 		problems = append(problems, fmt.Errorf("%s is not an http or https URL", TelegramAPI))

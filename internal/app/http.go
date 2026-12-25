@@ -13,13 +13,21 @@ import (
 // shutdownTimeout is how long open requests may take after a stop signal.
 const shutdownTimeout = 20 * time.Second
 
+// readLimits is how long a client may take to send the headers of a request,
+// and all of it. A slow client holds a connection no longer than that.
+type readLimits struct{ headers, request time.Duration }
+
 // ServeHTTP answers requests until ctx ends. Then it accepts no new ones and
 // waits for those that have begun.
 func ServeHTTP(ctx context.Context, listener net.Listener, handler http.Handler) error {
+	return serveHTTP(ctx, listener, handler, readLimits{headers: 5 * time.Second, request: 30 * time.Second})
+}
+
+func serveHTTP(ctx context.Context, listener net.Listener, handler http.Handler, limits readLimits) error {
 	server := &http.Server{
 		Handler:           handler,
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       30 * time.Second,
+		ReadHeaderTimeout: limits.headers,
+		ReadTimeout:       limits.request,
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		MaxHeaderBytes:    64 << 10,
