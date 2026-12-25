@@ -32,7 +32,7 @@ Each role has:
 
 A role that panics, or returns before the server stops, is logged and started again after a wait that doubles from 1 to 30 seconds. This restart rule is proposed; the sources ask only for the boundary.
 
-Connection budgets per role are a separate decision (ADR-0011, planned). The proposal is 24 connections per replica; it will be tuned by benchmark.
+Connection budgets per role are a separate decision ([ADR-0011](0011-listen-notify-pgbouncer-and-connection-budget.md)). The proposal is 24 connections per replica; it will be tuned by benchmark.
 
 ## Consequences
 

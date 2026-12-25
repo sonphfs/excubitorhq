@@ -29,9 +29,31 @@ The server speaks plain HTTP. Put a reverse proxy with TLS in front of it before
 In transaction mode PgBouncer gives every transaction another connection. Set `EXCUBITOR_DATABASE_POLL_ONLY=true` for `excubitor serve`. The server then keeps no state in a connection:
 
 - The loops look for work once a second and are not woken in between. An alert can reach Telegram up to about 2 seconds later than without PgBouncer.
-- The server cannot set its limit of 10 seconds for a statement. Set it yourself: `ALTER ROLE excubitor SET statement_timeout = '10s'`.
+- The server cannot set its limits for a statement ([below](#connections-to-postgresql)). Set it yourself: `ALTER ROLE excubitor SET statement_timeout = '10s'`.
 
 `excubitor migrate` needs a direct connection to PostgreSQL. It limits how long it waits for a lock, with a setting that PgBouncer refuses.
+
+## Connections to PostgreSQL
+
+Each role has its own connections and its own limit for a statement, so a slow query of one role cannot hold up another. One process with all roles uses up to 24 connections:
+
+| Role | Connections | Limit for a statement |
+| --- | ---: | --- |
+| `ingest` | 8 | 5 s |
+| `engine` | 6 | 10 s |
+| `notifier` | 4 | 5 s |
+| `api` | 6 | 10 s |
+
+Plan for one replica more than you run, because during an upgrade the old and the new one can overlap:
+
+| Replicas | In use, up to | During an upgrade, one replica at a time |
+| ---: | ---: | ---: |
+| 1 | 24 | 48 |
+| 2 | 48 | 72 |
+| 3 | 72 | 96 |
+| 4 | 96 | 120 |
+
+PostgreSQL allows 100 connections by default and keeps 3 of them for superusers. `excubitor migrate`, backups and your own sessions need some too. So the default is enough for 2 replicas. For more, raise `max_connections` or use PgBouncer. The numbers are a proposal that no benchmark has confirmed ([ADR-0011](adr/0011-listen-notify-pgbouncer-and-connection-budget.md)).
 
 ## Start it and send an alert
 

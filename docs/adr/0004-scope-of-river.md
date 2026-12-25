@@ -82,7 +82,7 @@ type Registry interface {
 
 ### Open points
 
-- Which role runs the River workers and which connection pool they use. [ADR-0002](0002-process-topology-four-roles.md) gives each role its own pool and does not place River. To be settled with ADR-0011 (planned).
+- Which role runs the River workers and which connection pool they use. [ADR-0002](0002-process-topology-four-roles.md) gives each role its own pool and does not place River. To be settled with [ADR-0011](0011-listen-notify-pgbouncer-and-connection-budget.md) (planned).
 - Whether River v0.51.3 runs correctly without `LISTEN/NOTIFY`, behind PgBouncer in transaction mode. Not verified. The hot path does not depend on the answer; background work does.
 - Rule 2 against [ADR-0015](0015-package-structure-and-dependency-rules.md). That ADR lets every package use the `platform/queue` interface and does not forbid it for the hot path role packages. Whether `engine` may enqueue a background job in its own transaction, for example an outbound webhook, decides which of the two rules changes.
 - `pgx.Tx` in `EnqueueTx`. Rule 4 of ADR-0015 forbids importing pgx outside `store`, `platform/db` and `platform/queue`, so a caller could not name the transaction type. The sketch may have to take a transaction type owned by `store`.

@@ -38,9 +38,7 @@ func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metri
 	return func(ctx context.Context) error {
 		ctx, cancel := context.WithCancel(ctx) // ends db.Hints when the role fails
 		defer cancel()
-		pool, err := db.Open(ctx, c.DatabaseURL, db.Options{
-			Name: string(name), MaxConns: 10, StatementTimeout: 10 * time.Second, PollOnly: c.DatabasePollOnly,
-		})
+		pool, err := db.Open(ctx, c.DatabaseURL, poolOptions(name, c))
 		if err != nil {
 			return err
 		}
