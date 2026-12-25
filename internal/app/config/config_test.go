@@ -23,16 +23,16 @@ func TestLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.ListenAddress != ":8080" || c.TelegramAPI != "https://api.telegram.org" ||
-		c.InternalAddress != "127.0.0.1:9464" || c.LogLevel != slog.LevelInfo || c.LogText || c.DatabasePollOnly || c.IngestMaxBody != 1<<20 || c.IngestSourceType != "generic" {
+		c.InternalAddress != "127.0.0.1:9464" || c.LogLevel != slog.LevelInfo || c.LogText || c.DatabasePollOnly || c.IngestMaxBody != 1<<20 || c.EventRetention != 90 || c.IngestSourceType != "generic" {
 		t.Errorf("defaults = %+v", c)
 	}
 
 	// Every problem is named at once, and no value is shown.
-	_, err = Load(from(map[string]string{IngestToken: "short-secret", TelegramAPI: "ftp://x", LogLevel: "loud", LogFormat: "xml", DatabasePollOnly: "1", IngestMaxBody: "1023", IngestSourceType: "nagios"}), app.AllRoles())
+	_, err = Load(from(map[string]string{IngestToken: "short-secret", TelegramAPI: "ftp://x", LogLevel: "loud", LogFormat: "xml", DatabasePollOnly: "1", IngestMaxBody: "1023", EventRetention: "0", IngestSourceType: "nagios"}), app.AllRoles())
 	if err == nil {
 		t.Fatal("wrong settings were accepted")
 	}
-	for _, name := range []string{DatabaseURL, IngestToken, TelegramBotToken, TelegramChatID, TelegramAPI, LogLevel, LogFormat, DatabasePollOnly, IngestMaxBody, IngestSourceType} {
+	for _, name := range []string{DatabaseURL, IngestToken, TelegramBotToken, TelegramChatID, TelegramAPI, LogLevel, LogFormat, DatabasePollOnly, IngestMaxBody, IngestSourceType, EventRetention} {
 		if !strings.Contains(err.Error(), name) {
 			t.Errorf("the error does not name %s: %v", name, err)
 		}
@@ -60,7 +60,7 @@ func TestLoad(t *testing.T) {
 }
 
 func TestHelpNamesEveryVariable(t *testing.T) {
-	for _, name := range []string{DatabaseURL, ListenAddress, IngestToken, TelegramBotToken, TelegramChatID, TelegramAPI, InternalAddress, LogLevel, LogFormat, DatabasePollOnly, IngestMaxBody, IngestSourceType} {
+	for _, name := range []string{DatabaseURL, ListenAddress, IngestToken, TelegramBotToken, TelegramChatID, TelegramAPI, InternalAddress, LogLevel, LogFormat, DatabasePollOnly, IngestMaxBody, IngestSourceType, EventRetention} {
 		if !strings.Contains(Help, name) {
 			t.Errorf("the help text lacks %s", name)
 		}

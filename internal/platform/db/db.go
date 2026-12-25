@@ -64,18 +64,3 @@ func TimeSource(pool *pgxpool.Pool) clock.Source {
 		return now, err
 	}
 }
-
-// daysAhead is how many future days always have a partition (ADR-0010).
-const daysAhead = 7
-
-// EnsurePartitions creates the missing partitions of alert_event for the UTC
-// day of now and the 7 days after it. It is safe to repeat.
-func EnsurePartitions(ctx context.Context, pool *pgxpool.Pool, now time.Time) error {
-	for i := range daysAhead + 1 {
-		day := now.UTC().AddDate(0, 0, i).Format(time.DateOnly)
-		if _, err := pool.Exec(ctx, "SELECT alert_event_create_partition($1::text::date)", day); err != nil {
-			return fmt.Errorf("create the alert_event partition of %s: %w", day, err)
-		}
-	}
-	return nil
-}

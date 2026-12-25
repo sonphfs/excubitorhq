@@ -54,9 +54,6 @@ func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metri
 			return fmt.Errorf("read the time of the database: %w", err)
 		}
 		s := store.New(pool)
-		ensurePartitions := func(ctx context.Context, now time.Time) error {
-			return db.EnsurePartitions(ctx, pool, now)
-		}
 		hints := func(channel string) <-chan struct{} {
 			if c.DatabasePollOnly {
 				return nil
@@ -67,7 +64,7 @@ func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metri
 		switch name {
 		case app.Ingest:
 			// An event of a day without a partition cannot be stored.
-			if err := ensurePartitions(ctx, dbClock.Now()); err != nil {
+			if err := db.EnsurePartitions(ctx, pool, dbClock.Now()); err != nil {
 				return err
 			}
 			if err := s.EnsureDefault(ctx, c.IngestSourceType, dbClock.Now()); err != nil {
@@ -80,7 +77,12 @@ func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metri
 		case app.Engine:
 			return (&engine.Engine{
 				Inbox: s, Clock: dbClock, Logger: logger.With("component", "inbox"), Status: status, OrganizationID: store.Default.OrganizationID,
-				ChatID: c.TelegramChatID, EnsurePartitions: ensurePartitions, RecordShifts: s.RecordShifts, Hints: hints(db.InboxChannel),
+				ChatID: c.TelegramChatID, RecordShifts: s.RecordShifts, Hints: hints(db.InboxChannel),
+				MaintainPartitions: func(ctx context.Context, now time.Time) error {
+					state, err := db.MaintainPartitions(ctx, pool, now, c.EventRetention)
+					reportPartitions(state, metrics, logger.With("component", "inbox"))
+					return err
+				},
 			}).Run(ctx)
 		case app.Notifier:
 			return (&notifier.Notifier{
@@ -91,6 +93,19 @@ func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metri
 		default:
 			return fmt.Errorf("the role %s has no work", name)
 		}
+	}
+}
+
+func reportPartitions(state *db.Partitions, metrics *obs.Metrics, logger *slog.Logger) {
+	if state == nil {
+		return // unknown; the metrics keep what was true last
+	}
+	metrics.SetPartitions(state.TomorrowMissing, len(state.Overdue))
+	if len(state.Dropped) > 0 {
+		logger.Info("old events deleted", "partitions", state.Dropped)
+	}
+	if len(state.Overdue) > 0 {
+		logger.Warn("old events not deleted", "partitions", state.Overdue)
 	}
 }
 

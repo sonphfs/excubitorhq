@@ -305,3 +305,25 @@ func TestReadinessWithoutADatabase(t *testing.T) {
 		t.Errorf("/readyz: status %d %s, want 503 naming the engine", status, body)
 	}
 }
+
+// The setting of EXC-159 reaches the engine, and its metrics are served.
+func TestTheServerDropsOldPartitions(t *testing.T) {
+	t.Parallel()
+	databaseURL := dbtest.New(t)
+	pool := dbtest.Open(t, databaseURL)
+	count := func() (count int) {
+		if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM pg_inherits WHERE inhparent = 'alert_event'::regclass").Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		return count
+	}
+	if _, err := pool.Exec(t.Context(), "SELECT alert_event_create_partition(($1::timestamptz AT TIME ZONE 'UTC')::date - g) FROM generate_series(5, 7) AS g", clock.NewSystem().Now()); err != nil {
+		t.Fatal(err)
+	}
+	_, telegramURL := startTelegram(t)
+	s := startServer(t, databaseURL, telegramURL, "engine", config.EventRetention+"=5") // 5 days ago has not ended 5 days ago
+	waitUntil(t, "the old partitions are dropped", func() bool {
+		_, body := get(t, "http://"+s.internal+"/metrics")
+		return count() == 9 && strings.Contains(body, "excubitor_inbox_partition_missing 0\n") && strings.Contains(body, "excubitor_inbox_overdue_partitions 0\n")
+	})
+}

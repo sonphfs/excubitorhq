@@ -163,6 +163,8 @@ This is the first table of hot path metrics. Task EXC-267 implements every row a
 | `excubitor_inbox_oldest_pending_age_seconds` | gauge | none | Age of the oldest unprocessed `alert_event` row; 0 when the inbox is empty | |
 | `excubitor_inbox_events_processed_total` | counter | `result` | Events the engine finished: `applied`, `unmappable` (stored but the payload could not be mapped, A2), `error` | |
 | `excubitor_inbox_processing_delay_seconds` | histogram | none | Time from `received_at` to the end of the transaction that processed the event | `hot_path` |
+| `excubitor_inbox_partition_missing` | gauge, 0 or 1 | none | 1 when `alert_event` has no partition for tomorrow, UTC. Ingest stops at midnight then ([ADR-0010](adr/0010-partitioning-and-retention-of-alert-event.md)) | |
+| `excubitor_inbox_overdue_partitions` | gauge | none | Partitions past the retention time that could not be dropped, because of an unprocessed event or a lock | |
 
 ### Engine and timers
 
@@ -210,7 +212,6 @@ These metrics are required by other backlog tasks. Their names are reserved here
 | --- | --- | --- |
 | `excubitor_canary_runs_total` with `result`, `excubitor_canary_last_success_timestamp_seconds` | EXC-355 (SLI 5) | M1b |
 | `excubitor_deadman_configured` (0 or 1) | EXC-355: a missing dead-man configuration is visible as a metric | M1b |
-| `excubitor_inbox_partition_missing` (0 or 1) | EXC-159: a missing partition for tomorrow | M1a |
 | `excubitor_chat_lease_held` (0 or 1 per process) | EXC-361: who holds the Telegram lease, without a label per replica | M1b |
 | `excubitor_clock_skew_seconds` | EXC-544: process clock compared with PostgreSQL time | M1c |
 

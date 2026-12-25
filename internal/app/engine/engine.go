@@ -24,10 +24,10 @@ const (
 	pollInterval      = time.Second // ADR-0003
 	batchSize         = 100
 	partitionInterval = time.Hour // ADR-0010
-	// Alerts go first: a tick records few schedules, and a failure to record
-	// waits a while.
+	// Alerts go first: a tick records few schedules, and what fails waits a
+	// while.
 	schedulesPerTick = 20
-	recordPause      = time.Minute
+	retryPause       = time.Minute
 )
 
 // Inbox is the part of the store that the engine uses.
@@ -45,8 +45,9 @@ type Engine struct {
 	OrganizationID string
 	ChatID         string // the Telegram chat that receives every alert
 
-	// EnsurePartitions creates the partitions for the coming days.
-	EnsurePartitions func(ctx context.Context, now time.Time) error
+	// MaintainPartitions creates the partitions for the coming days and drops
+	// the old ones.
+	MaintainPartitions func(ctx context.Context, now time.Time) error
 	// RecordShifts stores the shifts of one schedule that have ended. It
 	// returns false if there was nothing to do.
 	RecordShifts func(ctx context.Context, organizationID string, now time.Time) (bool, error)
@@ -58,12 +59,6 @@ type Engine struct {
 func (e *Engine) Run(ctx context.Context) error {
 	var nextPartitions, nextShifts time.Time
 	return app.Loop(ctx, e.Clock, pollInterval, e.Hints, e.Logger, e.Status, func(ctx context.Context, now time.Time) error {
-		if !now.Before(nextPartitions) {
-			if err := e.EnsurePartitions(ctx, now); err != nil {
-				return err
-			}
-			nextPartitions = now.Add(partitionInterval)
-		}
 		for {
 			count, err := e.Inbox.ProcessInbox(ctx, e.OrganizationID, now, batchSize, func(event store.Event) store.Decision {
 				return e.decide(ctx, event)
@@ -76,12 +71,19 @@ func (e *Engine) Run(ctx context.Context) error {
 			}
 			e.Logger.Info("events processed", "organization_id", e.OrganizationID, "count", count)
 		}
+		// The rest is no reason to hold up alerts. It is tried again later.
+		if !now.Before(nextPartitions) {
+			nextPartitions = now.Add(partitionInterval)
+			if err := e.MaintainPartitions(ctx, now); err != nil {
+				e.Logger.Error("partitions not maintained", "error", err.Error())
+				nextPartitions = now.Add(retryPause)
+			}
+		}
 		if !now.Before(nextShifts) {
 			if err := e.recordShifts(ctx, now); err != nil {
-				// The log catches up later, because the rules do not change
-				// without it. That is no reason to hold up alerts.
+				// The rules do not change without the log, so it can catch up.
 				e.Logger.Error("shifts not recorded", "organization_id", e.OrganizationID, "error", err.Error())
-				nextShifts = now.Add(recordPause)
+				nextShifts = now.Add(retryPause)
 			}
 		}
 		return nil

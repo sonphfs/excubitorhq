@@ -11,7 +11,7 @@ import (
 )
 
 const getUnmappableEvent = `-- name: GetUnmappableEvent :one
-SELECT id, received_at, content_type, payload_size, mapping_error, raw_payload
+SELECT id, received_at, content_type, payload_size, mapping_error, raw_payload, body_event_id
 FROM alert_event
 WHERE organization_id = $1 AND integration_id = $2 AND outcome = 'unmappable' AND id = $3
 `
@@ -29,6 +29,7 @@ type GetUnmappableEventRow struct {
 	PayloadSize  int32
 	MappingError *string
 	RawPayload   []byte
+	BodyEventID  *int64
 }
 
 func (q *Queries) GetUnmappableEvent(ctx context.Context, arg GetUnmappableEventParams) (GetUnmappableEventRow, error) {
@@ -41,6 +42,7 @@ func (q *Queries) GetUnmappableEvent(ctx context.Context, arg GetUnmappableEvent
 		&i.PayloadSize,
 		&i.MappingError,
 		&i.RawPayload,
+		&i.BodyEventID,
 	)
 	return i, err
 }
@@ -49,43 +51,75 @@ const insertEvents = `-- name: InsertEvents :many
 
 WITH added AS (
     INSERT INTO alert_event
-        (organization_id, integration_id, received_at, content_type, payload_size, payload_hash, raw_payload)
+        (organization_id, integration_id, received_at, content_type, payload_size, payload_hash, raw_payload, body_event_id)
     SELECT
-        $1, unnest($2::uuid[]), unnest($3::timestamptz[]), nullif(unnest($4::text[]), ''),
-        unnest($5::integer[]), unnest($6::bytea[]), unnest($7::bytea[])
-    RETURNING id
+        $1, m.integration_id, m.received_at, m.content_type, m.payload_size, m.payload_hash,
+        CASE WHEN m.body_event_id IS NULL THEN m.raw_payload END, m.body_event_id
+    FROM (
+        SELECT
+            n.position, n.integration_id, n.received_at, n.content_type, n.payload_size, n.payload_hash, n.raw_payload,
+            (
+                SELECT b.id
+                FROM alert_event AS b
+                WHERE b.organization_id = $1 AND b.id = n.body_event_id AND b.received_at = n.body_received_at
+                  AND b.received_at >= $2::timestamptz AND b.received_at < $3::timestamptz
+                  AND b.integration_id = n.integration_id AND b.payload_hash = n.payload_hash AND b.raw_payload IS NOT NULL
+            ) AS body_event_id
+        FROM (
+            SELECT
+                generate_series(1, cardinality($4::uuid[])) AS position,
+                unnest($4::uuid[]) AS integration_id, unnest($5::timestamptz[]) AS received_at,
+                nullif(unnest($6::text[]), '') AS content_type, unnest($7::integer[]) AS payload_size,
+                unnest($8::bytea[]) AS payload_hash, unnest($9::bytea[]) AS raw_payload,
+                unnest($10::bigint[]) AS body_event_id, unnest($11::timestamptz[]) AS body_received_at
+        ) AS n
+    ) AS m
+    ORDER BY m.position
+    RETURNING id, body_event_id
 )
-SELECT added.id, pg_notify('excubitor_inbox', '')::text AS hint FROM added ORDER BY added.id
+SELECT added.id, (added.body_event_id IS NULL)::boolean AS holds_body, pg_notify('excubitor_inbox', '')::text AS hint FROM added ORDER BY added.id
 `
 
 type InsertEventsParams struct {
 	OrganizationID string
+	BodiesFrom     time.Time
+	BodiesUntil    time.Time
 	IntegrationIds []string
 	ReceivedAt     []time.Time
 	ContentTypes   []string
 	PayloadSizes   []int32
 	PayloadHashes  [][]byte
 	RawPayloads    [][]byte
+	BodyEventIds   []int64
+	BodyReceivedAt []time.Time
 }
 
 type InsertEventsRow struct {
-	ID   int64
-	Hint string
+	ID        int64
+	HoldsBody bool
+	Hint      string
 }
 
 // SPDX-License-Identifier: Apache-2.0
 // Each array has one value per event. The IDs follow the order of the arrays.
+// An event whose payload is in an earlier row of the same day points to that
+// row (ADR-0010). body_event_ids has a guess for each event, 0 for none; a
+// wrong one has no effect. The bounds let PostgreSQL plan for one partition.
 // The notification wakes the engine (ADR-0003). PostgreSQL delivers it when
 // the transaction commits.
 func (q *Queries) InsertEvents(ctx context.Context, arg InsertEventsParams) ([]InsertEventsRow, error) {
 	rows, err := q.db.Query(ctx, insertEvents,
 		arg.OrganizationID,
+		arg.BodiesFrom,
+		arg.BodiesUntil,
 		arg.IntegrationIds,
 		arg.ReceivedAt,
 		arg.ContentTypes,
 		arg.PayloadSizes,
 		arg.PayloadHashes,
 		arg.RawPayloads,
+		arg.BodyEventIds,
+		arg.BodyReceivedAt,
 	)
 	if err != nil {
 		return nil, err
@@ -94,7 +128,52 @@ func (q *Queries) InsertEvents(ctx context.Context, arg InsertEventsParams) ([]I
 	var items []InsertEventsRow
 	for rows.Next() {
 		var i InsertEventsRow
-		if err := rows.Scan(&i.ID, &i.Hint); err != nil {
+		if err := rows.Scan(&i.ID, &i.HoldsBody, &i.Hint); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEventBodies = `-- name: ListEventBodies :many
+SELECT id, raw_payload
+FROM alert_event
+WHERE organization_id = $1 AND id = ANY ($2::bigint[])
+  AND received_at >= $3 AND received_at < $4
+`
+
+type ListEventBodiesParams struct {
+	OrganizationID string
+	Ids            []int64
+	ReceivedFrom   time.Time
+	ReceivedUntil  time.Time
+}
+
+type ListEventBodiesRow struct {
+	ID         int64
+	RawPayload []byte
+}
+
+// Returns the payloads that later events of the same days point to.
+func (q *Queries) ListEventBodies(ctx context.Context, arg ListEventBodiesParams) ([]ListEventBodiesRow, error) {
+	rows, err := q.db.Query(ctx, listEventBodies,
+		arg.OrganizationID,
+		arg.Ids,
+		arg.ReceivedFrom,
+		arg.ReceivedUntil,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListEventBodiesRow
+	for rows.Next() {
+		var i ListEventBodiesRow
+		if err := rows.Scan(&i.ID, &i.RawPayload); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -160,7 +239,7 @@ func (q *Queries) ListUnmappableEvents(ctx context.Context, arg ListUnmappableEv
 }
 
 const listUnprocessedEvents = `-- name: ListUnprocessedEvents :many
-SELECT id, received_at, raw_payload
+SELECT id, received_at, raw_payload, body_event_id
 FROM alert_event
 WHERE organization_id = $1 AND integration_id = $2 AND processed_at IS NULL
 ORDER BY id
@@ -174,9 +253,10 @@ type ListUnprocessedEventsParams struct {
 }
 
 type ListUnprocessedEventsRow struct {
-	ID         int64
-	ReceivedAt time.Time
-	RawPayload []byte
+	ID          int64
+	ReceivedAt  time.Time
+	RawPayload  []byte
+	BodyEventID *int64
 }
 
 func (q *Queries) ListUnprocessedEvents(ctx context.Context, arg ListUnprocessedEventsParams) ([]ListUnprocessedEventsRow, error) {
@@ -188,7 +268,12 @@ func (q *Queries) ListUnprocessedEvents(ctx context.Context, arg ListUnprocessed
 	var items []ListUnprocessedEventsRow
 	for rows.Next() {
 		var i ListUnprocessedEventsRow
-		if err := rows.Scan(&i.ID, &i.ReceivedAt, &i.RawPayload); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.ReceivedAt,
+			&i.RawPayload,
+			&i.BodyEventID,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

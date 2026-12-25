@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-24. This ADR prepares backlog task EXC-098 (milestone M0), which depends on the write-load spike EXC-091. The spike has not run, so no measurement exists yet. The table is created in EXC-111 (M0) and the maintenance is built in EXC-159 (M1a). The project has no code.
+Proposed, 2026-12-24. This ADR prepares backlog task EXC-098 (milestone M0), which depends on the write-load spike EXC-091. The table came with EXC-111 (M0), and the maintenance with EXC-159 (2026-12-25): `internal/platform/db/partitions.go` and `internal/store/bodies.go`. The behaviour under ingest load is not measured.
 
 ## Context
 
@@ -25,19 +25,20 @@ The size of the problem can only be estimated. The capacity profiles assume a 2 
 **Created 7 days ahead.**
 
 - At any moment partitions exist for today and for each of the next 7 UTC days.
-- One idempotent routine, "ensure partitions", creates the missing ones. It runs in the `migrate` command, at the start of `serve` before ingest reports ready, and then as periodic work of the `engine` role under `pg_try_advisory_xact_lock` ([ADR-0005](0005-leaderless-timers-and-periodic-work.md)). Proposed period: once per hour.
+- One idempotent routine, "ensure partitions", creates the missing ones. It runs in the `migrate` command, at the start of `serve` before ingest reports ready, and then as periodic work of the `engine` role, once per hour, or after a minute if it failed. An advisory lock in the transaction keeps two replicas apart ([ADR-0005](0005-leaderless-timers-and-periodic-work.md)).
 - It does not run through River ([ADR-0004](0004-scope-of-river.md)): a missing partition stops ingest.
 - It takes the date from the `Clock`, so a test can advance 100 days (EXC-159).
-- A metric reports how many future days have a partition. A missing partition for tomorrow raises a warning (EXC-159). With 7 days of lead, an operator has days to react.
+- The metric `excubitor_inbox_partition_missing` is 1 when tomorrow has no partition. With 7 days of lead, an operator has days to react.
 
 **Removed by dropping the partition.**
 
-- A partition is removed when its whole day is older than the retention period. A row therefore lives between 90 and 91 days with the default setting.
+- A partition is removed when its whole day is older than the retention period, `EXCUBITOR_EVENT_RETENTION_DAYS`. A row therefore lives between 90 and 91 days with the default setting.
 - Retention never uses `DELETE` on `alert_event`.
-- The routine refuses to drop a partition that still holds an unprocessed event, and reports it with a metric (proposed).
-- Proposed procedure, to keep ingest from waiting on a lock: detach the partition with `DETACH PARTITION ... CONCURRENTLY`, then drop the detached table. New partitions are created as a standalone table and then attached. Every step uses a short `lock_timeout` and is retried on the next run ([ADR-0031](0031-database-migrations.md)).
+- The routine refuses to drop a partition that still holds an unprocessed event, and reports it with the metric `excubitor_inbox_overdue_partitions`.
+- A drop is a plain `DROP TABLE` in a transaction with a `lock_timeout` of 1 second. It needs a lock that stops ingest, so new alerts can wait up to that long. If it does not get the lock, it is tried again after a minute. `DETACH PARTITION ... CONCURRENTLY` would not stop ingest, but it cannot run in a transaction, and when it is interrupted it leaves a half-detached partition that somebody has to finish.
+- A new partition is created as a table of its own and then attached. This does not wait for open transactions and does not stop ingest, which `CREATE TABLE ... PARTITION OF` does.
 
-The lock behaviour of these statements is taken from the PostgreSQL documentation. It has not been tried under ingest load. That trial is the partition drop spike, which the backlog moves to M1a (EXC-098, EXC-159).
+Tests check both with an open transaction that has written to `alert_event`. They were not tried under ingest load (EXC-098).
 
 **No foreign key points in.**
 
@@ -47,7 +48,7 @@ The lock behaviour of these statements is taken from the PostgreSQL documentatio
 - Every key of `alert_event` contains `received_at`, because PostgreSQL requires the partition key in a unique key. The primary key is (`organization_id`, `id`, `received_at`), which follows rule S3 of [ADR-0009](0009-multi-tenancy.md).
 - A read of one event always gives `received_at`, so that only one partition is searched.
 
-**Repeated content stores only a hash.** The sources state this in one sentence (D13, EXC-159). The detail below is proposed.
+**Repeated content stores only a hash.** The sources state this in one sentence (D13, EXC-159).
 
 | Point | Rule |
 | --- | --- |
@@ -58,25 +59,24 @@ The lock behaviour of these statements is taken from the PostgreSQL documentatio
 | Same partition only | A hash-only row never points into another partition. The body and every row that depends on it are dropped together |
 | Safe direction | Detection is best effort. A missed repeat stores the body again. A row never points to a body that is not committed |
 
-The saving depends on how often sources repeat an identical body. It is not measured.
+**How ingest finds a repeat.** Each `ingest` process remembers the rows that hold the last payloads of the day, up to 10,000. An insert names the remembered row, and the database uses it only if it still exists with the same hash, integration and day. A process that has restarted, another replica, or a second copy in the same batch stores the body again. An index on the hash would find every repeat, but every insert would pay for it. The check in the database matters after a failover to a standby that was behind: the remembered row can be gone, or its id can belong to another event.
+
+The saving depends on how often sources repeat an identical body. It is not measured. An insert of 100 events with 98 partitions took about 1 ms on a laptop, with a database in memory.
 
 **What `serve` may change.** Creating, detaching and dropping partitions of `alert_event` is the only DDL that `serve` runs. It does not change the schema version of [ADR-0031](0031-database-migrations.md). The database role used by `engine` needs the right to do it.
 
 ### Open points
 
 - **Outgoing foreign keys.** Rules S1 and S4 of [ADR-0009](0009-multi-tenancy.md) give `alert_event` foreign keys to `organization` and `integration`. Each insert then pays for the lookups. EXC-091 should measure the insert with and without them. If they are removed, the table goes into the allowlist of ADR-0009.
-- **`serve` and DDL.** [ADR-0031](0031-database-migrations.md) says that `serve` never migrates, and the draft [schema v0](../design/schema-v0.md) gives the application role no ownership of `alert_event`, which PostgreSQL requires for creating, attaching, detaching and dropping a partition. This ADR lets `serve` do exactly that. To be settled before EXC-159: the role of `serve` owns the table, or the work goes through a function or a second role that has the right, or only the `migrate` command and a scheduled job do it.
-- **`DETACH PARTITION ... CONCURRENTLY` and the advisory lock.** PostgreSQL refuses this statement inside a transaction block (checked on 16.16 and 18.7). `pg_try_advisory_xact_lock` lives only inside a transaction. The routine therefore cannot hold the per-tick lock of [ADR-0005](0005-leaderless-timers-and-periodic-work.md) on the connection that detaches. The drop procedure must name another guard, or use a plain `DETACH` with a short `lock_timeout`.
-- **How a partition is created.** The helper in schema v0 uses `CREATE TABLE ... PARTITION OF`. This ADR proposes a standalone table that is then attached. The lock each form takes on the parent is to be compared in the partition spike.
+- **`serve` and DDL.** [ADR-0031](0031-database-migrations.md) says that `serve` never migrates, and the draft [schema v0](../design/schema-v0.md) gives the application role no ownership of `alert_event`, which PostgreSQL requires for these statements. Today `serve` uses the same database role as `migrate`, so it owns the table and the maintenance works. A role of its own for `serve` needs another way: a function or a second role that has the right, or a scheduled job.
 - **Deleting an integration** that still has events inside the retention period.
 - **Retention of `alert_group`.** The sources give 90 days for raw payloads and "indefinitely" for incidents, timelines and audit logs. They do not state a period for alert groups.
-- **How ingest detects a repeat** cheaply: a lookup in the partition or a memory of recent hashes. To be chosen in EXC-159.
 - **Masking of sensitive fields** (EXC-667, M2) changes what "raw body" means for the hash. Not covered here.
 
 ## Consequences
 
 - Removing a day of data costs the same whatever the number of rows, and leaves no dead tuples from retention.
-- With the default settings there are about 98 partitions at any time: 90 or 91 kept days, today, and 7 future days. The effect on planning time is not measured.
+- With the default settings there are about 98 partitions at any time: 90 or 91 kept days, today, and 7 future days. A query that names the day plans for one of them only.
 - Updates that the engine makes to events (the processed marker of [ADR-0007](0007-deduplication-fingerprint-and-event-ordering.md)) still create dead tuples inside a partition. They disappear with the partition at the latest.
 - Retention has a granularity of one day.
 - If the maintenance stops, ingest keeps working for 7 days and the metric warns from the first day. After a stop longer than 7 days, `serve` creates the missing partitions before it accepts alerts.
