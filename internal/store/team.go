@@ -54,3 +54,38 @@ func (s *Store) RenameTeam(ctx context.Context, organizationID, id, name string,
 func (s *Store) DeleteTeam(ctx context.Context, organizationID, id string) error {
 	return deleted(s.queries.DeleteTeam(ctx, gen.DeleteTeamParams{OrganizationID: organizationID, ID: id}))
 }
+
+// TeamMember is a user in a team.
+type TeamMember struct {
+	UserID    string
+	Role      string // manager or member
+	CreatedAt time.Time
+}
+
+func toTeamMember(row gen.TeamMember, err error) (TeamMember, error) {
+	if err != nil {
+		return TeamMember{}, translate(err)
+	}
+	return TeamMember{UserID: row.UserID, Role: row.Role, CreatedAt: row.CreatedAt.UTC()}, nil
+}
+
+// PutTeamMember adds a user to a team, or changes the role of a member.
+func (s *Store) PutTeamMember(ctx context.Context, organizationID, teamID, userID, role string, now time.Time) (TeamMember, error) {
+	return toTeamMember(s.queries.PutTeamMember(ctx, gen.PutTeamMemberParams{
+		OrganizationID: organizationID, TeamID: teamID, UserID: userID, Role: role, CreatedAt: now,
+	}))
+}
+
+// TeamMembers returns up to limit members of a team in the order of their
+// user IDs, starting after the given one.
+func (s *Store) TeamMembers(ctx context.Context, organizationID, teamID, after string, limit int32) ([]TeamMember, error) {
+	rows, err := s.queries.ListTeamMembers(ctx, gen.ListTeamMembersParams{
+		OrganizationID: organizationID, TeamID: teamID, AfterUserID: after, MaxRows: limit,
+	})
+	return all(rows, err, toTeamMember)
+}
+
+// DeleteTeamMember removes a user from a team.
+func (s *Store) DeleteTeamMember(ctx context.Context, organizationID, teamID, userID string) error {
+	return deleted(s.queries.DeleteTeamMember(ctx, gen.DeleteTeamMemberParams{OrganizationID: organizationID, TeamID: teamID, UserID: userID}))
+}

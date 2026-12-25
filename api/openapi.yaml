@@ -39,6 +39,8 @@ tags:
     description: Teams own services, schedules and escalation policies.
   - name: users
     description: The people of the organization and how to reach them.
+  - name: services
+    description: What alerts are about. A service belongs to one team.
   - name: ingest
     description: Alert ingest. Called by monitoring tools with an integration token.
 
@@ -448,6 +450,243 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
+  /teams/{team_id}/members:
+    parameters:
+      - $ref: '#/components/parameters/TeamId'
+    get:
+      tags: [teams]
+      operationId: listTeamMembers
+      summary: List the members of a team
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: One page of members.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamMemberList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /teams/{team_id}/members/{user_id}:
+    parameters:
+      - $ref: '#/components/parameters/TeamId'
+      - $ref: '#/components/parameters/UserId'
+    put:
+      tags: [teams]
+      operationId: putTeamMember
+      summary: Add a member or change their role
+      description: A repeat changes nothing, so it takes no `Idempotency-Key`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamMemberPut'
+      responses:
+        '200':
+          description: The member.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamMember'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/ContentTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags: [teams]
+      operationId: deleteTeamMember
+      summary: Remove a member from a team
+      responses:
+        '204':
+          description: The user is no longer a member.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /services:
+    get:
+      tags: [services]
+      operationId: listServices
+      summary: List services
+      description: Returns the services of the organization, ordered by name, one page at a time.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: One page of services.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags: [services]
+      operationId: createService
+      summary: Create a service
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceCreate'
+      responses:
+        '201':
+          description: The service was created.
+          headers:
+            Location:
+              description: URL of the new service.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Service'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/ContentTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /services/{service_id}:
+    parameters:
+      - $ref: '#/components/parameters/ServiceId'
+    get:
+      tags: [services]
+      operationId: getService
+      summary: Get a service
+      responses:
+        '200':
+          description: The service.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Service'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    patch:
+      tags: [services]
+      operationId: updateService
+      summary: Update a service
+      description: |
+        Changes only the fields present in the request body. An empty `tier` or
+        `runbook_url` removes the value.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceUpdate'
+      responses:
+        '200':
+          description: The service after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Service'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/ContentTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags: [services]
+      operationId: deleteService
+      summary: Delete a service
+      responses:
+        '204':
+          description: The service was deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
   /ingest/generic:
     post:
       tags: [ingest]
@@ -607,6 +846,14 @@ components:
       in: path
       required: true
       description: Identifier of the contact method.
+      schema:
+        type: string
+        format: uuid
+    ServiceId:
+      name: service_id
+      in: path
+      required: true
+      description: Identifier of the service.
       schema:
         type: string
         format: uuid
@@ -926,6 +1173,126 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ContactMethod'
+        next_cursor:
+          type: string
+          description: Pass it as `cursor` to get the next page. Absent on the last page.
+
+    TeamMember:
+      type: object
+      required: [user_id, role, created_at]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum: [manager, member]
+        created_at:
+          type: string
+          format: date-time
+
+    TeamMemberPut:
+      type: object
+      required: [role]
+      properties:
+        role:
+          type: string
+          enum: [manager, member]
+
+    TeamMemberList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TeamMember'
+        next_cursor:
+          type: string
+          description: Pass it as `cursor` to get the next page. Absent on the last page.
+
+    Service:
+      type: object
+      required: [id, team_id, name, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        team_id:
+          type: string
+          format: uuid
+          description: The team that owns the service.
+        name:
+          type: string
+          description: Unique within the organization.
+          minLength: 1
+          maxLength: 100
+        tier:
+          type: string
+          description: How important the service is, in the words of the organization, such as tier-1.
+          maxLength: 20
+        runbook_url:
+          type: string
+          description: An https URL without a user name or password.
+          maxLength: 2000
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ServiceCreate:
+      type: object
+      required: [team_id, name]
+      properties:
+        team_id:
+          type: string
+          format: uuid
+          description: The team that owns the service.
+        name:
+          type: string
+          description: Unique within the organization.
+          minLength: 1
+          maxLength: 100
+        tier:
+          type: string
+          description: How important the service is, in the words of the organization, such as tier-1.
+          maxLength: 20
+        runbook_url:
+          type: string
+          description: An https URL without a user name or password.
+          maxLength: 2000
+
+    ServiceUpdate:
+      type: object
+      properties:
+        team_id:
+          type: string
+          format: uuid
+          description: The team that owns the service.
+        name:
+          type: string
+          description: Unique within the organization.
+          minLength: 1
+          maxLength: 100
+        tier:
+          type: string
+          description: How important the service is, in the words of the organization, such as tier-1.
+          maxLength: 20
+        runbook_url:
+          type: string
+          description: An https URL without a user name or password.
+          maxLength: 2000
+
+    ServiceList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Service'
         next_cursor:
           type: string
           description: Pass it as `cursor` to get the next page. Absent on the last page.

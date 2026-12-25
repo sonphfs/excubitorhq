@@ -23,3 +23,18 @@ RETURNING *;
 
 -- name: DeleteTeam :execrows
 DELETE FROM team WHERE organization_id = @organization_id AND id = @id;
+
+-- name: PutTeamMember :one
+INSERT INTO team_member (organization_id, team_id, user_id, role, created_at)
+VALUES (@organization_id, @team_id, @user_id, @role, @created_at)
+ON CONFLICT (organization_id, team_id, user_id) DO UPDATE SET role = excluded.role
+RETURNING *;
+
+-- name: ListTeamMembers :many
+SELECT * FROM team_member
+WHERE organization_id = @organization_id AND team_id = @team_id AND user_id::text > @after_user_id::text
+ORDER BY user_id::text
+LIMIT @max_rows;
+
+-- name: DeleteTeamMember :execrows
+DELETE FROM team_member WHERE organization_id = @organization_id AND team_id = @team_id AND user_id = @user_id;

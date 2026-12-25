@@ -69,7 +69,7 @@ func userError(ctx context.Context, err error) error {
 
 func contactMethodError(ctx context.Context, err error) error {
 	switch {
-	case errors.Is(err, store.ErrNotFound):
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrNoReference):
 		return newProblem(ctx, http.StatusNotFound, "not_found", "This user or contact method does not exist.")
 	case errors.Is(err, store.ErrTaken):
 		return newProblem(ctx, http.StatusConflict, "contact_method_exists", "The user has this contact method already.")

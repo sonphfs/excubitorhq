@@ -27,6 +27,24 @@ func (q *Queries) DeleteTeam(ctx context.Context, arg DeleteTeamParams) (int64, 
 	return result.RowsAffected(), nil
 }
 
+const deleteTeamMember = `-- name: DeleteTeamMember :execrows
+DELETE FROM team_member WHERE organization_id = $1 AND team_id = $2 AND user_id = $3
+`
+
+type DeleteTeamMemberParams struct {
+	OrganizationID string
+	TeamID         string
+	UserID         string
+}
+
+func (q *Queries) DeleteTeamMember(ctx context.Context, arg DeleteTeamMemberParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteTeamMember, arg.OrganizationID, arg.TeamID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getTeam = `-- name: GetTeam :one
 SELECT organization_id, id, name, created_at, updated_at FROM team WHERE organization_id = $1 AND id = $2
 `
@@ -82,6 +100,51 @@ func (q *Queries) InsertTeam(ctx context.Context, arg InsertTeamParams) (Team, e
 	return i, err
 }
 
+const listTeamMembers = `-- name: ListTeamMembers :many
+SELECT organization_id, team_id, user_id, role, created_at FROM team_member
+WHERE organization_id = $1 AND team_id = $2 AND user_id::text > $3::text
+ORDER BY user_id::text
+LIMIT $4
+`
+
+type ListTeamMembersParams struct {
+	OrganizationID string
+	TeamID         string
+	AfterUserID    string
+	MaxRows        int32
+}
+
+func (q *Queries) ListTeamMembers(ctx context.Context, arg ListTeamMembersParams) ([]TeamMember, error) {
+	rows, err := q.db.Query(ctx, listTeamMembers,
+		arg.OrganizationID,
+		arg.TeamID,
+		arg.AfterUserID,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TeamMember
+	for rows.Next() {
+		var i TeamMember
+		if err := rows.Scan(
+			&i.OrganizationID,
+			&i.TeamID,
+			&i.UserID,
+			&i.Role,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTeams = `-- name: ListTeams :many
 SELECT organization_id, id, name, created_at, updated_at FROM team
 WHERE organization_id = $1 AND name > $2
@@ -121,6 +184,40 @@ func (q *Queries) ListTeams(ctx context.Context, arg ListTeamsParams) ([]Team, e
 		return nil, err
 	}
 	return items, nil
+}
+
+const putTeamMember = `-- name: PutTeamMember :one
+INSERT INTO team_member (organization_id, team_id, user_id, role, created_at)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (organization_id, team_id, user_id) DO UPDATE SET role = excluded.role
+RETURNING organization_id, team_id, user_id, role, created_at
+`
+
+type PutTeamMemberParams struct {
+	OrganizationID string
+	TeamID         string
+	UserID         string
+	Role           string
+	CreatedAt      time.Time
+}
+
+func (q *Queries) PutTeamMember(ctx context.Context, arg PutTeamMemberParams) (TeamMember, error) {
+	row := q.db.QueryRow(ctx, putTeamMember,
+		arg.OrganizationID,
+		arg.TeamID,
+		arg.UserID,
+		arg.Role,
+		arg.CreatedAt,
+	)
+	var i TeamMember
+	err := row.Scan(
+		&i.OrganizationID,
+		&i.TeamID,
+		&i.UserID,
+		&i.Role,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const updateTeamName = `-- name: UpdateTeamName :one

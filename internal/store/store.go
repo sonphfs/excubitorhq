@@ -106,6 +106,14 @@ func orNull(text string) *string {
 	return &text
 }
 
+// orEmpty is the reverse of orNull.
+func orEmpty(text *string) string {
+	if text == nil {
+		return ""
+	}
+	return *text
+}
+
 // newID returns a random UUID (version 4).
 func newID() string {
 	var b [16]byte

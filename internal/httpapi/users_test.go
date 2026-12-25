@@ -32,6 +32,19 @@ func same(t *testing.T, what string, got, want any) {
 	}
 }
 
+// pointers returns the wrong fields that an answer names.
+func pointers(p *apiclient.UnprocessableContent) string {
+	if p == nil || p.Errors == nil {
+		return "nothing"
+	}
+	var all []string
+	for _, e := range *p.Errors {
+		all = append(all, e.Pointer)
+	}
+	slices.Sort(all)
+	return strings.Join(all, " ")
+}
+
 func TestUserFromCreationToDeletion(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -130,17 +143,6 @@ func TestInvalidUsers(t *testing.T) {
 	ann := newFixture(t).client(t, "ann")
 	ctx := t.Context()
 	user := createUser(t, ann, "ann@example.com")
-	pointers := func(p *apiclient.UnprocessableContent) string {
-		if p == nil || p.Errors == nil {
-			return "nothing"
-		}
-		var all []string
-		for _, e := range *p.Errors {
-			all = append(all, e.Pointer)
-		}
-		slices.Sort(all)
-		return strings.Join(all, " ")
-	}
 	created := must(ann.CreateUserWithResponse(ctx, nil, apiclient.UserCreate{Name: " ", Role: "owner", TimeZone: "+07:00"}))
 	same(t, "every field is wrong", pointers(created.ApplicationproblemJSON422), "/email /name /role /time_zone")
 	updated := must(ann.UpdateUserWithResponse(ctx, user.Id, nil, apiclient.UserUpdate{
