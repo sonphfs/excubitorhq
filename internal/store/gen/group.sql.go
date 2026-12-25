@@ -10,6 +10,114 @@ import (
 	"time"
 )
 
+const listAlertGroupResponses = `-- name: ListAlertGroupResponses :many
+WITH logged AS (
+    SELECT e.kind, e.occurred_at,
+        count(*) FILTER (WHERE e.kind IN ('created', 'reopened')) OVER (ORDER BY e.id) AS firing
+    FROM alert_group_event AS e
+    WHERE e.organization_id = $1 AND e.alert_group_id = $2
+)
+SELECT
+    (min(occurred_at) FILTER (WHERE kind = 'notified'))::timestamptz AS notified_at,
+    (min(occurred_at) FILTER (WHERE kind = 'acknowledged'))::timestamptz AS acknowledged_at
+FROM logged
+GROUP BY firing
+HAVING count(*) FILTER (WHERE kind = 'notified') > 0 AND count(*) FILTER (WHERE kind = 'acknowledged') > 0
+ORDER BY firing
+`
+
+type ListAlertGroupResponsesParams struct {
+	OrganizationID string
+	AlertGroupID   string
+}
+
+type ListAlertGroupResponsesRow struct {
+	NotifiedAt     time.Time
+	AcknowledgedAt time.Time
+}
+
+// The first page and the first acknowledgement of each time that the group
+// fired. It leaves out the times without the one or the other.
+func (q *Queries) ListAlertGroupResponses(ctx context.Context, arg ListAlertGroupResponsesParams) ([]ListAlertGroupResponsesRow, error) {
+	rows, err := q.db.Query(ctx, listAlertGroupResponses, arg.OrganizationID, arg.AlertGroupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAlertGroupResponsesRow
+	for rows.Next() {
+		var i ListAlertGroupResponsesRow
+		if err := rows.Scan(&i.NotifiedAt, &i.AcknowledgedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const logAlertGroupEvent = `-- name: LogAlertGroupEvent :exec
+INSERT INTO alert_group_event
+    (organization_id, alert_group_id, kind, from_status, to_status, actor_kind, actor_user_id, occurred_at)
+VALUES
+    ($1, $2, $3, $4, $5, $6, $7, $8)
+`
+
+type LogAlertGroupEventParams struct {
+	OrganizationID string
+	AlertGroupID   string
+	Kind           string
+	FromStatus     *string
+	ToStatus       *string
+	ActorKind      string
+	ActorUserID    *string
+	OccurredAt     time.Time
+}
+
+func (q *Queries) LogAlertGroupEvent(ctx context.Context, arg LogAlertGroupEventParams) error {
+	_, err := q.db.Exec(ctx, logAlertGroupEvent,
+		arg.OrganizationID,
+		arg.AlertGroupID,
+		arg.Kind,
+		arg.FromStatus,
+		arg.ToStatus,
+		arg.ActorKind,
+		arg.ActorUserID,
+		arg.OccurredAt,
+	)
+	return err
+}
+
+const logAlertGroupNotified = `-- name: LogAlertGroupNotified :exec
+INSERT INTO alert_group_event
+    (organization_id, alert_group_id, kind, actor_kind, occurred_at)
+SELECT $1, $2::uuid, 'notified', 'system', $3::timestamptz
+WHERE NOT EXISTS (
+    SELECT FROM alert_group_event AS n
+    WHERE n.organization_id = $1 AND n.alert_group_id = $2::uuid AND n.kind = 'notified'
+      AND n.id > (
+          SELECT coalesce(max(s.id), 0)
+          FROM alert_group_event AS s
+          WHERE s.organization_id = $1 AND s.alert_group_id = $2::uuid AND s.kind IN ('created', 'reopened')
+      )
+)
+`
+
+type LogAlertGroupNotifiedParams struct {
+	OrganizationID string
+	AlertGroupID   string
+	OccurredAt     time.Time
+}
+
+// Logs a page, unless one is logged since the group began to fire. Two
+// notifiers at the same moment can both log one, so a reader takes the first.
+func (q *Queries) LogAlertGroupNotified(ctx context.Context, arg LogAlertGroupNotifiedParams) error {
+	_, err := q.db.Exec(ctx, logAlertGroupNotified, arg.OrganizationID, arg.AlertGroupID, arg.OccurredAt)
+	return err
+}
+
 const reopenAlertGroup = `-- name: ReopenAlertGroup :one
 
 
@@ -75,7 +183,7 @@ func (q *Queries) ReopenAlertGroup(ctx context.Context, arg ReopenAlertGroupPara
 
 const resolveAlertGroup = `-- name: ResolveAlertGroup :one
 WITH open AS (
-    SELECT o.id
+    SELECT o.id, o.status
     FROM alert_group AS o
     WHERE o.organization_id = $3 AND o.integration_id = $4 AND o.fingerprint = $5
       AND o.status <> 'resolved'
@@ -85,7 +193,7 @@ UPDATE alert_group AS g
 SET status = 'resolved', resolved_at = $1::timestamptz, last_event_at = $1::timestamptz, updated_at = $2
 FROM open
 WHERE g.organization_id = $3 AND g.id = open.id
-RETURNING g.id, g.suppressed
+RETURNING g.id, g.suppressed, open.status AS old_status
 `
 
 type ResolveAlertGroupParams struct {
@@ -99,6 +207,7 @@ type ResolveAlertGroupParams struct {
 type ResolveAlertGroupRow struct {
 	ID         string
 	Suppressed bool
+	OldStatus  string
 }
 
 // Closes the open group of a fingerprint, whether or not somebody has
@@ -112,7 +221,7 @@ func (q *Queries) ResolveAlertGroup(ctx context.Context, arg ResolveAlertGroupPa
 		arg.Fingerprint,
 	)
 	var i ResolveAlertGroupRow
-	err := row.Scan(&i.ID, &i.Suppressed)
+	err := row.Scan(&i.ID, &i.Suppressed, &i.OldStatus)
 	return i, err
 }
 

@@ -5,9 +5,9 @@
 -- name: InsertNotification :exec
 WITH added AS (
     INSERT INTO notification
-        (organization_id, id, alert_event_id, alert_event_received_at, channel, recipient, message, next_attempt_at, created_at)
+        (organization_id, id, alert_event_id, alert_event_received_at, alert_group_id, channel, recipient, message, next_attempt_at, created_at)
     VALUES
-        (@organization_id, @id, @alert_event_id, @alert_event_received_at, @channel, @recipient, @message, @created_at, @created_at)
+        (@organization_id, @id, @alert_event_id, @alert_event_received_at, sqlc.narg(alert_group_id), @channel, @recipient, @message, @created_at, @created_at)
     ON CONFLICT ON CONSTRAINT notification_once_key DO NOTHING
     RETURNING id
 )
@@ -33,10 +33,11 @@ WHERE n.organization_id = $1 AND n.id = due.id
 RETURNING n.id, n.channel, n.recipient, n.message, n.attempt_count;
 
 -- The caller must hold the lease. This is true for the next two as well.
--- name: MarkNotificationSent :execrows
+-- name: MarkNotificationSent :one
 UPDATE notification
 SET status = 'sent', sent_at = $4, provider_message_id = $5, last_error = NULL, lease_owner = NULL, lease_expires_at = NULL
-WHERE organization_id = $1 AND id = $2 AND lease_owner = $3 AND status = 'sending';
+WHERE organization_id = $1 AND id = $2 AND lease_owner = $3 AND status = 'sending'
+RETURNING alert_group_id;
 
 -- name: MarkNotificationPending :execrows
 UPDATE notification

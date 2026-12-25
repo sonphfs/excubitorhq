@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/sonphfs/excubitorhq/internal/store/gen"
 )
 
@@ -44,11 +46,22 @@ func (s *Store) ClaimNotifications(ctx context.Context, organizationID string, n
 // ErrLeaseLost means that another process has taken over the notification.
 var ErrLeaseLost = errors.New("the lease on the notification was lost")
 
-// MarkSent records that the provider accepted the message.
+// MarkSent records that the provider accepted the message. The first page of
+// an alert group goes to its log.
 func (s *Store) MarkSent(ctx context.Context, organizationID string, n Notification, now time.Time, providerMessageID string) error {
-	return finished(s.queries.MarkNotificationSent(ctx, gen.MarkNotificationSentParams{
-		OrganizationID: organizationID, ID: n.ID, LeaseOwner: &n.Lease, SentAt: &now, ProviderMessageID: &providerMessageID,
-	}))
+	err := s.inTx(ctx, func(q *gen.Queries) error {
+		groupID, err := q.MarkNotificationSent(ctx, gen.MarkNotificationSentParams{
+			OrganizationID: organizationID, ID: n.ID, LeaseOwner: &n.Lease, SentAt: &now, ProviderMessageID: &providerMessageID,
+		})
+		if err != nil || groupID == nil {
+			return err
+		}
+		return q.LogAlertGroupNotified(ctx, gen.LogAlertGroupNotifiedParams{OrganizationID: organizationID, AlertGroupID: *groupID, OccurredAt: now})
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return finished(0, nil)
+	}
+	return finished(1, err)
 }
 
 // MarkRetry puts the notification back in line for a later try.
