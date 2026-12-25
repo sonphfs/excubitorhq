@@ -35,6 +35,7 @@ type fixture struct {
 	url   string
 	clock *clock.Fake
 	log   *strings.Builder
+	store *store.Store
 	close func() // closes the connections to the database
 	exec  func(sql string, args ...any) error
 	serve func(clock.Clock) string // starts another server and returns its URL
@@ -44,7 +45,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	pool := dbtest.Pool(t)
 	s := store.New(pool)
-	f := &fixture{clock: clock.NewFake(at), log: &strings.Builder{}, close: pool.Close}
+	f := &fixture{store: s, clock: clock.NewFake(at), log: &strings.Builder{}, close: pool.Close}
 	if err := s.EnsureDefault(t.Context(), at); err != nil {
 		t.Fatal(err)
 	}

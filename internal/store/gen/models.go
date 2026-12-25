@@ -21,6 +21,29 @@ type ContactMethod struct {
 	CreatedAt      time.Time
 }
 
+type Integration struct {
+	OrganizationID    string
+	ID                string
+	Name              string
+	SourceType        string
+	MappingExpression *string
+	DisabledAt        *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	ServiceID         *string
+	DeletedAt         *time.Time
+}
+
+type IntegrationToken struct {
+	OrganizationID string
+	ID             string
+	IntegrationID  string
+	TokenPrefix    string
+	TokenHash      []byte
+	CreatedAt      time.Time
+	ExpiresAt      *time.Time
+}
+
 type OncallShiftLog struct {
 	OrganizationID string
 	ScheduleID     string

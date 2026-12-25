@@ -43,6 +43,8 @@ tags:
     description: What alerts are about. A service belongs to one team.
   - name: schedules
     description: Who is on call, and when.
+  - name: integrations
+    description: The tools that send alerts, and the tokens they use.
   - name: ingest
     description: Alert ingest. Called by monitoring tools with an integration token.
 
@@ -974,6 +976,252 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
+  /integrations:
+    get:
+      tags: [integrations]
+      operationId: listIntegrations
+      summary: List integrations
+      description: Returns the integrations of the organization, ordered by name, one page at a time.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: One page of integrations.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntegrationList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags: [integrations]
+      operationId: createIntegration
+      summary: Create an integration
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IntegrationCreate'
+      responses:
+        '201':
+          description: The integration was created. It has no token yet.
+          headers:
+            Location:
+              description: URL of the new integration.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Integration'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/ContentTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /integrations/{integration_id}:
+    parameters:
+      - $ref: '#/components/parameters/IntegrationId'
+    get:
+      tags: [integrations]
+      operationId: getIntegration
+      summary: Get an integration
+      responses:
+        '200':
+          description: The integration.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Integration'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    patch:
+      tags: [integrations]
+      operationId: updateIntegration
+      summary: Update an integration
+      description: Changes only the fields present in the request body. The source type stays.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IntegrationUpdate'
+      responses:
+        '200':
+          description: The integration after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Integration'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/ContentTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags: [integrations]
+      operationId: deleteIntegration
+      summary: Delete an integration
+      description: |
+        Its tokens stop working at once. Alerts that were accepted before are
+        still processed. The default integration, whose token is in the
+        settings of the server, cannot be deleted.
+      responses:
+        '204':
+          description: The integration was deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /integrations/{integration_id}/tokens:
+    parameters:
+      - $ref: '#/components/parameters/IntegrationId'
+    get:
+      tags: [integrations]
+      operationId: listIntegrationTokens
+      summary: List the tokens of an integration
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: One page of tokens, without the tokens themselves.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntegrationTokenList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags: [integrations]
+      operationId: createIntegrationToken
+      summary: Create a token, or replace the present ones
+      description: |
+        To replace a token without losing alerts, set
+        `replace_others_after_minutes`, give the new token to the source, and
+        let the old one end by itself. Takes no `Idempotency-Key`: the server
+        does not store the token, so it could not repeat the answer.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IntegrationTokenCreate'
+      responses:
+        '201':
+          description: The new token. No other answer shows it again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NewIntegrationToken'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/ContentTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /integrations/{integration_id}/tokens/{token_id}:
+    parameters:
+      - $ref: '#/components/parameters/IntegrationId'
+      - $ref: '#/components/parameters/TokenId'
+    delete:
+      tags: [integrations]
+      operationId: deleteIntegrationToken
+      summary: Revoke a token
+      description: The token in the settings of the server can only be changed there.
+      responses:
+        '204':
+          description: The token no longer works.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
   /ingest/generic:
     post:
       tags: [ingest]
@@ -1061,7 +1309,7 @@ paths:
         header: a URL can end up in the logs of a proxy.
       security: []
       parameters:
-        - $ref: '#/components/parameters/IntegrationToken'
+        - $ref: '#/components/parameters/TokenInUrl'
       requestBody:
         $ref: '#/components/requestBodies/IngestPayload'
       responses:
@@ -1086,7 +1334,7 @@ paths:
         header: a URL can end up in the logs of a proxy.
       security: []
       parameters:
-        - $ref: '#/components/parameters/IntegrationToken'
+        - $ref: '#/components/parameters/TokenInUrl'
       requestBody:
         $ref: '#/components/requestBodies/IngestPayload'
       responses:
@@ -1111,7 +1359,7 @@ paths:
         header: a URL can end up in the logs of a proxy.
       security: []
       parameters:
-        - $ref: '#/components/parameters/IntegrationToken'
+        - $ref: '#/components/parameters/TokenInUrl'
       requestBody:
         $ref: '#/components/requestBodies/IngestPayload'
       responses:
@@ -1153,7 +1401,7 @@ components:
         the last part of the URL.
 
   parameters:
-    IntegrationToken:
+    TokenInUrl:
       name: token
       in: path
       required: true
@@ -1254,6 +1502,22 @@ components:
       schema:
         type: string
         format: date-time
+    IntegrationId:
+      name: integration_id
+      in: path
+      required: true
+      description: Identifier of the integration.
+      schema:
+        type: string
+        format: uuid
+    TokenId:
+      name: token_id
+      in: path
+      required: true
+      description: Identifier of the token, not the token itself.
+      schema:
+        type: string
+        format: uuid
 
   headers:
     RetryAfter:
@@ -1891,6 +2155,140 @@ components:
         detail:
           type: string
           description: The warning in words, with the name of the user.
+
+    Integration:
+      type: object
+      required: [id, name, source_type, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        service_id:
+          type: string
+          format: uuid
+          description: The service that the alerts are about. Absent for the default integration.
+        name:
+          type: string
+          description: Unique within the organization.
+          minLength: 1
+          maxLength: 100
+        source_type:
+          type: string
+          description: The format of the payloads.
+          enum: [generic, alertmanager, grafana]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    IntegrationCreate:
+      type: object
+      required: [service_id, name, source_type]
+      properties:
+        service_id:
+          type: string
+          format: uuid
+          description: The service that the alerts are about.
+        name:
+          type: string
+          description: Unique within the organization.
+          minLength: 1
+          maxLength: 100
+        source_type:
+          type: string
+          description: The format of the payloads.
+          enum: [generic, alertmanager, grafana]
+
+    IntegrationUpdate:
+      type: object
+      properties:
+        service_id:
+          type: string
+          format: uuid
+          description: The service that the alerts are about.
+        name:
+          type: string
+          description: Unique within the organization.
+          minLength: 1
+          maxLength: 100
+
+    IntegrationList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Integration'
+        next_cursor:
+          type: string
+          description: Pass it as `cursor` to get the next page. Absent on the last page.
+
+    IntegrationToken:
+      type: object
+      required: [id, prefix, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        prefix:
+          type: string
+          description: How the token begins, to tell tokens apart. For the token in the settings of the server, `environment`.
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+          description: The token does not work from this instant on. Absent if it has no end.
+
+    NewIntegrationToken:
+      type: object
+      required: [id, prefix, created_at, token]
+      properties:
+        id:
+          type: string
+          format: uuid
+        prefix:
+          type: string
+          description: How the token begins, to tell tokens apart. For the token in the settings of the server, `environment`.
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+          description: The token does not work from this instant on. Absent if it has no end.
+        token:
+          type: string
+          description: The secret that the source sends.
+
+    IntegrationTokenCreate:
+      type: object
+      properties:
+        replace_others_after_minutes:
+          type: integer
+          format: int32
+          description: |
+            The other tokens of the integration stop working after this
+            time, or at once for 0. A token that ends earlier keeps its end.
+            Without this field they all go on.
+          minimum: 0
+          maximum: 10080
+
+    IntegrationTokenList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/IntegrationToken'
+        next_cursor:
+          type: string
+          description: Pass it as `cursor` to get the next page. Absent on the last page.
 
     IngestPayload:
       type: object

@@ -5,7 +5,7 @@
 SELECT i.organization_id, i.id
 FROM integration_token AS t
 JOIN integration AS i ON i.organization_id = t.organization_id AND i.id = t.integration_id
-WHERE t.token_hash = @token_hash AND (t.expires_at IS NULL OR t.expires_at > @present::timestamptz) AND i.disabled_at IS NULL;
+WHERE t.token_hash = @token_hash AND (t.expires_at IS NULL OR t.expires_at > @present::timestamptz) AND i.disabled_at IS NULL AND i.deleted_at IS NULL;
 
 -- name: SetIntegrationToken :exec
 INSERT INTO integration_token (organization_id, id, integration_id, token_prefix, token_hash, created_at)
@@ -13,3 +13,54 @@ VALUES (@organization_id, @id, @integration_id, @token_prefix, @token_hash, @cre
 ON CONFLICT (organization_id, id) DO UPDATE
 SET token_hash = excluded.token_hash, created_at = excluded.created_at
 WHERE integration_token.token_hash <> excluded.token_hash;
+
+-- name: InsertIntegration :one
+INSERT INTO integration (organization_id, id, service_id, name, source_type, created_at, updated_at)
+VALUES (@organization_id, @id, @service_id, @name, @source_type, @created_at, @created_at)
+RETURNING *;
+
+-- name: GetIntegration :one
+SELECT * FROM integration WHERE organization_id = @organization_id AND id = @id AND deleted_at IS NULL;
+
+-- name: ListIntegrations :many
+SELECT * FROM integration
+WHERE organization_id = @organization_id AND name > @after_name AND deleted_at IS NULL
+ORDER BY name
+LIMIT @max_rows;
+
+-- name: LockIntegration :one
+SELECT * FROM integration
+WHERE organization_id = @organization_id AND id = @id AND deleted_at IS NULL
+FOR NO KEY UPDATE;
+
+-- name: UpdateIntegration :one
+UPDATE integration SET service_id = $3, name = $4, updated_at = $5
+WHERE organization_id = $1 AND id = $2
+RETURNING *;
+
+-- name: DeleteIntegration :execrows
+UPDATE integration SET deleted_at = $3, service_id = NULL
+WHERE organization_id = $1 AND id = $2 AND deleted_at IS NULL;
+
+-- name: DeleteTokensOfIntegration :exec
+DELETE FROM integration_token WHERE organization_id = @organization_id AND integration_id = @integration_id;
+
+-- name: InsertIntegrationToken :one
+INSERT INTO integration_token (organization_id, id, integration_id, token_prefix, token_hash, created_at)
+VALUES (@organization_id, @id, @integration_id, @token_prefix, @token_hash, @created_at)
+RETURNING *;
+
+-- name: ListIntegrationTokens :many
+SELECT * FROM integration_token
+WHERE organization_id = @organization_id AND integration_id = @integration_id AND id::text > @after_id::text
+ORDER BY id::text
+LIMIT @max_rows;
+
+-- A token that ends earlier keeps its end.
+-- name: ExpireIntegrationTokens :exec
+UPDATE integration_token SET expires_at = least(expires_at, $3::timestamptz)
+WHERE organization_id = $1 AND integration_id = $2 AND id <> $4;
+
+-- name: DeleteIntegrationToken :execrows
+DELETE FROM integration_token
+WHERE organization_id = @organization_id AND integration_id = @integration_id AND id = @id;

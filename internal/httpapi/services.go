@@ -60,6 +60,8 @@ func serviceError(ctx context.Context, err error) error {
 		return newProblem(ctx, http.StatusNotFound, "not_found", "This service does not exist.")
 	case errors.Is(err, store.ErrTaken):
 		return newProblem(ctx, http.StatusConflict, "name_taken", "Another service has this name.")
+	case errors.Is(err, store.ErrInUse):
+		return newProblem(ctx, http.StatusConflict, "in_use", "An integration still sends alerts about this service.")
 	case errors.Is(err, store.ErrNoReference):
 		return (&fields{{Pointer: "/team_id", Detail: "is not a team of the organization"}}).problem(ctx)
 	}
