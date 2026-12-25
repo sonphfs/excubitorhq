@@ -99,10 +99,11 @@ type Decision struct {
 	Alert        *Alert // nil if there is none
 	MappingError string // set when the payload could not be read
 	// Whom to tell, and what. An event that only repeats what is known is
-	// not told. One without an alert always is.
-	Channel   string
-	Recipient string
-	Message   string
+	// not told. One without an alert always is. If the integration has an
+	// escalation policy, that decides whom an alert pages, in the words of
+	// Voice.Texts; the shared channel of the team gets the other messages.
+	Voice
+	Message string
 }
 
 // ProcessInbox takes one integration with unprocessed events, asks decide
@@ -114,7 +115,8 @@ type Decision struct {
 // nothing to do.
 func (s *Store) ProcessInbox(ctx context.Context, organizationID string, now time.Time, limit int32, decide func(Event) Decision) (int, error) {
 	count := 0
-	err := s.inTx(ctx, func(q *gen.Queries) error {
+	err := s.within(ctx, func(tx *Store) error {
+		q := tx.queries
 		integration, err := q.LockIntegrationWithEvents(ctx, organizationID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -147,7 +149,7 @@ func (s *Store) ProcessInbox(ctx context.Context, organizationID string, now tim
 				ID: row.ID, ReceivedAt: row.ReceivedAt, Payload: payload,
 				SourceType: integration.SourceType, MappingExpression: orEmpty(integration.MappingExpression),
 			}
-			if err := saveDecision(ctx, q, organizationID, integration.ID, now, event, decide(event)); err != nil {
+			if err := tx.saveDecision(ctx, organizationID, integration.ID, integration.EscalationPolicyID, now, event, decide(event)); err != nil {
 				return err
 			}
 		}
@@ -194,7 +196,8 @@ func readBodies(ctx context.Context, q *gen.Queries, organizationID string, shar
 	return payloads, nil
 }
 
-func saveDecision(ctx context.Context, q *gen.Queries, organizationID, integrationID string, now time.Time, e Event, d Decision) error {
+func (s *Store) saveDecision(ctx context.Context, organizationID, integrationID string, policyID *string, now time.Time, e Event, d Decision) error {
+	q := s.queries
 	var normalized []byte
 	var groupID *string
 	tell := true
@@ -207,13 +210,31 @@ func saveDecision(ctx context.Context, q *gen.Queries, organizationID, integrati
 			return err
 		}
 	}
-	if tell {
-		var pagesFor *string
-		if d.Alert != nil && d.Alert.Status != resolved {
+	isPage := d.Alert != nil && d.Alert.Status != resolved
+	if d.Alert != nil && !isPage && groupID != nil {
+		if err := s.endRun(ctx, organizationID, *groupID, resolved, now); err != nil {
+			return err
+		}
+	}
+	switch {
+	case !tell:
+	case isPage && policyID != nil:
+		if err := s.startRun(ctx, organizationID, *groupID, *policyID, now, d.Voice); err != nil {
+			return err
+		}
+	default:
+		var pagesFor, chatID *string
+		if isPage {
 			pagesFor = groupID
 		}
+		if policyID != nil {
+			var err error
+			if chatID, d.Channel, d.Recipient, err = s.sharedChannel(ctx, organizationID, integrationID, policyID, d.Voice); err != nil {
+				return err
+			}
+		}
 		err := q.InsertNotification(ctx, gen.InsertNotificationParams{
-			OrganizationID: organizationID, ID: newID(), AlertEventID: e.ID, AlertEventReceivedAt: e.ReceivedAt, AlertGroupID: pagesFor,
+			OrganizationID: organizationID, ID: newID(), AlertEventID: &e.ID, AlertEventReceivedAt: &e.ReceivedAt, AlertGroupID: pagesFor, ChatChannelID: chatID,
 			Channel: d.Channel, Recipient: d.Recipient, Message: d.Message, CreatedAt: now,
 		})
 		if err != nil {

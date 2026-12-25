@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package engine
+
+import (
+	"testing"
+	"time"
+
+	"github.com/sonphfs/excubitorhq/internal/escalation"
+	"github.com/sonphfs/excubitorhq/internal/store"
+)
+
+func TestTheTextsOfAnEscalation(t *testing.T) {
+	g := store.GroupDetails{
+		ID: "g1", Title: "Disk full", Severity: "critical", Labels: map[string]string{"b": "2", "a": "1"}, Service: "db", Policy: "Night",
+		StartedAt: time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC), Events: 3, At: escalation.Position{Loop: 2, Step: 1}, Steps: 3, Loops: 2,
+	}
+	skipped := []store.Skip{
+		{At: escalation.Position{Loop: 1, Step: 3}, People: []string{"Dan"}, Failed: true},
+		{At: escalation.Position{Loop: 2, Step: 1}, Kind: escalation.Schedule, Target: "Primary"},
+		{At: escalation.Position{Loop: 2, Step: 2}, Kind: escalation.Team, Target: "Core"},
+		{At: escalation.Position{Loop: 2, Step: 3}, Kind: escalation.Team, Target: "Core", People: []string{"Ann", "Bob"}},
+		{At: escalation.Position{Loop: 2, Step: 3}, Kind: escalation.User, Target: "Ann", People: []string{"Ann"}},
+	}
+	const reasons = "Step 3 of 3, loop 1 of 2: delivery to Dan failed on every channel\n" +
+		"Step 1 of 3, loop 2 of 2: nobody is on call in schedule Primary\n" +
+		"Step 2 of 3, loop 2 of 2: nobody is in team Core\n" +
+		"Step 3 of 3, loop 2 of 2: Ann, Bob have no usable paging channel\n" +
+		"Step 3 of 3, loop 2 of 2: Ann has no usable paging channel\n"
+	const about = "Service: db\nStarted: 2027-01-04 09:00:00 UTC\nEvents: 3\n"
+	deleted := g
+	deleted.Policy = ""
+	for _, tt := range []struct{ got, want string }{
+		{texts{}.Page(g), "FIRING critical\nDisk full\n\n" + about + "Labels: a=1, b=2\nEscalation: step 1 of 3, loop 2 of 2\nAlert group: g1"},
+		{texts{}.Skipped(g, skipped), "STEP SKIPPED\nDisk full\n\n" + reasons + "Service: db\nAlert group: g1"},
+		{texts{}.Unclaimed(g, skipped), "UNCLAIMED critical\nDisk full\n\nNobody acknowledged. Policy Night ended in loop 2 of 2.\n" + reasons + about + "Alert group: g1"},
+		{texts{}.Unclaimed(deleted, nil), "UNCLAIMED critical\nDisk full\n\nThe escalation policy was deleted before anybody acknowledged.\n" + about + "Alert group: g1"},
+	} {
+		if tt.got != tt.want {
+			t.Errorf("text:\n%s\nwant\n%s", tt.got, tt.want)
+		}
+	}
+}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/sonphfs/excubitorhq/internal/escalation"
 	"github.com/sonphfs/excubitorhq/internal/store/gen"
 )
 
@@ -20,14 +21,18 @@ type Timer struct {
 	AlertGroupID string
 	Kind         string
 	DueAt        time.Time
+	// Of the kind EscalationStep: the run, and the step that falls due.
+	RunID string
+	At    escalation.Position
 }
 
 // ScheduleTimer adds a timer to a group. The store chooses its ID.
 func (s *Store) ScheduleTimer(ctx context.Context, organizationID string, t Timer, now time.Time) error {
-	err := s.queries.InsertTimer(ctx, gen.InsertTimerParams{
-		OrganizationID: organizationID, ID: newID(), AlertGroupID: t.AlertGroupID, Kind: t.Kind, DueAt: t.DueAt, CreatedAt: now,
-	})
-	if err != nil {
+	p := gen.InsertTimerParams{OrganizationID: organizationID, ID: newID(), AlertGroupID: t.AlertGroupID, Kind: t.Kind, DueAt: t.DueAt, CreatedAt: now}
+	if t.RunID != "" {
+		p.EscalationRunID, p.LoopNumber, p.StepPosition = &t.RunID, number(t.At.Loop), number(t.At.Step)
+	}
+	if err := s.queries.InsertTimer(ctx, p); err != nil {
 		return fmt.Errorf("schedule a timer: %w", translate(err))
 	}
 	return nil
@@ -59,7 +64,10 @@ func (s *Store) DueTimers(ctx context.Context, organizationID string, now time.T
 	}
 	timers := make([]Timer, len(rows))
 	for i, row := range rows {
-		timers[i] = Timer{ID: row.ID, AlertGroupID: row.AlertGroupID, Kind: row.Kind, DueAt: row.DueAt.UTC()}
+		timers[i] = Timer{
+			ID: row.ID, AlertGroupID: row.AlertGroupID, Kind: row.Kind, DueAt: row.DueAt.UTC(), RunID: orEmpty(row.EscalationRunID),
+			At: escalation.Position{Loop: int(row.LoopNumber), Step: int(row.StepPosition)},
+		}
 	}
 	return timers, nil
 }

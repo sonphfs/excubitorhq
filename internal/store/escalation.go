@@ -1,0 +1,415 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/sonphfs/excubitorhq/internal/escalation"
+	"github.com/sonphfs/excubitorhq/internal/store/gen"
+)
+
+// EscalationStep is the kind of the timer that runs a step.
+const EscalationStep = "escalation_step"
+
+// Policy is an escalation policy of a team.
+type Policy struct {
+	ID     string
+	TeamID string
+	Name   string
+	escalation.Policy
+	CreatedAt time.Time
+	UpdatedAt time.Time
+
+	targetNames []string // of the steps, for messages
+}
+
+// CreatePolicy stores a new policy with its steps.
+func (s *Store) CreatePolicy(ctx context.Context, organizationID string, v Policy, now time.Time) (Policy, error) {
+	var created Policy
+	err := s.inTx(ctx, func(q *gen.Queries) error {
+		row, err := q.InsertPolicy(ctx, gen.InsertPolicyParams{
+			OrganizationID: organizationID, ID: newID(), TeamID: v.TeamID, Name: v.Name, RepeatCount: int32(v.Repeat), CreatedAt: now, //nolint:gosec // the table allows 0 to 5
+		})
+		if err != nil {
+			return translate(err)
+		}
+		if err := insertSteps(ctx, q, organizationID, row.ID, v.Steps); err != nil {
+			return err
+		}
+		created, err = getPolicy(ctx, q, organizationID, row.ID)
+		return err
+	})
+	return created, err
+}
+
+func insertSteps(ctx context.Context, q *gen.Queries, organizationID, policyID string, steps []escalation.Step) error {
+	for i, step := range steps {
+		p := gen.InsertStepParams{
+			OrganizationID: organizationID, EscalationPolicyID: policyID, Position: int32(i + 1),
+			WaitSeconds: int32(step.Wait / time.Second), TargetKind: string(step.Kind), //nolint:gosec // the table allows up to an hour
+		}
+		switch step.Kind {
+		case escalation.Schedule:
+			p.TargetScheduleID = &step.TargetID
+		case escalation.User:
+			p.TargetUserID = &step.TargetID
+		case escalation.Team:
+			p.TargetTeamID = &step.TargetID
+		case escalation.ChatChannel:
+			p.TargetChatChannelID = &step.TargetID
+		}
+		if err := q.InsertStep(ctx, p); err != nil {
+			return translate(err)
+		}
+	}
+	return nil
+}
+
+// Policy returns one policy.
+func (s *Store) Policy(ctx context.Context, organizationID, id string) (Policy, error) {
+	return getPolicy(ctx, s.queries, organizationID, id)
+}
+
+func getPolicy(ctx context.Context, q *gen.Queries, organizationID, id string) (Policy, error) {
+	row, err := q.GetPolicy(ctx, gen.GetPolicyParams{OrganizationID: organizationID, ID: id})
+	if err != nil {
+		return Policy{}, translate(err)
+	}
+	p := Policy{ID: row.ID, TeamID: row.TeamID, Name: row.Name, CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC()}
+	p.Repeat = int(row.RepeatCount)
+	steps, err := q.ListSteps(ctx, gen.ListStepsParams{OrganizationID: organizationID, EscalationPolicyID: id})
+	if err != nil {
+		return Policy{}, translate(err)
+	}
+	for _, step := range steps {
+		p.Steps = append(p.Steps, escalation.Step{
+			Kind: escalation.TargetKind(step.TargetKind), TargetID: step.TargetID, Wait: time.Duration(step.WaitSeconds) * time.Second,
+		})
+		p.targetNames = append(p.targetNames, step.TargetName)
+	}
+	return p, nil
+}
+
+// GroupDetails is what a message about an alert group can say.
+type GroupDetails struct {
+	ID        string
+	Title     string
+	Severity  string
+	Labels    map[string]string
+	StartedAt time.Time
+	Events    int64
+	Service   string // empty if the integration has none
+	Policy    string // empty if it was deleted during the run
+	At        escalation.Position
+	Steps     int
+	Loops     int
+}
+
+// Skip is a step that did not page everybody it should.
+type Skip struct {
+	At     escalation.Position
+	Kind   escalation.TargetKind
+	Target string   // the name of the schedule, the person or the team
+	People []string // names of those without a usable paging channel; empty if the target has nobody
+	Failed bool     // People have a channel, but no page arrived on any
+}
+
+// Texts words the messages of an escalation.
+type Texts interface {
+	Page(g GroupDetails) string
+	Skipped(g GroupDetails, skipped []Skip) string
+	Unclaimed(g GroupDetails, skipped []Skip) string
+}
+
+// Voice is how an escalation speaks. Channel and Recipient are the chat of
+// the server. It hears what the shared channel of a team would, if the team
+// has none.
+type Voice struct {
+	Channel   string
+	Recipient string
+	Texts     Texts
+}
+
+// startRun begins an escalation. The first step runs at once.
+func (s *Store) startRun(ctx context.Context, organizationID, groupID, policyID string, now time.Time, v Voice) error {
+	id := newID()
+	err := s.queries.InsertRun(ctx, gen.InsertRunParams{
+		OrganizationID: organizationID, ID: id, AlertGroupID: groupID, EscalationPolicyID: &policyID, StartedAt: now,
+	})
+	if err != nil {
+		return err
+	}
+	return s.advance(ctx, organizationID, groupID, id, &policyID, escalation.First, now, v)
+}
+
+// RunStep does the work of a timer of the kind EscalationStep. Call it in
+// ExecuteTimer, which locks the group.
+func (s *Store) RunStep(ctx context.Context, organizationID string, t Timer, now time.Time, v Voice) error {
+	run, err := s.queries.GetActiveRun(ctx, gen.GetActiveRunParams{OrganizationID: organizationID, ID: t.RunID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // the run is over (E26)
+	}
+	if err != nil {
+		return err
+	}
+	return s.advance(ctx, organizationID, run.AlertGroupID, run.ID, run.EscalationPolicyID, t.At, now, v)
+}
+
+// endRun stops the escalation of a group, if there is one. The caller has
+// changed the group before.
+func (s *Store) endRun(ctx context.Context, organizationID, groupID, reason string, now time.Time) error {
+	err := s.queries.EndRunOfGroup(ctx, gen.EndRunOfGroupParams{OrganizationID: organizationID, AlertGroupID: groupID, EndedAt: &now, EndReason: &reason})
+	if err != nil {
+		return err
+	}
+	return s.CancelTimers(ctx, organizationID, groupID)
+}
+
+// advance runs the steps that fall due now and schedules the next one.
+func (s *Store) advance(ctx context.Context, organizationID, groupID, runID string, policyID *string, at escalation.Position, now time.Time, v Voice) error {
+	group, err := s.queries.GetGroupToTell(ctx, gen.GetGroupToTellParams{OrganizationID: organizationID, ID: groupID})
+	if err != nil {
+		return err
+	}
+	if group.Status != firing {
+		return nil // E26
+	}
+	if group.Suppressed { // E08; the end of the silence starts a new run
+		return s.endRun(ctx, organizationID, groupID, "suppressed", now)
+	}
+	var policy Policy // without a step if it was deleted: then nobody is left to page
+	if policyID != nil {
+		if policy, err = getPolicy(ctx, s.queries, organizationID, *policyID); err != nil {
+			return err
+		}
+	}
+	paged, err := s.queries.HasPagedInLoop(ctx, gen.HasPagedInLoopParams{
+		OrganizationID: organizationID, EscalationRunID: &runID, LoopNumber: number(at.Loop),
+	})
+	if err != nil {
+		return err
+	}
+	failed, err := s.failedStep(ctx, organizationID, runID, at)
+	if err != nil {
+		return err
+	}
+	people := &directory{people: map[string]person{}}
+	plan, err := escalation.Advance(policy.Policy, at, paged, func(step escalation.Step) (escalation.Reach, error) {
+		return s.reach(ctx, organizationID, step, now, people)
+	})
+	if err != nil {
+		return err
+	}
+
+	details := GroupDetails{
+		ID: groupID, Title: group.Title, Severity: group.Severity, StartedAt: group.FirstEventAt.UTC(), Events: group.EventCount,
+		Service: group.ServiceName, Policy: policy.Name, At: at, Steps: len(policy.Steps), Loops: policy.Repeat + 1,
+	}
+	if err := json.Unmarshal(group.Labels, &details.Labels); err != nil {
+		return fmt.Errorf("read the labels of a group: %w", err)
+	}
+	page := gen.InsertPageParams{OrganizationID: organizationID, EscalationRunID: &runID, CreatedAt: now}
+	if plan.At != (escalation.Position{}) {
+		details.At = plan.At
+		page.AlertGroupID, page.LoopNumber, page.StepPosition = &groupID, number(plan.At.Loop), number(plan.At.Step)
+		page.Message = v.Texts.Page(details)
+		if err := s.insertPages(ctx, page, plan, people); err != nil {
+			return err
+		}
+		if plan.At != escalation.First {
+			if err := s.queries.LogAlertGroupEvent(ctx, systemEvent(organizationID, groupID, "escalated", now)); err != nil {
+				return err
+			}
+		}
+	}
+	if err := s.insertNotice(ctx, organizationID, group.IntegrationID, policyID, page, plan, at, details, append(failed, skips(policy, plan, people)...), v); err != nil {
+		return err
+	}
+	if plan.Exhausted {
+		if err := s.queries.LogAlertGroupEvent(ctx, systemEvent(organizationID, groupID, "escalation_exhausted", now)); err != nil {
+			return err
+		}
+		return s.endRun(ctx, organizationID, groupID, "exhausted", now)
+	}
+	return s.ScheduleTimer(ctx, organizationID, Timer{
+		AlertGroupID: groupID, Kind: EscalationStep, DueAt: now.Add(plan.Wait), RunID: runID, At: plan.Next,
+	}, now)
+}
+
+func systemEvent(organizationID, groupID, kind string, now time.Time) gen.LogAlertGroupEventParams {
+	return gen.LogAlertGroupEventParams{OrganizationID: organizationID, AlertGroupID: groupID, Kind: kind, ActorKind: "system", OccurredAt: now}
+}
+
+func number(n int) *int32 { return new(int32(n)) } //nolint:gosec // a loop or a step
+
+// person is a possible receiver of a page.
+type person struct {
+	name     string
+	accounts []string // Telegram accounts, in a fixed order
+}
+
+// directory keeps what the steps of one transaction have read.
+type directory struct{ people map[string]person }
+
+// reach finds the people of a step.
+func (s *Store) reach(ctx context.Context, organizationID string, step escalation.Step, now time.Time, d *directory) (escalation.Reach, error) {
+	var ids []string
+	switch step.Kind {
+	case escalation.ChatChannel:
+		return escalation.Reach{ChatChannel: step.TargetID}, nil
+	case escalation.Schedule:
+		v, err := s.Schedule(ctx, organizationID, step.TargetID)
+		if err != nil {
+			return escalation.Reach{}, err
+		}
+		userID, _, err := s.OnCallAt(ctx, organizationID, v, now)
+		if err != nil || userID == "" {
+			return escalation.Reach{}, err
+		}
+		ids = []string{userID}
+	case escalation.User:
+		ids = []string{step.TargetID}
+	case escalation.Team:
+		var err error
+		if ids, err = s.queries.ListMemberIDs(ctx, gen.ListMemberIDsParams{OrganizationID: organizationID, TeamID: step.TargetID}); err != nil {
+			return escalation.Reach{}, err
+		}
+	}
+	rows, err := s.queries.ListPagingMethods(ctx, gen.ListPagingMethodsParams{OrganizationID: organizationID, UserIds: ids})
+	if err != nil {
+		return escalation.Reach{}, err
+	}
+	found := map[string]person{}
+	var r escalation.Reach
+	for _, row := range rows {
+		p, known := found[row.ID]
+		p.name = row.Name
+		if row.Account != "" {
+			p.accounts = append(p.accounts, row.Account)
+		}
+		found[row.ID] = p
+		if known {
+			continue // another account of the same person
+		}
+		if row.Account == "" {
+			r.Unreachable = append(r.Unreachable, row.ID)
+		} else {
+			r.UserIDs = append(r.UserIDs, row.ID)
+		}
+	}
+	for id, p := range found {
+		d.people[id] = p
+	}
+	return r, nil
+}
+
+// failedStep returns the step before at if none of its pages arrived.
+func (s *Store) failedStep(ctx context.Context, organizationID, runID string, at escalation.Position) ([]Skip, error) {
+	at.Step--
+	names, err := s.queries.ListFailedRecipients(ctx, gen.ListFailedRecipientsParams{
+		OrganizationID: organizationID, EscalationRunID: &runID, LoopNumber: number(at.Loop), StepPosition: number(at.Step),
+	})
+	if err != nil || len(names) == 0 {
+		return nil, err
+	}
+	return []Skip{{At: at, People: names, Failed: true}}, nil
+}
+
+func skips(policy Policy, plan escalation.Plan, d *directory) []Skip {
+	var all []Skip
+	for _, notice := range plan.Notices {
+		skip := Skip{At: notice.At, Kind: policy.Steps[notice.At.Step-1].Kind, Target: policy.targetNames[notice.At.Step-1]}
+		for _, id := range notice.UserIDs {
+			skip.People = append(skip.People, d.people[id].name)
+		}
+		all = append(all, skip)
+	}
+	return all
+}
+
+func (s *Store) insertPages(ctx context.Context, page gen.InsertPageParams, plan escalation.Plan, d *directory) error {
+	if plan.ChatChannel != "" {
+		chat, err := s.queries.GetChatChannel(ctx, gen.GetChatChannelParams{OrganizationID: page.OrganizationID, ID: plan.ChatChannel})
+		if err != nil {
+			return err
+		}
+		page.ID, page.ChatChannelID, page.Channel, page.Recipient = newID(), &chat.ID, chat.Provider, chat.ExternalChatID
+		return s.queries.InsertPage(ctx, page)
+	}
+	for _, userID := range plan.UserIDs {
+		for i, account := range d.people[userID].accounts {
+			page.ID, page.UserID, page.Channel, page.Recipient = newID(), &userID, "telegram", account
+			page.RulePosition = int32(i)
+			if err := s.queries.InsertPage(ctx, page); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// insertNotice tells the shared channel about skipped steps and the end of
+// the run, in one message. The step that fell due names it.
+func (s *Store) insertNotice(ctx context.Context, organizationID, integrationID string, policyID *string, notice gen.InsertPageParams,
+	plan escalation.Plan, at escalation.Position, g GroupDetails, skipped []Skip, v Voice,
+) error {
+	switch {
+	case plan.Exhausted:
+		notice.Message = v.Texts.Unclaimed(g, skipped)
+	case len(skipped) > 0:
+		notice.Message = v.Texts.Skipped(g, skipped)
+	default:
+		return nil
+	}
+	channelID, channel, recipient, err := s.sharedChannel(ctx, organizationID, integrationID, policyID, v)
+	if err != nil {
+		return err
+	}
+	notice.ID, notice.AlertGroupID, notice.LoopNumber, notice.StepPosition = newID(), nil, number(at.Loop), number(at.Step)
+	notice.ChatChannelID, notice.Channel, notice.Recipient = channelID, channel, recipient
+	return s.queries.InsertPage(ctx, notice)
+}
+
+// sharedChannel returns the chat of the team that owns the service of an
+// integration, or of the team of the policy if there is no service, or that
+// of the server.
+func (s *Store) sharedChannel(ctx context.Context, organizationID, integrationID string, policyID *string, v Voice) (id *string, channel, recipient string, err error) {
+	chat, err := s.queries.GetSharedChannel(ctx, gen.GetSharedChannelParams{OrganizationID: organizationID, IntegrationID: integrationID, EscalationPolicyID: policyID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, v.Channel, v.Recipient, nil
+	}
+	return &chat.ID, chat.Provider, chat.ExternalChatID, err
+}
+
+// Acknowledge records that a user takes care of a group, and stops its
+// escalation. It returns false, and changes nothing, if the group is not
+// firing. The caller checks whether the user may do this.
+func (s *Store) Acknowledge(ctx context.Context, organizationID, groupID, userID string, now time.Time) (bool, error) {
+	err := s.within(ctx, func(tx *Store) error {
+		_, err := tx.queries.AcknowledgeGroup(ctx, gen.AcknowledgeGroupParams{OrganizationID: organizationID, ID: groupID, AcknowledgedByUserID: &userID, AcknowledgedAt: &now})
+		if err != nil {
+			return err
+		}
+		if err := tx.endRun(ctx, organizationID, groupID, "acknowledged", now); err != nil {
+			return err
+		}
+		return tx.queries.LogAlertGroupEvent(ctx, gen.LogAlertGroupEventParams{
+			OrganizationID: organizationID, AlertGroupID: groupID, Kind: "acknowledged", FromStatus: new(firing), ToStatus: new("acknowledged"),
+			ActorKind: "user", ActorUserID: &userID, OccurredAt: now,
+		})
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("acknowledge a group: %w", err)
+	}
+	return true, nil
+}

@@ -135,7 +135,8 @@ WITH last AS (
     LIMIT 1
 )
 UPDATE alert_group AS g
-SET status = 'firing', resolved_at = NULL, title = $1, severity = $2, labels = $3,
+SET status = 'firing', resolved_at = NULL, acknowledged_by_user_id = NULL, acknowledged_at = NULL,
+    title = $1, severity = $2, labels = $3,
     event_count = g.event_count + 1, last_event_at = $4, updated_at = $5
 FROM last
 WHERE g.organization_id = $6 AND g.id = last.id

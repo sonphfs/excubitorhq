@@ -10,6 +10,16 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type ChatChannel struct {
+	OrganizationID string
+	ID             string
+	Provider       string
+	ExternalChatID string
+	Title          string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
 type ContactMethod struct {
 	OrganizationID string
 	ID             string
@@ -21,17 +31,38 @@ type ContactMethod struct {
 	CreatedAt      time.Time
 }
 
+type EscalationPolicy struct {
+	OrganizationID string
+	ID             string
+	TeamID         string
+	Name           string
+	RepeatCount    int32
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+type EscalationRun struct {
+	OrganizationID     string
+	ID                 string
+	AlertGroupID       string
+	EscalationPolicyID *string
+	StartedAt          time.Time
+	EndedAt            *time.Time
+	EndReason          *string
+}
+
 type Integration struct {
-	OrganizationID    string
-	ID                string
-	Name              string
-	SourceType        string
-	MappingExpression *string
-	DisabledAt        *time.Time
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
-	ServiceID         *string
-	DeletedAt         *time.Time
+	OrganizationID     string
+	ID                 string
+	Name               string
+	SourceType         string
+	MappingExpression  *string
+	DisabledAt         *time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	ServiceID          *string
+	DeletedAt          *time.Time
+	EscalationPolicyID *string
 }
 
 type IntegrationToken struct {
@@ -97,11 +128,12 @@ type Service struct {
 }
 
 type Team struct {
-	OrganizationID string
-	ID             string
-	Name           string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	OrganizationID      string
+	ID                  string
+	Name                string
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	SharedChatChannelID *string
 }
 
 type TeamMember struct {

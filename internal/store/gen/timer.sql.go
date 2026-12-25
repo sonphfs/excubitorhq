@@ -31,18 +31,22 @@ func (q *Queries) DeletePendingTimers(ctx context.Context, arg DeletePendingTime
 const insertTimer = `-- name: InsertTimer :exec
 
 INSERT INTO alert_group_timer
-    (organization_id, id, alert_group_id, kind, due_at, created_at)
+    (organization_id, id, alert_group_id, kind, due_at, created_at, escalation_run_id, loop_number, step_position)
 VALUES
-    ($1, $2, $3, $4, $5, $6)
+    ($1, $2, $3, $4, $5, $6,
+     $7, $8, $9)
 `
 
 type InsertTimerParams struct {
-	OrganizationID string
-	ID             string
-	AlertGroupID   string
-	Kind           string
-	DueAt          time.Time
-	CreatedAt      time.Time
+	OrganizationID  string
+	ID              string
+	AlertGroupID    string
+	Kind            string
+	DueAt           time.Time
+	CreatedAt       time.Time
+	EscalationRunID *string
+	LoopNumber      *int32
+	StepPosition    *int32
 }
 
 // SPDX-License-Identifier: Apache-2.0
@@ -54,12 +58,15 @@ func (q *Queries) InsertTimer(ctx context.Context, arg InsertTimerParams) error 
 		arg.Kind,
 		arg.DueAt,
 		arg.CreatedAt,
+		arg.EscalationRunID,
+		arg.LoopNumber,
+		arg.StepPosition,
 	)
 	return err
 }
 
 const listDueTimers = `-- name: ListDueTimers :many
-SELECT id, alert_group_id, kind, due_at
+SELECT id, alert_group_id, kind, due_at, escalation_run_id, coalesce(loop_number, 0)::integer AS loop_number, coalesce(step_position, 0)::integer AS step_position
 FROM alert_group_timer
 WHERE organization_id = $1 AND executed_at IS NULL AND due_at <= $2
   AND kind = ANY ($3::text[]) AND (due_at, id) > ($4::timestamptz, $5::uuid)
@@ -77,10 +84,13 @@ type ListDueTimersParams struct {
 }
 
 type ListDueTimersRow struct {
-	ID           string
-	AlertGroupID string
-	Kind         string
-	DueAt        time.Time
+	ID              string
+	AlertGroupID    string
+	Kind            string
+	DueAt           time.Time
+	EscalationRunID *string
+	LoopNumber      int32
+	StepPosition    int32
 }
 
 // Lists the timers that are due, after a given one. It locks nothing.
@@ -105,6 +115,9 @@ func (q *Queries) ListDueTimers(ctx context.Context, arg ListDueTimersParams) ([
 			&i.AlertGroupID,
 			&i.Kind,
 			&i.DueAt,
+			&i.EscalationRunID,
+			&i.LoopNumber,
+			&i.StepPosition,
 		); err != nil {
 			return nil, err
 		}

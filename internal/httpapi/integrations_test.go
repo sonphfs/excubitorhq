@@ -180,7 +180,7 @@ func TestReplaceATokenWithoutLosingAlerts(t *testing.T) {
 	count := 0
 	for {
 		n, err := f.store.ProcessInbox(ctx, store.Default.OrganizationID, now, 100, func(store.Event) store.Decision {
-			return store.Decision{Channel: "telegram", Recipient: "42", Message: "x"}
+			return store.Decision{Voice: store.Voice{Channel: "telegram", Recipient: "42"}, Message: "x"}
 		})
 		if err != nil {
 			t.Fatal(err)

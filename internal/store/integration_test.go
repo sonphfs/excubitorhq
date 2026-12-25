@@ -77,9 +77,9 @@ func TestTheEngineGetsTheMappingAndStoresTheAlert(t *testing.T) {
 	count, err := s.ProcessInbox(t.Context(), store.Default.OrganizationID, start, 10, func(e store.Event) store.Decision {
 		got = append(got, e)
 		if len(got) == 1 {
-			return store.Decision{Channel: "telegram", Recipient: "42", Message: "x", Alert: &store.Alert{Title: "x", Severity: "info", Status: "firing", Fingerprint: "f"}}
+			return store.Decision{Voice: store.Voice{Channel: "telegram", Recipient: "42"}, Message: "x", Alert: &store.Alert{Title: "x", Severity: "info", Status: "firing", Fingerprint: "f"}}
 		}
-		return store.Decision{Channel: "telegram", Recipient: "42", Message: "?", MappingError: "no name"}
+		return store.Decision{Voice: store.Voice{Channel: "telegram", Recipient: "42"}, Message: "?", MappingError: "no name"}
 	})
 	if err != nil || count != 2 || got[0].MappingExpression != mapping || got[0].SourceType != "grafana" {
 		t.Fatalf("%d events, %v, %+v", count, err, got)

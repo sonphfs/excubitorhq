@@ -285,7 +285,7 @@ func (q *Queries) ListUnprocessedEvents(ctx context.Context, arg ListUnprocessed
 }
 
 const lockIntegrationWithEvents = `-- name: LockIntegrationWithEvents :one
-SELECT i.id, i.source_type, i.mapping_expression
+SELECT i.id, i.source_type, i.mapping_expression, i.escalation_policy_id
 FROM integration AS i
 WHERE i.organization_id = $1
   AND EXISTS (
@@ -298,9 +298,10 @@ FOR NO KEY UPDATE OF i SKIP LOCKED
 `
 
 type LockIntegrationWithEventsRow struct {
-	ID                string
-	SourceType        string
-	MappingExpression *string
+	ID                 string
+	SourceType         string
+	MappingExpression  *string
+	EscalationPolicyID *string
 }
 
 // Locks one integration that has work, so that two engines never mix up the
@@ -308,7 +309,12 @@ type LockIntegrationWithEventsRow struct {
 func (q *Queries) LockIntegrationWithEvents(ctx context.Context, organizationID string) (LockIntegrationWithEventsRow, error) {
 	row := q.db.QueryRow(ctx, lockIntegrationWithEvents, organizationID)
 	var i LockIntegrationWithEventsRow
-	err := row.Scan(&i.ID, &i.SourceType, &i.MappingExpression)
+	err := row.Scan(
+		&i.ID,
+		&i.SourceType,
+		&i.MappingExpression,
+		&i.EscalationPolicyID,
+	)
 	return i, err
 }
 

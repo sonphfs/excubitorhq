@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-24. Acceptance is tracked by task EXC-093 (milestone M0) and depends on the spike EXC-091. The timer table, its scan and the lock for periodic work exist in code since EXC-190 (2026-12-25): `internal/app/engine/timers.go`, `internal/store/timer.go` and `internal/platform/db/lock.go`. The kinds of timers follow with EXC-191 and EXC-192, so nothing schedules a timer yet. The timing targets below are not measured.
+Proposed, 2026-12-24. Acceptance is tracked by task EXC-093 (milestone M0) and depends on the spike EXC-091. The timer table, its scan and the lock for periodic work exist in code since EXC-190 (2026-12-25): `internal/app/engine/timers.go`, `internal/store/timer.go` and `internal/platform/db/lock.go`. Escalation steps use it since EXC-191; the other kinds of timers follow with EXC-192. The timing targets below are not measured.
 
 ## Context
 

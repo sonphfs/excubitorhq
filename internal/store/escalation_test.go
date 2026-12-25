@@ -1,0 +1,483 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package store_test
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/sonphfs/excubitorhq/internal/escalation"
+	"github.com/sonphfs/excubitorhq/internal/store"
+)
+
+// shortTexts names the kind of a message and what is special about it.
+type shortTexts struct{}
+
+func (shortTexts) Page(g store.GroupDetails) string {
+	return fmt.Sprintf("page %d.%d", g.At.Loop, g.At.Step)
+}
+
+func (shortTexts) Skipped(_ store.GroupDetails, skipped []store.Skip) string {
+	text := "skipped"
+	for _, s := range skipped {
+		text += fmt.Sprintf(" %d.%d %s%v", s.At.Loop, s.At.Step, s.Target, s.People)
+		if s.Failed {
+			text += " failed"
+		}
+	}
+	return text
+}
+
+func (t shortTexts) Unclaimed(g store.GroupDetails, skipped []store.Skip) string {
+	return strings.Replace(t.Skipped(g, skipped), "skipped", "unclaimed", 1)
+}
+
+var voice = store.Voice{Channel: "telegram", Recipient: "server", Texts: shortTexts{}}
+
+func toPolicy(e store.Event) store.Decision {
+	d := toAlert(e)
+	d.Voice = voice
+	return d
+}
+
+// office has a schedule of ann and bob, who change every day at the time
+// start, and a team with a shared channel. Everybody but eve has Telegram.
+type office struct {
+	*store.Store
+	pool     *pgxpool.Pool
+	schedule store.Schedule
+	ids      map[string]string
+	policy   store.Policy
+}
+
+func exec(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) {
+	t.Helper()
+	if _, err := pool.Exec(t.Context(), sql, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// newOffice routes the default integration to a policy. Each step is a name,
+// "oncall", "team" or "chat"; step n waits n minutes.
+func newOffice(t *testing.T, repeat int, steps ...string) *office {
+	t.Helper()
+	s, pool := setup(t)
+	o := &office{Store: s, pool: pool}
+	o.schedule, o.ids = crew(t, s, "ann", "bob")
+	for _, name := range []string{"eve", "dan"} {
+		u, err := s.CreateUser(t.Context(), org, store.User{Email: name, Name: name, Role: "user", TimeZone: "UTC"}, start)
+		if err != nil {
+			t.Fatal(err)
+		}
+		o.ids[name] = u.ID
+	}
+	for _, name := range []string{"ann", "bob", "dan"} {
+		o.link(t, name, name)
+	}
+	for _, name := range []string{"dan", "eve"} {
+		if _, err := s.PutTeamMember(t.Context(), org, o.schedule.TeamID, o.ids[name], "member", start); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, chat := range []string{"shared", "chat"} {
+		o.ids[chat] = uuid.NewString()
+		exec(t, pool, `INSERT INTO chat_channel (organization_id, id, provider, external_chat_id, title, created_at, updated_at)
+			VALUES ($1, $2, 'telegram', $3, $3, $4, $4)`, org, o.ids[chat], chat, start)
+	}
+	exec(t, pool, "UPDATE team SET shared_chat_channel_id = $1", o.ids["shared"])
+
+	policy, err := s.CreatePolicy(t.Context(), org, store.Policy{TeamID: o.schedule.TeamID, Name: "P", Policy: escalation.Policy{
+		Repeat: repeat, Steps: o.steps(steps...),
+	}}, start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.policy = policy
+	exec(t, pool, "UPDATE integration SET escalation_policy_id = $1", policy.ID)
+	return o
+}
+
+func (o *office) steps(names ...string) []escalation.Step {
+	steps := make([]escalation.Step, len(names))
+	for i, name := range names {
+		steps[i] = escalation.Step{Kind: escalation.User, TargetID: o.ids[name], Wait: time.Duration(i+1) * time.Minute}
+		switch name {
+		case "oncall":
+			steps[i].Kind, steps[i].TargetID = escalation.Schedule, o.schedule.ID
+		case "team":
+			steps[i].Kind, steps[i].TargetID = escalation.Team, o.schedule.TeamID
+		case "chat":
+			steps[i].Kind = escalation.ChatChannel
+		}
+	}
+	return steps
+}
+
+func (o *office) link(t *testing.T, name, account string) {
+	t.Helper()
+	id := uuid.NewString()
+	exec(t, o.pool, `INSERT INTO chat_identity (organization_id, id, user_id, provider, external_user_id, linked_at)
+		VALUES ($1, $2, $3, 'telegram', $4, $5)`, org, id, o.ids[name], account, start)
+	exec(t, o.pool, `INSERT INTO contact_method (organization_id, id, user_id, type, chat_identity_id, verified_at, created_at)
+		VALUES ($1, $2, $3, 'telegram', $4, $5, $5)`, org, uuid.NewString(), o.ids[name], id, start)
+}
+
+func minute(n float64) time.Time { return start.Add(time.Duration(n * float64(time.Minute))) }
+
+// receive processes a payload at a minute.
+func (o *office) receive(t *testing.T, at float64, payload string) {
+	t.Helper()
+	insertAt(t, o.Store, minute(at), payload)
+	if _, err := o.ProcessInbox(t.Context(), org, minute(at), 10, toPolicy); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// pass executes the timers of each half minute from one to another.
+func (o *office) pass(t *testing.T, from, to float64) {
+	t.Helper()
+	for now := from; now <= to; now += 0.5 {
+		due, err := o.DueTimers(t.Context(), org, minute(now), []string{store.EscalationStep}, store.Timer{}, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, timer := range due {
+			if _, err := o.ExecuteTimer(t.Context(), org, timer, minute(now), func(tx *store.Store) error {
+				return tx.RunStep(t.Context(), org, timer, minute(now), voice)
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// messages returns "<minute> <recipient> <text>" of every notification.
+func (o *office) messages(t *testing.T) string {
+	t.Helper()
+	var all string
+	if err := o.pool.QueryRow(t.Context(), `SELECT coalesce(string_agg(concat_ws(' ', (extract(epoch FROM created_at - $1) / 60)::float8, recipient, message),
+		E'\n' ORDER BY created_at, alert_group_id IS NULL, recipient), '') FROM notification`, start).Scan(&all); err != nil {
+		t.Fatal(err)
+	}
+	return all
+}
+
+func (o *office) one(t *testing.T, sql string) string {
+	t.Helper()
+	var value string
+	if err := o.pool.QueryRow(t.Context(), sql).Scan(&value); err != nil {
+		t.Fatal(err)
+	}
+	return value
+}
+
+func (o *office) want(t *testing.T, want ...string) {
+	t.Helper()
+	if got := o.messages(t); got != strings.Join(want, "\n") {
+		t.Errorf("messages:\n%s\nwant\n%s", got, strings.Join(want, "\n"))
+	}
+}
+
+const (
+	runs    = "SELECT coalesce(string_agg(coalesce(end_reason, 'active'), ', ' ORDER BY started_at), '') FROM escalation_run"
+	pending = "SELECT count(*)::text FROM alert_group_timer WHERE executed_at IS NULL"
+)
+
+// The first acceptance criterion of EXC-191, for each kind of target: E01,
+// E07, E10, E11 and E12.
+func TestTheRightPersonAtTheRightMinute(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t, 1, "oncall", "dan", "chat")
+	o.receive(t, 0, "a firing")
+	o.receive(t, 0.5, "a firing") // E29
+	o.pass(t, 0, 20)
+	o.want(t,
+		"0 ann page 1.1", "1 dan page 1.2", "3 chat page 1.3",
+		"6 ann page 2.1", "7 dan page 2.2", "9 chat page 2.3",
+		"12 shared unclaimed")
+	if got := o.one(t, runs) + o.one(t, pending); got != "exhausted0" {
+		t.Errorf("runs and pending timers: %s", got)
+	}
+}
+
+// E02 to E06 and E13. A person without a channel does not cost a minute.
+func TestPeopleWhoCannotBePaged(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name  string
+		steps []string
+		want  []string
+	}{
+		{"E03 first", []string{"eve", "dan"}, []string{"0 dan page 1.2", "0 shared skipped 1.1 eve[eve]", "2 shared unclaimed"}},
+		{"E03 later", []string{"dan", "eve", "ann"}, []string{"0 dan page 1.1", "1 ann page 1.3", "1 shared skipped 1.2 eve[eve]", "4 shared unclaimed"}},
+		{"E04 and E06", []string{"team"}, []string{"0 dan page 1.1", "0 shared skipped 1.1 Core[eve]", "1 shared unclaimed"}},
+		{"E13", []string{"eve", "eve"}, []string{"0 shared unclaimed 1.1 eve[eve] 1.2 eve[eve]"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			o := newOffice(t, 0, tt.steps...)
+			o.receive(t, 0, "a firing")
+			o.pass(t, 0, 10)
+			o.want(t, tt.want...)
+		})
+	}
+}
+
+// E02: the schedule has not begun.
+func TestNobodyIsOnCall(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t, 0, "oncall", "dan")
+	if _, err := o.UpdateSchedule(t.Context(), org, o.schedule.ID, start, func(v *store.Schedule) { v.Rotation.StartsOn.Day += 7 }); err != nil {
+		t.Fatal(err)
+	}
+	o.receive(t, 0, "a firing")
+	o.want(t, "0 dan page 1.2", "0 shared skipped 1.1 Primary[]")
+}
+
+// An unlinked account and an unverified one page nobody.
+func TestOnlyAVerifiedAndLinkedAccountCounts(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t, 0, "ann", "bob", "dan")
+	exec(t, o.pool, "UPDATE chat_identity SET unlinked_at = $1 WHERE external_user_id = 'ann'", start)
+	exec(t, o.pool, "UPDATE contact_method SET verified_at = NULL WHERE user_id = $1", o.ids["bob"])
+	o.link(t, "dan", "dan-2") // both accounts ring
+	o.receive(t, 0, "a firing")
+	o.want(t, "0 dan page 1.3", "0 dan-2 page 1.3", "0 shared skipped 1.1 ann[ann] 1.2 bob[bob]")
+}
+
+// Without a shared channel the chat of the server hears it: nothing is lost.
+func TestATeamWithoutASharedChannel(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t, 0, "eve")
+	exec(t, o.pool, "UPDATE team SET shared_chat_channel_id = NULL")
+	o.receive(t, 0, "a firing")
+	o.want(t, "0 server unclaimed 1.1 eve[eve]")
+}
+
+// E14: whenever the acknowledgement comes, nobody is paged after it.
+func TestAnAcknowledgementAtAnyMoment(t *testing.T) {
+	t.Parallel()
+	all := []string{"0 ann page 1.1", "1 bob page 1.2", "3 ann page 2.1", "4 bob page 2.2"}
+	for half := range 12 {
+		at := float64(half) / 2
+		t.Run(fmt.Sprint("minute ", at), func(t *testing.T) {
+			t.Parallel()
+			o := newOffice(t, 1, "ann", "bob")
+			o.receive(t, 0, "a firing")
+			o.pass(t, 0, at)
+			acknowledge := func(name string) bool {
+				t.Helper()
+				done, err := o.Acknowledge(t.Context(), org, groupID(t, o.pool), o.ids[name], minute(at))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return done
+			}
+			if !acknowledge("dan") || acknowledge("ann") {
+				t.Error("not exactly the first acknowledgement counts")
+			}
+			if got := o.one(t, runs) + o.one(t, pending); got != "acknowledged0" {
+				t.Errorf("runs and pending timers: %s", got)
+			}
+			o.pass(t, at, 10)
+			var want []string
+			for _, message := range all {
+				var due float64
+				if _, err := fmt.Sscan(message, &due); err != nil {
+					t.Fatal(err)
+				}
+				if due <= at {
+					want = append(want, message)
+				}
+			}
+			o.want(t, want...)
+			if got := o.one(t, "SELECT status || ' ' || acknowledged_by_user_id FROM alert_group"); got != "acknowledged "+o.ids["dan"] {
+				t.Error(got)
+			}
+		})
+	}
+}
+
+// E15 and E26: the timer was listed before the acknowledgement.
+func TestAStaleTimerPagesNobody(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t, 0, "ann", "bob")
+	o.receive(t, 0, "a firing")
+	due, err := o.DueTimers(t.Context(), org, minute(1), []string{store.EscalationStep}, store.Timer{}, 10)
+	if err != nil || len(due) != 1 {
+		t.Fatal(due, err)
+	}
+	if _, err := o.Acknowledge(t.Context(), org, groupID(t, o.pool), o.ids["ann"], minute(1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := o.RunStep(t.Context(), org, due[0], minute(1), voice); err != nil {
+		t.Fatal(err)
+	}
+	o.want(t, "0 ann page 1.1")
+}
+
+// E27 and E31: a new run pages the same person for the same step again.
+func TestAResolveEndsTheRunAndAReopenStartsANewOne(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t, 0, "ann", "bob")
+	o.receive(t, 0, "a firing")
+	o.receive(t, 0.5, "a resolved")
+	o.pass(t, 0.5, 2)
+	o.receive(t, 3, "a firing")
+	o.pass(t, 3, 4)
+	o.want(t, "0 ann page 1.1", "0.5 shared a resolved", "3 ann page 1.1", "4 bob page 1.2")
+	if got := o.one(t, runs); got != "resolved, active" {
+		t.Error(got)
+	}
+}
+
+// E08.
+func TestASuppressedGroupPagesNobody(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t, 0, "ann", "bob")
+	o.receive(t, 0, "a firing")
+	exec(t, o.pool, "UPDATE alert_group SET suppressed = true")
+	o.pass(t, 0, 5)
+	o.want(t, "0 ann page 1.1")
+	if got := o.one(t, runs); got != "suppressed" {
+		t.Error(got)
+	}
+}
+
+// E09: the wait ends when the last page of the step has failed.
+func TestAStepWhosePagesAllFail(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t, 0, "dan", "ann", "bob")
+	o.link(t, "dan", "dan-2")
+	o.receive(t, 0, "a firing")
+	pages := claim(t, o.Store, minute(0))
+	if len(pages) != 2 {
+		t.Fatal(pages)
+	}
+	fail := func(n store.Notification) {
+		t.Helper()
+		if err := o.MarkFailed(t.Context(), org, n, minute(0), "blocked"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fail(pages[0])
+	o.pass(t, 0, 0.5)
+	o.want(t, "0 dan page 1.1", "0 dan-2 page 1.1") // the other can still arrive
+	fail(pages[1])
+	o.pass(t, 0.5, 0.5)
+	o.want(t, "0 dan page 1.1", "0 dan-2 page 1.1", "0.5 ann page 1.2", "0.5 shared skipped 1.1 [dan] failed")
+
+	// One page that arrived keeps the wait.
+	send(t, o.Store, minute(0.5))
+	o.pass(t, 1, 2)
+	if got := o.messages(t); strings.Contains(got, "bob") {
+		t.Error(got)
+	}
+	o.pass(t, 2.5, 2.5)
+	if got := o.messages(t); !strings.Contains(got, "2.5 bob page 1.3") {
+		t.Error(got)
+	}
+}
+
+// Two pages of a step that fail at the same moment also end its wait.
+func TestTwoPagesFailTogether(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t, 0, "dan", "ann")
+	o.link(t, "dan", "dan-2")
+	const alerts = 40
+	for i := range alerts {
+		o.receive(t, 0, fmt.Sprint("a", i, " firing"))
+	}
+	pages, err := o.ClaimNotifications(t.Context(), org, minute(0), time.Minute, 2*alerts)
+	if err != nil || len(pages) != 2*alerts {
+		t.Fatal(len(pages), err)
+	}
+	var wg sync.WaitGroup
+	for _, page := range pages {
+		wg.Go(func() {
+			if err := o.MarkFailed(t.Context(), org, page, minute(0), "blocked"); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if due, err := o.DueTimers(t.Context(), org, minute(0), []string{store.EscalationStep}, store.Timer{}, 2*alerts); err != nil || len(due) != alerts {
+		t.Errorf("%d waits ended, want %d; %v", len(due), alerts, err)
+	}
+}
+
+// E33: the next step sees an override that was made during the wait.
+func TestAScheduleThatChangesDuringAWait(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t, 1, "oncall")
+	o.receive(t, 0, "a firing")
+	if _, err := o.CreateOverride(t.Context(), org, o.schedule.ID, store.Override{UserID: o.ids["dan"], Start: minute(0.5), End: minute(60)}, minute(0.5)); err != nil {
+		t.Fatal(err)
+	}
+	o.pass(t, 0, 1)
+	o.want(t, "0 ann page 1.1", "1 dan page 2.1")
+}
+
+// E34, and a policy that is gone.
+func TestAPolicyThatChangesDuringAWait(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t, 0, "ann", "bob", "dan")
+	o.receive(t, 0, "a firing")
+	exec(t, o.pool, "DELETE FROM escalation_step WHERE position > 1")
+	o.pass(t, 0, 1)
+	o.want(t, "0 ann page 1.1", "1 shared unclaimed")
+
+	exec(t, o.pool, "UPDATE escalation_policy SET repeat_count = 1")
+	o.receive(t, 5, "b firing")
+	exec(t, o.pool, "UPDATE integration SET escalation_policy_id = NULL")
+	exec(t, o.pool, "DELETE FROM escalation_policy")
+	o.pass(t, 5, 6)
+	// Without a policy and a service no team is left to tell.
+	o.want(t, "0 ann page 1.1", "1 shared unclaimed", "5 ann page 1.1", "6 server unclaimed")
+}
+
+// E35: what the unique key is for.
+func TestAStepRunsOnceEvenIfItRunsTwice(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t, 0, "ann", "bob", "dan")
+	o.receive(t, 0, "a firing")
+	due, err := o.DueTimers(t.Context(), org, minute(1), []string{store.EscalationStep}, store.Timer{}, 10)
+	if err != nil || len(due) != 1 {
+		t.Fatal(due, err)
+	}
+	if err := o.RunStep(t.Context(), org, due[0], minute(1), voice); err != nil {
+		t.Fatal(err)
+	}
+	if err := o.RunStep(t.Context(), org, due[0], minute(1), voice); err == nil {
+		t.Error("the same step has two timers")
+	}
+	o.want(t, "0 ann page 1.1", "1 bob page 1.2")
+}
+
+func TestAPolicyKeepsItsSteps(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t, 2, "oncall", "dan", "team", "chat")
+	got, err := o.Policy(t.Context(), org, o.policy.ID)
+	if err != nil || got.Repeat != 2 || !slices.Equal(got.Steps, o.steps("oncall", "dan", "team", "chat")) {
+		t.Errorf("%+v, %v", got, err)
+	}
+	for name, bad := range map[string]escalation.Policy{
+		"six repeats":   {Repeat: 6},
+		"a short wait":  {Steps: []escalation.Step{{Kind: escalation.User, TargetID: o.ids["ann"], Wait: 59 * time.Second}}},
+		"a long wait":   {Steps: []escalation.Step{{Kind: escalation.User, TargetID: o.ids["ann"], Wait: time.Hour + time.Second}}},
+		"nobody":        {Steps: []escalation.Step{{Kind: escalation.User, TargetID: uuid.NewString(), Wait: time.Minute}}},
+		"a wrong kind":  {Steps: []escalation.Step{{Kind: "robot", TargetID: o.ids["ann"], Wait: time.Minute}}},
+		"a mixed-up ID": {Steps: []escalation.Step{{Kind: escalation.Team, TargetID: o.ids["ann"], Wait: time.Minute}}},
+	} {
+		if _, err := o.CreatePolicy(t.Context(), org, store.Policy{TeamID: o.schedule.TeamID, Name: name, Policy: bad}, start); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}

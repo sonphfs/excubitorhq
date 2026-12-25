@@ -40,7 +40,7 @@ SELECT added.id, (added.body_event_id IS NULL)::boolean AS holds_body, pg_notify
 -- Locks one integration that has work, so that two engines never mix up the
 -- order of its events.
 -- name: LockIntegrationWithEvents :one
-SELECT i.id, i.source_type, i.mapping_expression
+SELECT i.id, i.source_type, i.mapping_expression, i.escalation_policy_id
 FROM integration AS i
 WHERE i.organization_id = @organization_id
   AND EXISTS (

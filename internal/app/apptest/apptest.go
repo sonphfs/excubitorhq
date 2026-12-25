@@ -16,6 +16,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/app/engine"
 	"github.com/sonphfs/excubitorhq/internal/app/notifier"
 	"github.com/sonphfs/excubitorhq/internal/clock"
+	"github.com/sonphfs/excubitorhq/internal/escalation"
 	"github.com/sonphfs/excubitorhq/internal/notify"
 	"github.com/sonphfs/excubitorhq/internal/notify/notifytest"
 	"github.com/sonphfs/excubitorhq/internal/platform/db"
@@ -41,6 +42,7 @@ type Cluster struct {
 
 	statuses func(ctx context.Context) (string, error)
 	count    func(t testing.TB, sql string) int
+	exec     func(t testing.TB, sql string, args ...any)
 }
 
 // Replica runs the roles engine and notifier on its own connections.
@@ -97,6 +99,12 @@ func NewConnected(t testing.TB, count int, connection Connection) *Cluster {
 		}
 		return n
 	}
+	c.exec = func(t testing.TB, sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(t.Context(), sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := db.EnsurePartitions(t.Context(), pool, Start); err != nil {
 		t.Fatal(err)
 	}
@@ -151,6 +159,37 @@ func (c *Cluster) start(t testing.TB, name, databaseURL string, connection Conne
 	r.stop = func() { cancel(); running.Wait() }
 	t.Cleanup(r.stop)
 	return r
+}
+
+// Escalate sends every alert through a policy with one step of a minute for
+// each Telegram account, and returns the users in the same order.
+func (c *Cluster) Escalate(t testing.TB, repeat int, accounts ...string) []string {
+	t.Helper()
+	org := store.Default.OrganizationID
+	team, err := c.Store.CreateTeam(t.Context(), org, "Core", Start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := store.Policy{TeamID: team.ID, Name: "Default", Policy: escalation.Policy{Repeat: repeat}}
+	var users []string
+	for _, account := range accounts {
+		user, err := c.Store.CreateUser(t.Context(), org, store.User{Email: account, Name: account, Role: "user", TimeZone: "UTC"}, Start)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.exec(t, `WITH i AS (
+				INSERT INTO chat_identity (organization_id, id, user_id, provider, external_user_id, linked_at)
+				VALUES ($1, gen_random_uuid(), $2, 'telegram', $3, $4) RETURNING *)
+			INSERT INTO contact_method (organization_id, id, user_id, type, chat_identity_id, verified_at, created_at)
+			SELECT organization_id, id, user_id, provider, id, linked_at, linked_at FROM i`, org, user.ID, account, Start)
+		users = append(users, user.ID)
+		policy.Steps = append(policy.Steps, escalation.Step{Kind: escalation.User, TargetID: user.ID, Wait: time.Minute})
+	}
+	if policy, err = c.Store.CreatePolicy(t.Context(), org, policy, Start); err != nil {
+		t.Fatal(err)
+	}
+	c.exec(t, "UPDATE integration SET escalation_policy_id = $1", policy.ID)
+	return users
 }
 
 // Alert stores an alert, as the role ingest does before it answers 202.
