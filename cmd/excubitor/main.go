@@ -20,6 +20,7 @@ const usage = `Usage: excubitor <command>
 Commands:
   serve     Run the server (no paging features yet)
   migrate   Create or upgrade the database schema
+  admin     Create an admin, or give a user a new password
   opsgenie  Save and convert the configuration of an Opsgenie account
   version   Print the version of this binary
   help      Print this help
@@ -52,6 +53,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		return runServe(ctx, args[1:], getenv, stderr)
 	case "migrate":
 		return runMigrate(ctx, args[1:], getenv, stdout, stderr)
+	case "admin":
+		return runAdmin(ctx, args[1:], getenv, stdout, stderr)
 	case "opsgenie":
 		return runOpsgenie(ctx, args[1:], getenv, stdout, stderr)
 	case "version", "--version", "-v":

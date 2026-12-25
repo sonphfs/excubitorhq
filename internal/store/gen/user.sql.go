@@ -46,7 +46,7 @@ func (q *Queries) DeleteUser(ctx context.Context, arg DeleteUserParams) (int64, 
 }
 
 const getUser = `-- name: GetUser :one
-SELECT organization_id, id, email, name, role, time_zone, created_at, updated_at FROM users WHERE organization_id = $1 AND id = $2
+SELECT organization_id, id, email, name, role, time_zone, created_at, updated_at, password_hash FROM users WHERE organization_id = $1 AND id = $2
 `
 
 type GetUserParams struct {
@@ -66,6 +66,7 @@ func (q *Queries) GetUser(ctx context.Context, arg GetUserParams) (User, error) 
 		&i.TimeZone,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PasswordHash,
 	)
 	return i, err
 }
@@ -110,7 +111,7 @@ const insertUser = `-- name: InsertUser :one
 
 INSERT INTO users (organization_id, id, email, name, role, time_zone, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
-RETURNING organization_id, id, email, name, role, time_zone, created_at, updated_at
+RETURNING organization_id, id, email, name, role, time_zone, created_at, updated_at, password_hash
 `
 
 type InsertUserParams struct {
@@ -144,6 +145,7 @@ func (q *Queries) InsertUser(ctx context.Context, arg InsertUserParams) (User, e
 		&i.TimeZone,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PasswordHash,
 	)
 	return i, err
 }
@@ -197,7 +199,7 @@ func (q *Queries) ListContactMethods(ctx context.Context, arg ListContactMethods
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT organization_id, id, email, name, role, time_zone, created_at, updated_at FROM users
+SELECT organization_id, id, email, name, role, time_zone, created_at, updated_at, password_hash FROM users
 WHERE organization_id = $1 AND email > $2
 ORDER BY email
 LIMIT $3
@@ -227,6 +229,7 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]User, e
 			&i.TimeZone,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.PasswordHash,
 		); err != nil {
 			return nil, err
 		}
@@ -239,7 +242,7 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]User, e
 }
 
 const lockUser = `-- name: LockUser :one
-SELECT organization_id, id, email, name, role, time_zone, created_at, updated_at FROM users WHERE organization_id = $1 AND id = $2 FOR UPDATE
+SELECT organization_id, id, email, name, role, time_zone, created_at, updated_at, password_hash FROM users WHERE organization_id = $1 AND id = $2 FOR UPDATE
 `
 
 type LockUserParams struct {
@@ -259,6 +262,7 @@ func (q *Queries) LockUser(ctx context.Context, arg LockUserParams) (User, error
 		&i.TimeZone,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PasswordHash,
 	)
 	return i, err
 }
@@ -266,7 +270,7 @@ func (q *Queries) LockUser(ctx context.Context, arg LockUserParams) (User, error
 const updateUser = `-- name: UpdateUser :one
 UPDATE users SET email = $3, name = $4, role = $5, time_zone = $6, updated_at = $7
 WHERE organization_id = $1 AND id = $2
-RETURNING organization_id, id, email, name, role, time_zone, created_at, updated_at
+RETURNING organization_id, id, email, name, role, time_zone, created_at, updated_at, password_hash
 `
 
 type UpdateUserParams struct {
@@ -299,6 +303,7 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, e
 		&i.TimeZone,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PasswordHash,
 	)
 	return i, err
 }

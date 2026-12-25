@@ -24,6 +24,18 @@ The server reads environment variables. `excubitor serve -h` lists them too.
 
 The server speaks plain HTTP. Put a reverse proxy with TLS in front of it before a token crosses a network.
 
+## The first admin
+
+There is no default password, and nobody becomes admin by being the first to visit. After `excubitor migrate`, create an admin where `EXCUBITOR_DATABASE_URL` is set:
+
+```sh
+excubitor admin create -email ann@example.com -name "Ann Lee" -time-zone Europe/Berlin
+```
+
+The command makes up a password and prints it once. If somebody has lost theirs, `excubitor admin reset-password -email ann@example.com` prints a new one and ends all their sessions. It works for every user, not only for admins.
+
+The accounts are of no use yet: the API that asks for them is not served before permissions exist (EXC-228).
+
 ## Behind PgBouncer
 
 In transaction mode PgBouncer gives every transaction another connection. Set `EXCUBITOR_DATABASE_POLL_ONLY=true` for `excubitor serve`. The server then keeps no state in a connection:
