@@ -145,3 +145,43 @@ func saveDecision(ctx context.Context, q *gen.Queries, organizationID string, no
 		ProcessedAt: &now, Outcome: &outcome, Normalized: d.Alert, MappingError: orNull(d.MappingError),
 	})
 }
+
+// UnmappableEvent is an event whose payload could not be read.
+type UnmappableEvent struct {
+	ID          int64
+	ReceivedAt  time.Time
+	ContentType string // may be empty
+	PayloadSize int32
+	Error       string
+	Payload     []byte // nil in a list
+}
+
+// UnmappableEvents returns up to limit events of an integration with an ID
+// below before, the newest first.
+func (s *Store) UnmappableEvents(ctx context.Context, organizationID, integrationID string, before int64, limit int32) ([]UnmappableEvent, error) {
+	rows, err := s.queries.ListUnmappableEvents(ctx, gen.ListUnmappableEventsParams{
+		OrganizationID: organizationID, IntegrationID: integrationID, BeforeID: before, MaxRows: limit,
+	})
+	if err != nil {
+		return nil, translate(err)
+	}
+	events := make([]UnmappableEvent, len(rows))
+	for i, row := range rows {
+		events[i] = UnmappableEvent{
+			ID: row.ID, ReceivedAt: row.ReceivedAt.UTC(), ContentType: orEmpty(row.ContentType), PayloadSize: row.PayloadSize, Error: orEmpty(row.MappingError),
+		}
+	}
+	return events, nil
+}
+
+// UnmappableEvent returns one event with its payload.
+func (s *Store) UnmappableEvent(ctx context.Context, organizationID, integrationID string, id int64) (UnmappableEvent, error) {
+	row, err := s.queries.GetUnmappableEvent(ctx, gen.GetUnmappableEventParams{OrganizationID: organizationID, IntegrationID: integrationID, ID: id})
+	if err != nil {
+		return UnmappableEvent{}, translate(err)
+	}
+	return UnmappableEvent{
+		ID: row.ID, ReceivedAt: row.ReceivedAt.UTC(), ContentType: orEmpty(row.ContentType), PayloadSize: row.PayloadSize, Error: orEmpty(row.MappingError),
+		Payload: row.RawPayload,
+	}, nil
+}

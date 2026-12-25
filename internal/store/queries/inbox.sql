@@ -39,3 +39,15 @@ LIMIT @max_rows;
 UPDATE alert_event
 SET processed_at = $4, outcome = $5, normalized = $6, mapping_error = $7
 WHERE organization_id = $1 AND id = $2 AND received_at = $3;
+
+-- name: ListUnmappableEvents :many
+SELECT id, received_at, content_type, payload_size, mapping_error
+FROM alert_event
+WHERE organization_id = @organization_id AND integration_id = @integration_id AND outcome = 'unmappable' AND id < @before_id
+ORDER BY id DESC
+LIMIT @max_rows;
+
+-- name: GetUnmappableEvent :one
+SELECT id, received_at, content_type, payload_size, mapping_error, raw_payload
+FROM alert_event
+WHERE organization_id = @organization_id AND integration_id = @integration_id AND outcome = 'unmappable' AND id = @id;
