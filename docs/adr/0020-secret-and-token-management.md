@@ -53,7 +53,8 @@ Editable source: [secret-storage.drawio](../diagrams/secret-storage.drawio).
 - A token is accepted in a header. The integration token is also accepted in the URL, for alert sources that cannot set a header (EXC-153).
 - Tokens are masked in logs. The prefix makes them recognizable to the masking code and to secret scanners.
 - Revocation takes effect at once: the row is checked on every request.
-- An integration token can be rotated with an overlap period, during which the old and the new token both work. After the period the old one is refused (EXC-153).
+- An integration token can be rotated with an overlap period, during which the old and the new token both work. After the period the old one is refused. The caller sets its length when the new token is created, up to 7 days (EXC-153).
+- The first 4 characters after the type prefix are stored next to the hash, so that a person can tell tokens apart in a list. More than 230 random bits stay unknown.
 - An integration token can only send alerts. It cannot call the configuration API (EXC-226).
 
 Token types and when they arrive. The prefix strings are proposed; the sources require a prefix per type but do not give the strings.
@@ -72,8 +73,6 @@ Token types and when they arrive. The prefix strings are proposed; the sources r
 
 **Open points.**
 
-- The length of the overlap period for token rotation. Proposed: set by the caller at rotation time, with an upper limit.
-- Whether a short, non-secret part of a token is stored next to the hash so that a person can tell tokens apart in a list.
 - Whether session values use the same hash column pattern or a signed cookie. The threat model lists sessions under "stored as hashes".
 
 ## Consequences

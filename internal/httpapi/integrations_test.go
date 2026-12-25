@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package httpapi_test
+
+import (
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/sonphfs/excubitorhq/internal/apiclient"
+	"github.com/sonphfs/excubitorhq/internal/app/ingest"
+	"github.com/sonphfs/excubitorhq/internal/store"
+)
+
+const defaultIntegration = "00000000-0000-4000-8000-000000000002"
+
+func TestIntegrationFromCreationToDeletion(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ann := f.client(t, "ann")
+	ctx := t.Context()
+	team := create(t, ann, "Payments", nil).JSON201
+	service := must(ann.CreateServiceWithResponse(ctx, nil, apiclient.ServiceCreate{TeamId: team.Id, Name: "Checkout"})).JSON201
+	add := func(name string, service uuid.UUID, source apiclient.IntegrationCreateSourceType) *apiclient.CreateIntegrationResponse {
+		return must(ann.CreateIntegrationWithResponse(ctx, nil, apiclient.IntegrationCreate{ServiceId: service, Name: name, SourceType: source}))
+	}
+	created := add("Prometheus EU", service.Id, "alertmanager")
+	if created.JSON201 == nil {
+		t.Fatalf("create: %d %s", created.StatusCode(), created.Body)
+	}
+	v := *created.JSON201
+	same(t, "created", v, apiclient.Integration{Id: v.Id, ServiceId: &service.Id, Name: "Prometheus EU", SourceType: "alertmanager", CreatedAt: at, UpdatedAt: at})
+	same(t, "location", created.HTTPResponse.Header.Get("Location"), "/v1/integrations/"+v.Id.String())
+	same(t, "get", must(ann.GetIntegrationWithResponse(ctx, v.Id)).JSON200, &v)
+	wantCode(t, "taken name", add("Prometheus EU", service.Id, "generic").ApplicationproblemJSON409, "name_taken")
+	wantCode(t, "unknown service", add("Other", uuid.New(), "generic").ApplicationproblemJSON422, "invalid_field")
+	wantCode(t, "unknown source type", add("Other", service.Id, "nagios").ApplicationproblemJSON422, "invalid_field")
+	wantCode(t, "delete a service with an integration", must(ann.DeleteServiceWithResponse(ctx, service.Id)).ApplicationproblemJSON409, "in_use")
+
+	f.clock.Advance(time.Hour)
+	v.Name, v.UpdatedAt = "Prometheus", at.Add(time.Hour)
+	same(t, "rename", must(ann.UpdateIntegrationWithResponse(ctx, v.Id, nil, apiclient.IntegrationUpdate{Name: ptr("Prometheus")})).JSON200, &v)
+	page := must(ann.ListIntegrationsWithResponse(ctx, nil)).JSON200
+	same(t, "names", []string{page.Items[0].Name, page.Items[1].Name}, []string{"Default", "Prometheus"})
+
+	same(t, "delete", must(ann.DeleteIntegrationWithResponse(ctx, v.Id)).StatusCode(), 204)
+	wantCode(t, "delete it again", must(ann.DeleteIntegrationWithResponse(ctx, v.Id)).ApplicationproblemJSON404, "not_found")
+	wantCode(t, "get it", must(ann.GetIntegrationWithResponse(ctx, v.Id)).ApplicationproblemJSON404, "not_found")
+	wantCode(t, "update it", must(ann.UpdateIntegrationWithResponse(ctx, v.Id, nil, apiclient.IntegrationUpdate{Name: ptr("x")})).ApplicationproblemJSON404, "not_found")
+	wantCode(t, "a token for it", must(ann.CreateIntegrationTokenWithResponse(ctx, v.Id, apiclient.IntegrationTokenCreate{})).ApplicationproblemJSON404, "not_found")
+	same(t, "the list", len(must(ann.ListIntegrationsWithResponse(ctx, nil)).JSON200.Items), 1)
+	same(t, "the name is free", add("Prometheus", service.Id, "generic").StatusCode(), 201)
+	wantCode(t, "delete the default one", must(ann.DeleteIntegrationWithResponse(ctx, uuid.MustParse(defaultIntegration))).ApplicationproblemJSON409, "in_use")
+}
+
+// A token made by the API works at the ingest endpoint for as long as it
+// should (EXC-153).
+func TestReplaceATokenWithoutLosingAlerts(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ann, other := f.client(t, "ann"), f.client(t, "eve")
+	ctx := t.Context()
+	if err := f.exec("SELECT alert_event_create_partition($1)", at); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(&ingest.Handler{Store: f.store, Clock: f.clock, Logger: slog.New(slog.NewTextHandler(f.log, &slog.HandlerOptions{Level: slog.LevelDebug}))})
+	defer server.Close()
+	send := func(token string) int {
+		t.Helper()
+		r := must(http.NewRequestWithContext(ctx, http.MethodPost, server.URL+ingest.Path+"grafana/"+token, strings.NewReader(`{"title":"x"}`)))
+		answer, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer answer.Body.Close()
+		_, _ = io.Copy(io.Discard, answer.Body)
+		return answer.StatusCode
+	}
+	team := create(t, ann, "Payments", nil).JSON201
+	service := must(ann.CreateServiceWithResponse(ctx, nil, apiclient.ServiceCreate{TeamId: team.Id, Name: "Checkout"})).JSON201
+	id := must(ann.CreateIntegrationWithResponse(ctx, nil, apiclient.IntegrationCreate{ServiceId: service.Id, Name: "Grafana", SourceType: "grafana"})).JSON201.Id
+	add := func(minutes *int32) apiclient.NewIntegrationToken {
+		t.Helper()
+		answer := must(ann.CreateIntegrationTokenWithResponse(ctx, id, apiclient.IntegrationTokenCreate{ReplaceOthersAfterMinutes: minutes}))
+		if answer.JSON201 == nil {
+			t.Fatalf("create a token: %d %s", answer.StatusCode(), answer.Body)
+		}
+		return *answer.JSON201
+	}
+
+	first := add(nil)
+	if !strings.HasPrefix(first.Token, "exc_int_") || !strings.HasPrefix(first.Token, first.Prefix) || first.Prefix == first.Token {
+		t.Errorf("token %q with the prefix %q", first.Token, first.Prefix)
+	}
+	second := add(nil)
+	same(t, "both work", []int{send(first.Token), send(second.Token)}, []int{202, 202})
+	third := add(ptr(int32(60)))
+	f.clock.Advance(time.Hour - time.Second)
+	same(t, "all work during the overlap", []int{send(first.Token), send(second.Token), send(third.Token)}, []int{202, 202, 202})
+	f.clock.Advance(time.Second)
+	same(t, "only the new one works after it", []int{send(first.Token), send(second.Token), send(third.Token)}, []int{401, 401, 202})
+
+	fourth := add(ptr(int32(10)))
+	fifth := add(ptr(int32(10080)))
+	ends := map[uuid.UUID]*time.Time{}
+	params := apiclient.ListIntegrationTokensParams{Limit: ptr(int32(2))}
+	for {
+		page := must(ann.ListIntegrationTokensWithResponse(ctx, id, &params))
+		if strings.Contains(string(page.Body), strings.TrimPrefix(third.Token, third.Prefix)) {
+			t.Error("the list shows a token")
+		}
+		for _, item := range page.JSON200.Items {
+			ends[item.Id] = item.ExpiresAt
+		}
+		if params.Cursor = page.JSON200.NextCursor; params.Cursor == nil {
+			break
+		}
+	}
+	now := at.Add(time.Hour)
+	same(t, "a longer overlap does not prolong a token", ends, map[uuid.UUID]*time.Time{
+		first.Id: &now, second.Id: &now, third.Id: ptr(now.Add(10 * time.Minute)), fourth.Id: ptr(now.Add(7 * 24 * time.Hour)), fifth.Id: nil,
+	})
+
+	wantCode(t, "another organization revokes", must(other.DeleteIntegrationTokenWithResponse(ctx, id, fifth.Id)).ApplicationproblemJSON404, "not_found")
+	wantCode(t, "another organization creates", must(other.CreateIntegrationTokenWithResponse(ctx, id, apiclient.IntegrationTokenCreate{})).ApplicationproblemJSON404, "not_found")
+	wantCode(t, "another organization lists", must(other.ListIntegrationTokensWithResponse(ctx, id, nil)).ApplicationproblemJSON404, "not_found")
+	same(t, "revoke", must(ann.DeleteIntegrationTokenWithResponse(ctx, id, fifth.Id)).StatusCode(), 204)
+	same(t, "a revoked token", send(fifth.Token), 401)
+	wantCode(t, "revoke it again", must(ann.DeleteIntegrationTokenWithResponse(ctx, id, fifth.Id)).ApplicationproblemJSON404, "not_found")
+	for _, minutes := range []int32{-1, 10081} {
+		wantCode(t, "overlap", must(ann.CreateIntegrationTokenWithResponse(ctx, id, apiclient.IntegrationTokenCreate{ReplaceOthersAfterMinutes: &minutes})).ApplicationproblemJSON422, "invalid_field")
+	}
+	last := add(ptr(int32(0)))
+	same(t, "replaced at once", []int{send(fourth.Token), send(last.Token)}, []int{401, 202})
+
+	same(t, "delete the integration", must(ann.DeleteIntegrationWithResponse(ctx, id)).StatusCode(), 204)
+	same(t, "its token", send(last.Token), 401)
+	// first and second sent 2 alerts each, third 3 and last 1. None is lost
+	// with the integration.
+	count := 0
+	for {
+		n, err := f.store.ProcessInbox(ctx, store.Default.OrganizationID, now, 100, func(store.Event) store.Decision {
+			return store.Decision{Channel: "telegram", Recipient: "42", Message: "x"}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == 0 {
+			break
+		}
+		count += n
+	}
+	same(t, "alerts that the engine finds", count, 7)
+	if strings.Contains(f.log.String(), "exc_int_") {
+		t.Errorf("the log shows a token: %s", f.log.String())
+	}
+}
+
+func TestTheTokenOfTheServerSettingsStays(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ann := f.client(t, "ann")
+	ctx, id := t.Context(), uuid.MustParse(defaultIntegration)
+	const raw = "a-made-up-token-of-32-characters"
+	if err := f.store.SetDefaultToken(ctx, raw, at); err != nil {
+		t.Fatal(err)
+	}
+	created := must(ann.CreateIntegrationTokenWithResponse(ctx, id, apiclient.IntegrationTokenCreate{ReplaceOthersAfterMinutes: ptr(int32(0))}))
+	same(t, "a second token", created.StatusCode(), 201)
+	if _, err := f.store.IntegrationOfToken(ctx, raw, at); err != nil {
+		t.Errorf("the token of the settings after a replacement: %v", err)
+	}
+	for _, item := range must(ann.ListIntegrationTokensWithResponse(ctx, id, nil)).JSON200.Items {
+		if item.Prefix == "environment" {
+			wantCode(t, "revoke it", must(ann.DeleteIntegrationTokenWithResponse(ctx, id, item.Id)).ApplicationproblemJSON409, "in_use")
+			return
+		}
+	}
+	t.Error("the token of the settings is not in the list")
+}

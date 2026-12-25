@@ -10,12 +10,114 @@ import (
 	"time"
 )
 
+const deleteIntegration = `-- name: DeleteIntegration :execrows
+UPDATE integration SET deleted_at = $3, service_id = NULL
+WHERE organization_id = $1 AND id = $2 AND deleted_at IS NULL
+`
+
+type DeleteIntegrationParams struct {
+	OrganizationID string
+	ID             string
+	DeletedAt      *time.Time
+}
+
+func (q *Queries) DeleteIntegration(ctx context.Context, arg DeleteIntegrationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteIntegration, arg.OrganizationID, arg.ID, arg.DeletedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteIntegrationToken = `-- name: DeleteIntegrationToken :execrows
+DELETE FROM integration_token
+WHERE organization_id = $1 AND integration_id = $2 AND id = $3
+`
+
+type DeleteIntegrationTokenParams struct {
+	OrganizationID string
+	IntegrationID  string
+	ID             string
+}
+
+func (q *Queries) DeleteIntegrationToken(ctx context.Context, arg DeleteIntegrationTokenParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteIntegrationToken, arg.OrganizationID, arg.IntegrationID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteTokensOfIntegration = `-- name: DeleteTokensOfIntegration :exec
+DELETE FROM integration_token WHERE organization_id = $1 AND integration_id = $2
+`
+
+type DeleteTokensOfIntegrationParams struct {
+	OrganizationID string
+	IntegrationID  string
+}
+
+func (q *Queries) DeleteTokensOfIntegration(ctx context.Context, arg DeleteTokensOfIntegrationParams) error {
+	_, err := q.db.Exec(ctx, deleteTokensOfIntegration, arg.OrganizationID, arg.IntegrationID)
+	return err
+}
+
+const expireIntegrationTokens = `-- name: ExpireIntegrationTokens :exec
+UPDATE integration_token SET expires_at = least(expires_at, $3::timestamptz)
+WHERE organization_id = $1 AND integration_id = $2 AND id <> $4
+`
+
+type ExpireIntegrationTokensParams struct {
+	OrganizationID string
+	IntegrationID  string
+	Column3        time.Time
+	ID             string
+}
+
+// A token that ends earlier keeps its end.
+func (q *Queries) ExpireIntegrationTokens(ctx context.Context, arg ExpireIntegrationTokensParams) error {
+	_, err := q.db.Exec(ctx, expireIntegrationTokens,
+		arg.OrganizationID,
+		arg.IntegrationID,
+		arg.Column3,
+		arg.ID,
+	)
+	return err
+}
+
+const getIntegration = `-- name: GetIntegration :one
+SELECT organization_id, id, name, source_type, mapping_expression, disabled_at, created_at, updated_at, service_id, deleted_at FROM integration WHERE organization_id = $1 AND id = $2 AND deleted_at IS NULL
+`
+
+type GetIntegrationParams struct {
+	OrganizationID string
+	ID             string
+}
+
+func (q *Queries) GetIntegration(ctx context.Context, arg GetIntegrationParams) (Integration, error) {
+	row := q.db.QueryRow(ctx, getIntegration, arg.OrganizationID, arg.ID)
+	var i Integration
+	err := row.Scan(
+		&i.OrganizationID,
+		&i.ID,
+		&i.Name,
+		&i.SourceType,
+		&i.MappingExpression,
+		&i.DisabledAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ServiceID,
+		&i.DeletedAt,
+	)
+	return i, err
+}
+
 const getIntegrationOfToken = `-- name: GetIntegrationOfToken :one
 
 SELECT i.organization_id, i.id
 FROM integration_token AS t
 JOIN integration AS i ON i.organization_id = t.organization_id AND i.id = t.integration_id
-WHERE t.token_hash = $1 AND (t.expires_at IS NULL OR t.expires_at > $2::timestamptz) AND i.disabled_at IS NULL
+WHERE t.token_hash = $1 AND (t.expires_at IS NULL OR t.expires_at > $2::timestamptz) AND i.disabled_at IS NULL AND i.deleted_at IS NULL
 `
 
 type GetIntegrationOfTokenParams struct {
@@ -34,6 +136,203 @@ func (q *Queries) GetIntegrationOfToken(ctx context.Context, arg GetIntegrationO
 	row := q.db.QueryRow(ctx, getIntegrationOfToken, arg.TokenHash, arg.Present)
 	var i GetIntegrationOfTokenRow
 	err := row.Scan(&i.OrganizationID, &i.ID)
+	return i, err
+}
+
+const insertIntegration = `-- name: InsertIntegration :one
+INSERT INTO integration (organization_id, id, service_id, name, source_type, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $6)
+RETURNING organization_id, id, name, source_type, mapping_expression, disabled_at, created_at, updated_at, service_id, deleted_at
+`
+
+type InsertIntegrationParams struct {
+	OrganizationID string
+	ID             string
+	ServiceID      *string
+	Name           string
+	SourceType     string
+	CreatedAt      time.Time
+}
+
+func (q *Queries) InsertIntegration(ctx context.Context, arg InsertIntegrationParams) (Integration, error) {
+	row := q.db.QueryRow(ctx, insertIntegration,
+		arg.OrganizationID,
+		arg.ID,
+		arg.ServiceID,
+		arg.Name,
+		arg.SourceType,
+		arg.CreatedAt,
+	)
+	var i Integration
+	err := row.Scan(
+		&i.OrganizationID,
+		&i.ID,
+		&i.Name,
+		&i.SourceType,
+		&i.MappingExpression,
+		&i.DisabledAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ServiceID,
+		&i.DeletedAt,
+	)
+	return i, err
+}
+
+const insertIntegrationToken = `-- name: InsertIntegrationToken :one
+INSERT INTO integration_token (organization_id, id, integration_id, token_prefix, token_hash, created_at)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING organization_id, id, integration_id, token_prefix, token_hash, created_at, expires_at
+`
+
+type InsertIntegrationTokenParams struct {
+	OrganizationID string
+	ID             string
+	IntegrationID  string
+	TokenPrefix    string
+	TokenHash      []byte
+	CreatedAt      time.Time
+}
+
+func (q *Queries) InsertIntegrationToken(ctx context.Context, arg InsertIntegrationTokenParams) (IntegrationToken, error) {
+	row := q.db.QueryRow(ctx, insertIntegrationToken,
+		arg.OrganizationID,
+		arg.ID,
+		arg.IntegrationID,
+		arg.TokenPrefix,
+		arg.TokenHash,
+		arg.CreatedAt,
+	)
+	var i IntegrationToken
+	err := row.Scan(
+		&i.OrganizationID,
+		&i.ID,
+		&i.IntegrationID,
+		&i.TokenPrefix,
+		&i.TokenHash,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+	)
+	return i, err
+}
+
+const listIntegrationTokens = `-- name: ListIntegrationTokens :many
+SELECT organization_id, id, integration_id, token_prefix, token_hash, created_at, expires_at FROM integration_token
+WHERE organization_id = $1 AND integration_id = $2 AND id::text > $3::text
+ORDER BY id::text
+LIMIT $4
+`
+
+type ListIntegrationTokensParams struct {
+	OrganizationID string
+	IntegrationID  string
+	AfterID        string
+	MaxRows        int32
+}
+
+func (q *Queries) ListIntegrationTokens(ctx context.Context, arg ListIntegrationTokensParams) ([]IntegrationToken, error) {
+	rows, err := q.db.Query(ctx, listIntegrationTokens,
+		arg.OrganizationID,
+		arg.IntegrationID,
+		arg.AfterID,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []IntegrationToken
+	for rows.Next() {
+		var i IntegrationToken
+		if err := rows.Scan(
+			&i.OrganizationID,
+			&i.ID,
+			&i.IntegrationID,
+			&i.TokenPrefix,
+			&i.TokenHash,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIntegrations = `-- name: ListIntegrations :many
+SELECT organization_id, id, name, source_type, mapping_expression, disabled_at, created_at, updated_at, service_id, deleted_at FROM integration
+WHERE organization_id = $1 AND name > $2 AND deleted_at IS NULL
+ORDER BY name
+LIMIT $3
+`
+
+type ListIntegrationsParams struct {
+	OrganizationID string
+	AfterName      string
+	MaxRows        int32
+}
+
+func (q *Queries) ListIntegrations(ctx context.Context, arg ListIntegrationsParams) ([]Integration, error) {
+	rows, err := q.db.Query(ctx, listIntegrations, arg.OrganizationID, arg.AfterName, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Integration
+	for rows.Next() {
+		var i Integration
+		if err := rows.Scan(
+			&i.OrganizationID,
+			&i.ID,
+			&i.Name,
+			&i.SourceType,
+			&i.MappingExpression,
+			&i.DisabledAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ServiceID,
+			&i.DeletedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockIntegration = `-- name: LockIntegration :one
+SELECT organization_id, id, name, source_type, mapping_expression, disabled_at, created_at, updated_at, service_id, deleted_at FROM integration
+WHERE organization_id = $1 AND id = $2 AND deleted_at IS NULL
+FOR NO KEY UPDATE
+`
+
+type LockIntegrationParams struct {
+	OrganizationID string
+	ID             string
+}
+
+func (q *Queries) LockIntegration(ctx context.Context, arg LockIntegrationParams) (Integration, error) {
+	row := q.db.QueryRow(ctx, lockIntegration, arg.OrganizationID, arg.ID)
+	var i Integration
+	err := row.Scan(
+		&i.OrganizationID,
+		&i.ID,
+		&i.Name,
+		&i.SourceType,
+		&i.MappingExpression,
+		&i.DisabledAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ServiceID,
+		&i.DeletedAt,
+	)
 	return i, err
 }
 
@@ -64,4 +363,42 @@ func (q *Queries) SetIntegrationToken(ctx context.Context, arg SetIntegrationTok
 		arg.CreatedAt,
 	)
 	return err
+}
+
+const updateIntegration = `-- name: UpdateIntegration :one
+UPDATE integration SET service_id = $3, name = $4, updated_at = $5
+WHERE organization_id = $1 AND id = $2
+RETURNING organization_id, id, name, source_type, mapping_expression, disabled_at, created_at, updated_at, service_id, deleted_at
+`
+
+type UpdateIntegrationParams struct {
+	OrganizationID string
+	ID             string
+	ServiceID      *string
+	Name           string
+	UpdatedAt      time.Time
+}
+
+func (q *Queries) UpdateIntegration(ctx context.Context, arg UpdateIntegrationParams) (Integration, error) {
+	row := q.db.QueryRow(ctx, updateIntegration,
+		arg.OrganizationID,
+		arg.ID,
+		arg.ServiceID,
+		arg.Name,
+		arg.UpdatedAt,
+	)
+	var i Integration
+	err := row.Scan(
+		&i.OrganizationID,
+		&i.ID,
+		&i.Name,
+		&i.SourceType,
+		&i.MappingExpression,
+		&i.DisabledAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ServiceID,
+		&i.DeletedAt,
+	)
+	return i, err
 }

@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/sonphfs/excubitorhq/internal/httpapi/gen"
+	"github.com/sonphfs/excubitorhq/internal/store"
+)
+
+const (
+	maxIntegrationName = 100
+	maxOverlap         = 7 * 24 * 60 // minutes
+)
+
+func toIntegration(v store.Source) gen.Integration {
+	return gen.Integration{
+		Id: uuid.MustParse(v.ID), ServiceId: optionalID(v.ServiceID), Name: v.Name, SourceType: gen.IntegrationSourceType(v.SourceType),
+		CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
+	}
+}
+
+func toIntegrationToken(t store.Token) gen.IntegrationToken {
+	return gen.IntegrationToken{Id: uuid.MustParse(t.ID), Prefix: t.Prefix, CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt}
+}
+
+func integrationError(ctx context.Context, err error) error {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return newProblem(ctx, http.StatusNotFound, "not_found", "This integration does not exist.")
+	case errors.Is(err, store.ErrTaken):
+		return newProblem(ctx, http.StatusConflict, "name_taken", "Another integration has this name.")
+	case errors.Is(err, store.ErrNoReference):
+		return (&fields{{Pointer: "/service_id", Detail: "is not a service of the organization"}}).problem(ctx)
+	case errors.Is(err, store.ErrInUse):
+		return newProblem(ctx, http.StatusConflict, "in_use", "The server needs its default integration.")
+	}
+	return err
+}
+
+func tokenError(ctx context.Context, err error) error {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return newProblem(ctx, http.StatusNotFound, "not_found", "This integration has no such token.")
+	case errors.Is(err, store.ErrInUse):
+		return newProblem(ctx, http.StatusConflict, "in_use", "This token is in the settings of the server. Change it there.")
+	}
+	return err
+}
+
+func (a *api) ListIntegrations(ctx context.Context, r gen.ListIntegrationsRequestObject) (gen.ListIntegrationsResponseObject, error) {
+	items, next, err := list(ctx, r.Params.Cursor, r.Params.Limit, toIntegration, func(after string, limit int32) ([]store.Source, error) {
+		return a.Store.Sources(ctx, callerOf(ctx).OrganizationID, after, limit)
+	}, func(v store.Source) string { return v.Name })
+	if err != nil {
+		return nil, err
+	}
+	return gen.ListIntegrations200JSONResponse{Items: items, NextCursor: next}, nil
+}
+
+func (a *api) CreateIntegration(ctx context.Context, r gen.CreateIntegrationRequestObject) (gen.CreateIntegrationResponseObject, error) {
+	var f fields
+	f.text("/name", r.Body.Name, maxIntegrationName)
+	if !r.Body.SourceType.Valid() {
+		f.add("/source_type", "must be generic, alertmanager or grafana")
+	}
+	if err := f.problem(ctx); err != nil {
+		return nil, err
+	}
+	integration, err := once(ctx, a, r.Params.IdempotencyKey, "createIntegration", "", r.Body, func(s *store.Store) (gen.Integration, error) {
+		v := store.Source{ServiceID: r.Body.ServiceId.String(), Name: r.Body.Name, SourceType: string(r.Body.SourceType)}
+		return result(ctx, toIntegration, integrationError)(s.CreateSource(ctx, callerOf(ctx).OrganizationID, v, a.Clock.Now()))
+	})
+	if err != nil {
+		return nil, err
+	}
+	location := baseURL + "/integrations/" + integration.Id.String()
+	return gen.CreateIntegration201JSONResponse{Body: integration, Headers: gen.CreateIntegration201ResponseHeaders{Location: &location}}, nil
+}
+
+func (a *api) GetIntegration(ctx context.Context, r gen.GetIntegrationRequestObject) (gen.GetIntegrationResponseObject, error) {
+	integration, err := result(ctx, toIntegration, integrationError)(a.Store.Source(ctx, callerOf(ctx).OrganizationID, r.IntegrationId.String()))
+	if err != nil {
+		return nil, err
+	}
+	return gen.GetIntegration200JSONResponse(integration), nil
+}
+
+func (a *api) UpdateIntegration(ctx context.Context, r gen.UpdateIntegrationRequestObject) (gen.UpdateIntegrationResponseObject, error) {
+	var f fields
+	if r.Body.Name != nil {
+		f.text("/name", *r.Body.Name, maxIntegrationName)
+	}
+	if err := f.problem(ctx); err != nil {
+		return nil, err
+	}
+	id := r.IntegrationId.String()
+	integration, err := once(ctx, a, r.Params.IdempotencyKey, "updateIntegration", id, r.Body, func(s *store.Store) (gen.Integration, error) {
+		return result(ctx, toIntegration, integrationError)(s.UpdateSource(ctx, callerOf(ctx).OrganizationID, id, a.Clock.Now(), func(v *store.Source) {
+			if r.Body.ServiceId != nil {
+				v.ServiceID = r.Body.ServiceId.String()
+			}
+			set(&v.Name, r.Body.Name)
+		}))
+	})
+	if err != nil {
+		return nil, err
+	}
+	return gen.UpdateIntegration200JSONResponse(integration), nil
+}
+
+func (a *api) DeleteIntegration(ctx context.Context, r gen.DeleteIntegrationRequestObject) (gen.DeleteIntegrationResponseObject, error) {
+	if err := a.Store.DeleteSource(ctx, callerOf(ctx).OrganizationID, r.IntegrationId.String(), a.Clock.Now()); err != nil {
+		return nil, integrationError(ctx, err)
+	}
+	return gen.DeleteIntegration204Response{}, nil
+}
+
+func (a *api) ListIntegrationTokens(ctx context.Context, r gen.ListIntegrationTokensRequestObject) (gen.ListIntegrationTokensResponseObject, error) {
+	organization, id := callerOf(ctx).OrganizationID, r.IntegrationId.String()
+	if _, err := a.Store.Source(ctx, organization, id); err != nil {
+		return nil, integrationError(ctx, err)
+	}
+	items, next, err := list(ctx, r.Params.Cursor, r.Params.Limit, toIntegrationToken, func(after string, limit int32) ([]store.Token, error) {
+		return a.Store.Tokens(ctx, organization, id, after, limit)
+	}, func(t store.Token) string { return t.ID })
+	if err != nil {
+		return nil, err
+	}
+	return gen.ListIntegrationTokens200JSONResponse{Items: items, NextCursor: next}, nil
+}
+
+func (a *api) CreateIntegrationToken(ctx context.Context, r gen.CreateIntegrationTokenRequestObject) (gen.CreateIntegrationTokenResponseObject, error) {
+	var overlap *time.Duration
+	if minutes := r.Body.ReplaceOthersAfterMinutes; minutes != nil {
+		if *minutes < 0 || *minutes > maxOverlap {
+			return nil, (&fields{{Pointer: "/replace_others_after_minutes", Detail: "must be between 0 and 10080, which is 7 days"}}).problem(ctx)
+		}
+		d := time.Duration(*minutes) * time.Minute
+		overlap = &d
+	}
+	raw, t, err := a.Store.CreateToken(ctx, callerOf(ctx).OrganizationID, r.IntegrationId.String(), a.Clock.Now(), overlap)
+	if err != nil {
+		return nil, integrationError(ctx, err)
+	}
+	return gen.CreateIntegrationToken201JSONResponse{Id: uuid.MustParse(t.ID), Prefix: t.Prefix, CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt, Token: raw}, nil
+}
+
+func (a *api) DeleteIntegrationToken(ctx context.Context, r gen.DeleteIntegrationTokenRequestObject) (gen.DeleteIntegrationTokenResponseObject, error) {
+	err := a.Store.DeleteToken(ctx, callerOf(ctx).OrganizationID, r.IntegrationId.String(), r.TokenId.String())
+	if err != nil {
+		return nil, tokenError(ctx, err)
+	}
+	return gen.DeleteIntegrationToken204Response{}, nil
+}
