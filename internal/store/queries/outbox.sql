@@ -30,7 +30,8 @@ SET status = 'sending', attempt_count = n.attempt_count + 1,
     lease_owner = $3, lease_expires_at = $4
 FROM due
 WHERE n.organization_id = $1 AND n.id = due.id
-RETURNING n.id, n.channel, n.recipient, n.message, n.attempt_count;
+RETURNING n.id, n.channel, n.recipient, n.message, n.attempt_count,
+    (n.escalation_run_id IS NOT NULL AND n.alert_group_id IS NOT NULL)::boolean AS is_page;
 
 -- The caller must hold the lease. This is true for the next two as well.
 -- name: MarkNotificationSent :one
@@ -48,3 +49,16 @@ WHERE organization_id = $1 AND id = $2 AND lease_owner = $3 AND status = 'sendin
 UPDATE notification
 SET status = 'failed', failed_at = $4, last_error = $5, lease_owner = NULL, lease_expires_at = NULL
 WHERE organization_id = $1 AND id = $2 AND lease_owner = $3 AND status = 'sending';
+
+-- Drops a page if its group does not fire any more, or if a new run pages
+-- for it. The end of a run by itself is no reason: the last step still
+-- counts. The caller must hold the lease.
+-- name: CancelUnwantedPage :execrows
+UPDATE notification AS n
+SET status = 'cancelled', lease_owner = NULL, lease_expires_at = NULL
+WHERE n.organization_id = $1 AND n.id = $2 AND n.lease_owner = $3 AND n.status = 'sending'
+  AND NOT EXISTS (
+      SELECT FROM escalation_run AS r
+      JOIN alert_group AS g ON g.organization_id = r.organization_id AND g.id = r.alert_group_id
+      WHERE r.organization_id = n.organization_id AND r.id = n.escalation_run_id
+        AND g.status = 'firing' AND NOT g.suppressed AND (r.ended_at IS NULL OR r.end_reason = 'exhausted'));

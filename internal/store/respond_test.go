@@ -321,3 +321,59 @@ func TestAnUnreadableAlertGoesToTheSharedChannel(t *testing.T) {
 	}
 	o.want(t, "0 shared ?")
 }
+
+// E14, E15, E19, E21 and E27: the group changes between the step and the
+// send.
+func TestAPageThatNobodyNeedsIsNotSent(t *testing.T) {
+	t.Parallel()
+	for change, want := range map[string]string{
+		"nothing":  "ann sending",
+		"ack":      "ann cancelled",
+		"snooze":   "ann cancelled",
+		"resolve":  "ann cancelled",
+		"resolved": "ann cancelled, shared sending",
+		"silence":  "ann cancelled",
+		"reopen":   "ann cancelled, ann sending",
+		"the end":  "ann sending, shared sending",
+		"a policy": "ann sending",
+		"late ack": "ann cancelled, shared sending",
+	} {
+		t.Run(change, func(t *testing.T) {
+			t.Parallel()
+			o := newOffice(t, 0, "ann")
+			o.receive(t, 0, "a firing")
+			switch change {
+			case "resolved":
+				o.receive(t, 0.5, "a resolved")
+			case "reopen":
+				o.act(t, 0.5, "resolve")
+				o.receive(t, 1, "a firing")
+			case "silence":
+				exec(t, o.pool, "UPDATE alert_group SET suppressed = true")
+			case "the end":
+				o.pass(t, 1, 1)
+			case "late ack": // the run has ended, so only the group tells
+				o.pass(t, 1, 1)
+				o.act(t, 1, "ack")
+			case "a policy":
+				exec(t, o.pool, "UPDATE integration SET escalation_policy_id = NULL; DELETE FROM escalation_policy")
+			default:
+				o.act(t, 0.5, change)
+			}
+			for _, n := range claim(t, o.Store, minute(1)) {
+				if _, err := o.CancelUnwanted(t.Context(), org, n); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := o.one(t, "SELECT string_agg(recipient || ' ' || status, ', ' ORDER BY recipient, created_at) FROM notification"); got != want {
+				t.Errorf("%s, want %s", got, want)
+			}
+			// What was cancelled does not come back when the lease ends.
+			for _, n := range claim(t, o.Store, minute(5)) {
+				if strings.Count(want, "sending") == 0 {
+					t.Errorf("claimed again: %+v", n)
+				}
+			}
+		})
+	}
+}

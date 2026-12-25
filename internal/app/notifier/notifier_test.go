@@ -28,6 +28,8 @@ type fakeOutbox struct {
 	waiting []store.Notification
 	results map[string]result
 	lost    bool
+	// unwanted is the ID of a page that nobody needs.
+	unwanted string
 }
 
 func (o *fakeOutbox) ClaimNotifications(_ context.Context, _ string, _ time.Time, _ time.Duration, limit int32) ([]store.Notification, error) {
@@ -50,6 +52,10 @@ func (o *fakeOutbox) record(ctx context.Context, id string, r result) error {
 	defer o.mu.Unlock()
 	o.results[id] = r
 	return nil
+}
+
+func (o *fakeOutbox) CancelUnwanted(ctx context.Context, _ string, n store.Notification) (bool, error) {
+	return n.ID == o.unwanted, ctx.Err()
 }
 
 func (o *fakeOutbox) MarkSent(ctx context.Context, _ string, n store.Notification, now time.Time, id string) error {
@@ -132,5 +138,18 @@ func TestRetryWaitGrowsToALimit(t *testing.T) {
 		if got := retryWait(attempt); got != want {
 			t.Errorf("attempt %d: %v, want %v", attempt, got, want)
 		}
+	}
+}
+
+func TestAnUnwantedPageIsNotSent(t *testing.T) {
+	outbox := &fakeOutbox{waiting: []store.Notification{{ID: "a", Channel: "telegram"}, {ID: "b", Channel: "telegram"}}, results: map[string]result{}, unwanted: "a"}
+	n := newNotifier(outbox, clock.NewFake(start), func(context.Context, notify.Message) (string, error) { return "1", nil })
+	for _, item := range outbox.waiting {
+		if err := n.send(t.Context(), item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(outbox.results) != 1 || outbox.results["b"].status != "sent" {
+		t.Errorf("results %+v", outbox.results)
 	}
 }

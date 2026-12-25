@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-24. Acceptance is tracked by task EXC-094 (milestone M0) and requires the project owner's approval of decision Q7, due 2027-01-15. The outbox has its states, lease and retries (EXC-113); the idempotency key exists since EXC-191 (2026-12-25) as the unique index `notification_idempotency_key`.
+Proposed, 2026-12-24. Acceptance is tracked by task EXC-094 (milestone M0) and requires the project owner's approval of decision Q7, due 2027-01-15. The outbox has its states, lease and retries (EXC-113); the idempotency key exists since EXC-191 (2026-12-25) as the unique index `notification_idempotency_key`, and the check before a send since EXC-195.
 
 ## Context
 
@@ -35,7 +35,7 @@ Both figures are to be measured and published at beta (M1b). They are targets un
 
 **State and sending.**
 
-- States: `pending -> sending -> sent` or `failed`.
+- States: `pending -> sending -> sent` or `failed`. A page that nobody needs any more ends as `cancelled` (added with EXC-195).
 - The `sending` state carries a lease with an expiry. When it expires, another replica claims the row again.
 - Just before sending, `notifier` checks that the alert group is still firing.
 - For voice and SMS, the provider's status callback is reconciled before a retry.

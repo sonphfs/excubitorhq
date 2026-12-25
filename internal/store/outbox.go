@@ -21,6 +21,7 @@ type Notification struct {
 	Message   string
 	Attempt   int    // 1 for the first try
 	Lease     string // proves the claim to MarkSent and the others
+	IsPage    bool   // of an escalation: ask CancelUnwanted before the send
 }
 
 // ClaimNotifications takes up to limit notifications that are due, and those
@@ -37,7 +38,7 @@ func (s *Store) ClaimNotifications(ctx context.Context, organizationID string, n
 	for i, row := range rows {
 		claimed[i] = Notification{
 			ID: row.ID, Channel: row.Channel, Recipient: row.Recipient, Message: row.Message,
-			Attempt: int(row.AttemptCount), Lease: owner,
+			Attempt: int(row.AttemptCount), Lease: owner, IsPage: row.IsPage,
 		}
 	}
 	return claimed, nil
@@ -45,6 +46,20 @@ func (s *Store) ClaimNotifications(ctx context.Context, organizationID string, n
 
 // ErrLeaseLost means that another process has taken over the notification.
 var ErrLeaseLost = errors.New("the lease on the notification was lost")
+
+// CancelUnwanted drops a page and returns true if nobody needs it any more:
+// somebody has acknowledged, snoozed or resolved the alert group since the
+// step came due. Call it right before the send.
+func (s *Store) CancelUnwanted(ctx context.Context, organizationID string, n Notification) (bool, error) {
+	if !n.IsPage {
+		return false, nil
+	}
+	rows, err := s.queries.CancelUnwantedPage(ctx, gen.CancelUnwantedPageParams{OrganizationID: organizationID, ID: n.ID, LeaseOwner: &n.Lease})
+	if err != nil {
+		return false, fmt.Errorf("check whether a page is still needed: %w", err)
+	}
+	return rows > 0, nil
+}
 
 // MarkSent records that the provider accepted the message. The first page of
 // an alert group goes to its log.
