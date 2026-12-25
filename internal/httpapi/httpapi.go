@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/sonphfs/excubitorhq/internal/auth"
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/httpapi/gen"
 	"github.com/sonphfs/excubitorhq/internal/store"
@@ -30,6 +31,8 @@ const (
 type Caller struct {
 	OrganizationID string
 	UserID         string
+
+	session string // the value of the cookie, if the request has one
 }
 
 // Config holds what the API needs. Every field is required.
@@ -37,13 +40,16 @@ type Config struct {
 	Store  *store.Store
 	Clock  clock.Clock
 	Logger *slog.Logger
-	// Authenticate returns the caller of a request, or false if the request
-	// proves none. It decides before anything else looks at the request.
-	Authenticate func(*http.Request) (Caller, bool)
+	// Authenticate returns the caller of a request. A request that proves
+	// none gets the answer 401 for an empty Caller. It decides before
+	// anything else looks at the request, except for a sign-in.
+	Authenticate func(*http.Request) (Caller, error)
 }
 
 type api struct {
 	Config
+	attempts *auth.Attempts
+	browsers *http.CrossOriginProtection
 }
 
 var _ gen.StrictServerInterface = (*api)(nil)
@@ -51,7 +57,7 @@ var _ gen.StrictServerInterface = (*api)(nil)
 // New returns the handler of every path under /v1, except the ingest
 // endpoints (app/ingest).
 func New(c Config) http.Handler {
-	a := &api{c}
+	a := &api{c, auth.NewAttempts(c.Clock), http.NewCrossOriginProtection()}
 	router := chi.NewRouter()
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		write(w, newProblem(r.Context(), http.StatusNotFound, "not_found", "This path does not exist."))
@@ -72,6 +78,7 @@ type contextKey int
 const (
 	requestIDKey contextKey = iota
 	callerKey
+	addressKey
 )
 
 func requestID(ctx context.Context) string {
@@ -91,14 +98,28 @@ func callerOf(ctx context.Context) Caller {
 func (a *api) admit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), requestIDKey, rand.Text())
-		caller, ok := a.Authenticate(r)
-		if !ok || caller.OrganizationID == "" || caller.UserID == "" {
-			w.Header().Set("WWW-Authenticate", "Bearer")
-			write(w, newProblem(ctx, http.StatusUnauthorized, "unauthenticated", "Sign in, or send a valid API token."))
+		ctx = context.WithValue(ctx, addressKey, addressOf(r))
+		r = r.WithContext(ctx)
+		// A browser says when another website has caused a request. This also
+		// protects the sign-in, which has no session yet.
+		if a.browsers.Check(r) != nil {
+			write(w, newProblem(ctx, http.StatusForbidden, "cross_origin", "Another website has sent this request."))
 			return
 		}
+		if r.Method != http.MethodPost || r.URL.Path != signInPath {
+			caller, err := a.Authenticate(r)
+			if err != nil && !errors.Is(err, errUnauthenticated) {
+				a.fail(w, r, err)
+				return
+			}
+			if err != nil || caller.OrganizationID == "" || caller.UserID == "" {
+				write(w, newProblem(ctx, http.StatusUnauthorized, "unauthenticated", "Sign in, or send a valid API token."))
+				return
+			}
+			r = r.WithContext(context.WithValue(ctx, callerKey, caller))
+		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
-		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, callerKey, caller)))
+		next.ServeHTTP(w, r)
 	})
 }
 
@@ -136,8 +157,9 @@ func (a *api) fail(w http.ResponseWriter, r *http.Request, err error) {
 		write(w, p)
 		return
 	}
+	caller, _ := ctx.Value(callerKey).(Caller) // none in a sign-in
 	a.Logger.ErrorContext(ctx, "request failed", "request_id", requestID(ctx),
-		"organization_id", callerOf(ctx).OrganizationID, "error", err.Error())
+		"organization_id", caller.OrganizationID, "error", err.Error())
 	w.Header().Set("Retry-After", "5")
 	write(w, newProblem(ctx, http.StatusServiceUnavailable, "unavailable", "The request could not be carried out. Send it again later."))
 }

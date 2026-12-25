@@ -59,9 +59,8 @@ func newFixture(t *testing.T) *fixture {
 	f.serve = func(c clock.Clock) string {
 		server := httptest.NewServer(httpapi.New(httpapi.Config{
 			Store: s, Clock: c, Logger: slog.New(slog.NewTextHandler(f.log, nil)),
-			Authenticate: func(r *http.Request) (httpapi.Caller, bool) {
-				c, ok := callers[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
-				return c, ok
+			Authenticate: func(r *http.Request) (httpapi.Caller, error) {
+				return callers[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")], nil
 			},
 		}))
 		t.Cleanup(server.Close)
