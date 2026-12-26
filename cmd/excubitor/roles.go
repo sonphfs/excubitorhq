@@ -88,8 +88,11 @@ func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metri
 				return serveAPI(ctx, c.APIAddress, httpapi.New(api), dbClock, status, api.Logger)
 			})
 		case app.Engine:
+			defer watchQueue(metrics, obs.Inbox, s.InboxBacklog, dbClock, logger.With("component", "inbox"))()
+			defer watchQueue(metrics, obs.Timers, s.TimerBacklog, dbClock, logger.With("component", "timer"))()
 			return (&engine.Engine{
-				Inbox: s, Timers: s, Clock: dbClock, Logger: logger.With("component", "inbox"), Status: status, OrganizationID: store.Default.OrganizationID,
+				Metrics: metrics.Engine(),
+				Inbox:   s, Timers: s, Clock: dbClock, Logger: logger.With("component", "inbox"), Status: status, OrganizationID: store.Default.OrganizationID,
 				ChatID: c.TelegramChatID, RecordShifts: s.RecordShifts, Hints: hints(db.InboxChannel),
 				MaintainPartitions: func(ctx context.Context, now time.Time) error {
 					state, err := db.MaintainPartitions(ctx, pool, now, c.EventRetention)
@@ -108,6 +111,18 @@ func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metri
 			return fmt.Errorf("the role %s has no work", name)
 		}
 	}
+}
+
+// watchQueue lets each scrape of the metrics read a queue until stop is
+// called.
+func watchQueue(metrics *obs.Metrics, q obs.Queue, read func(ctx context.Context, organizationID string, now time.Time) (store.Backlog, error), dbClock clock.Clock, logger *slog.Logger) (stop func()) {
+	return metrics.WatchQueue(q, func(ctx context.Context) (obs.Backlog, error) {
+		backlog, err := read(ctx, store.Default.OrganizationID, dbClock.Now())
+		if err != nil {
+			logger.Warn("the queue is missing in the metrics", "error", err.Error())
+		}
+		return obs.Backlog(backlog), err
+	})
 }
 
 func reportPartitions(state *db.Partitions, metrics *obs.Metrics, logger *slog.Logger) {

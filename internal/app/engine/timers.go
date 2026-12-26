@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sonphfs/excubitorhq/internal/app"
+	"github.com/sonphfs/excubitorhq/internal/platform/obs"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
@@ -38,6 +39,7 @@ func (e *Engine) runTimers(ctx context.Context, status *app.Status) error {
 	logger := e.Logger.With("component", "timer")
 	failing := map[string]time.Time{} // by ID, when the failure was logged last
 	return app.Loop(ctx, e.Clock, timerInterval, nil, logger, status, func(ctx context.Context, now time.Time) error {
+		defer func() { e.Metrics.TimersScanned(e.Clock.Now().Sub(now)) }()
 		before := failing
 		failing = map[string]time.Time{}
 		var last store.Timer
@@ -61,6 +63,7 @@ func (e *Engine) runTimers(ctx context.Context, status *app.Status) error {
 						line.Error("timer failed, retrying", "error", problem.Error(), "due_at", t.DueAt)
 					}
 				} else if executed {
+					e.Metrics.TimerExecuted(obs.TimerKind(t.Kind), now.Sub(t.DueAt))
 					line.Info("timer executed", "late_seconds", now.Sub(t.DueAt).Seconds())
 				}
 			}

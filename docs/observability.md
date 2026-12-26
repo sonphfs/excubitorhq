@@ -2,7 +2,7 @@
 
 This page fixes how Excubitor (working name) names its metrics, which labels a metric may carry, which histogram buckets it uses and which fields every log line has. It is the conventions document of backlog task EXC-102. The hot path metrics listed here are the ones task EXC-267 implements on `/metrics` in milestone M1a.
 
-> **Status: Proposed, 2026-12-24. Design phase.** The log format, the health endpoints and the metrics of ingest, of the partitions, of the chat and of the connection pools exist. The other metrics arrive in the next pull requests of EXC-267; the list `planned` in `internal/platform/obs/conventions_test.go` names them. Nothing is measured. Every bucket and threshold on this page is a proposal, and so is every metric that does not exist yet. The latency and throughput figures quoted from other documents are design targets, not results.
+> **Status: Proposed, 2026-12-24. Design phase.** The log format, the health endpoints and the metrics of ingest, of the engine with its inbox and its timers, of the chat and of the connection pools exist. The other metrics arrive in the next pull requests of EXC-267; the list `planned` in `internal/platform/obs/conventions_test.go` names them. Nothing is measured. Every bucket and threshold on this page is a proposal, and so is every metric that does not exist yet. The latency and throughput figures quoted from other documents are design targets, not results.
 
 Related documents: the service level indicators come from [implementation-analysis.md](implementation-analysis.md) section 6.7 and the non-functional requirements of [system-analysis.md](../system-analysis.md#non-functional-requirements). The queues are described in [ADR-0003](adr/0003-hot-path-queue-on-domain-tables.md), [ADR-0005](adr/0005-leaderless-timers-and-periodic-work.md) and [ADR-0006](adr/0006-notification-delivery-semantics-and-idempotency-key.md); table, column and enumeration names follow [schema v0](design/schema-v0.md). Task codes such as EXC-102 refer to the [backlog](backlog.md).
 
@@ -77,6 +77,11 @@ Names follow the Prometheus naming practices, with these rules.
 
 The standard collectors of `client_golang` (`go_*` and `process_*`) are registered as they are and are exempt from the prefix rule.
 
+The gauges of a queue (`_pending_events`, `_overdue_rows`, `_rows` and the ages) are read from the database when `/metrics` is asked. Two consequences:
+
+- Every process with the role reports the same number, that of the whole installation. Take the maximum over the processes, not the sum.
+- If the database does not answer within 2 seconds, these gauges are missing and the rest is there. An alert rule needs `absent()` next to the threshold.
+
 ## Allowed labels
 
 A metric may carry only labels from this list, and only with the values the list gives. The list is closed: adding a label or a value is a change to this page and goes through review.
@@ -86,7 +91,7 @@ A metric may carry only labels from this list, and only with the values the list
 | `source` | The kind of integration endpoint: `generic`, `alertmanager`, `grafana`, and one value per preset shipped in the repository | Ingest |
 | `code` | The HTTP status code the binary returned, as a number: for ingest `202`, `400`, `401`, `413`, `429`, `503` and any other code the handler can return | Ingest |
 | `reason` | A fixed enumeration per metric, declared in code: for example `body_too_large`, `nested_too_deep`, `unauthenticated` for rejected requests; `not_firing`, `suppressed` for skipped sends; `unknown_button`, `not_linked`, `no_permission` for refused presses | Ingest, notifier, chat |
-| `result` | A fixed enumeration per metric, declared in code: for example `applied`, `unmappable`, `error` for inbox processing; `accepted`, `retryable_error`, `permanent_error`, `rate_limited`, `timeout` for channel sends | Inbox, channel |
+| `result` | A fixed enumeration per metric, declared in code: for example `applied`, `unmappable` for inbox processing; `accepted`, `retryable_error`, `permanent_error`, `rate_limited`, `timeout` for channel sends | Inbox, channel |
 | `kind` | The timer kinds of ADR-0005: `escalation_step`, `snooze_expiry`, `acknowledgement_expiry`, `silence_expiry`, `hold_end`, as in schema v0 | Timer |
 | `state` | A queue or pool state: `pending`, `sending` for the outbox; `idle`, `in_use` for a pool | Outbox, db |
 | `channel` | The channel type: `telegram`, `email` at M1a; `slack`, `ntfy` at M1b; `voice`, `sms` at M1c | Outbox, notification, channel |
@@ -162,7 +167,7 @@ This is the first table of hot path metrics. Task EXC-267 implements every row a
 | --- | --- | --- | --- | --- |
 | `excubitor_inbox_pending_events` | gauge | none | `alert_event` rows not yet processed by the engine | |
 | `excubitor_inbox_oldest_pending_age_seconds` | gauge | none | Age of the oldest unprocessed `alert_event` row; 0 when the inbox is empty | |
-| `excubitor_inbox_events_processed_total` | counter | `result` | Events the engine finished: `applied`, `unmappable` (stored but the payload could not be mapped, A2), `error` | |
+| `excubitor_inbox_events_processed_total` | counter | `result` | Events the engine finished: `applied`, `unmappable` (stored but the payload could not be mapped, A2), as in `alert_event.outcome`. An event whose transaction fails is not finished: it stays in the inbox, and its age shows in the gauge above | |
 | `excubitor_inbox_processing_delay_seconds` | histogram | none | Time from `received_at` to the end of the transaction that processed the event | `hot_path` |
 | `excubitor_inbox_partition_missing` | gauge, 0 or 1 | none | 1 when `alert_event` has no partition for tomorrow, UTC. Ingest stops at midnight then ([ADR-0010](adr/0010-partitioning-and-retention-of-alert-event.md)) | |
 | `excubitor_inbox_overdue_partitions` | gauge | none | Partitions past the retention time that could not be dropped, because of an unprocessed event or a lock | |
@@ -171,9 +176,9 @@ This is the first table of hot path metrics. Task EXC-267 implements every row a
 
 | Metric | Type | Labels | What it measures | Bucket set |
 | --- | --- | --- | --- | --- |
-| `excubitor_timer_scan_duration_seconds` | histogram | none | Duration of one scan of `alert_group_timer` (one per second per replica, ADR-0005) | `lateness` |
+| `excubitor_timer_scan_duration_seconds` | histogram | none | Duration of one scan of `alert_group_timer` (one per second per replica, ADR-0005), with the work of the timers that it executed | `lateness` |
 | `excubitor_timer_fired_total` | counter | `kind` | Timers executed | |
-| `excubitor_timer_lateness_seconds` | histogram | `kind` | `executed_at` minus `due_at` for each executed timer. With `kind="escalation_step"` it carries SLI 3 | `lateness` |
+| `excubitor_timer_lateness_seconds` | histogram | `kind` | `executed_at` minus `due_at` for each executed timer. `executed_at` is the start of the scan. With `kind="escalation_step"` it carries SLI 3 | `lateness` |
 | `excubitor_timer_overdue_rows` | gauge | none | Timer rows whose `due_at` has passed and that are not yet executed | |
 | `excubitor_timer_oldest_overdue_age_seconds` | gauge | none | How late the most overdue timer is; 0 when none is overdue. This is the direct signal for "a later escalation step never runs" | |
 

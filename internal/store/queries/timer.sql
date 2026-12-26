@@ -34,3 +34,9 @@ FOR NO KEY UPDATE OF g, t SKIP LOCKED;
 UPDATE alert_group_timer
 SET executed_at = $3
 WHERE organization_id = $1 AND id = $2;
+
+-- The timers that should have been executed. $2 is the present time.
+-- name: TimerBacklog :one
+SELECT count(*) AS count, coalesce(min(due_at), $2)::timestamptz AS oldest
+FROM alert_group_timer
+WHERE organization_id = $1 AND executed_at IS NULL AND due_at <= $2;

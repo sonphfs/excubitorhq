@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/notify"
+	"github.com/sonphfs/excubitorhq/internal/platform/obs"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
@@ -64,6 +66,53 @@ type inboxFunc func() (int, error)
 
 func (f inboxFunc) ProcessInbox(context.Context, string, time.Time, int32, func(store.Event) store.Decision) (int, error) {
 	return f()
+}
+
+// failsOnce has two events. The first transaction with them is rolled back.
+type failsOnce struct{ calls int }
+
+func (f *failsOnce) ProcessInbox(_ context.Context, _ string, _ time.Time, _ int32, decide func(store.Event) store.Decision) (int, error) {
+	if f.calls++; f.calls > 2 {
+		return 0, nil
+	}
+	for i, payload := range []string{`{"title":"x"}`, "not json"} {
+		decide(store.Event{ReceivedAt: start.Add(time.Duration(-1-i) * time.Second), Payload: []byte(payload), SourceType: "generic"})
+	}
+	if f.calls == 1 {
+		return 0, errors.New("the connection broke")
+	}
+	return 2, nil
+}
+
+func TestEventsAreCountedOnce(t *testing.T) {
+	fake, metrics := clock.NewFake(start), obs.NewMetrics()
+	e := &Engine{
+		Clock: fake, Timers: noTimers{}, Logger: slog.New(slog.DiscardHandler), Inbox: &failsOnce{}, Metrics: metrics.Engine(),
+		MaintainPartitions: func(context.Context, time.Time) error { return nil },
+		RecordShifts:       func(context.Context, string, time.Time) (bool, error) { return false, nil },
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- e.Run(ctx) }()
+	fake.BlockUntil(2)
+	fake.Advance(time.Second)
+	fake.BlockUntil(2)
+	stop()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("Run returned %v", err)
+	}
+	w := httptest.NewRecorder()
+	metrics.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil))
+	for _, want := range []string{
+		`excubitor_inbox_events_processed_total{result="applied"} 1`,
+		`excubitor_inbox_events_processed_total{result="unmappable"} 1`,
+		`excubitor_inbox_processing_delay_seconds_sum 5`, // one waited for 2 seconds, one for 3
+		`excubitor_inbox_processing_delay_seconds_count 2`,
+	} {
+		if !strings.Contains(w.Body.String(), want+"\n") {
+			t.Errorf("no line %s in\n%s", want, w.Body)
+		}
+	}
 }
 
 // noTimers is a store without any timer.

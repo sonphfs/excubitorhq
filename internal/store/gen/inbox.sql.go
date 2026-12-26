@@ -47,6 +47,30 @@ func (q *Queries) GetUnmappableEvent(ctx context.Context, arg GetUnmappableEvent
 	return i, err
 }
 
+const inboxBacklog = `-- name: InboxBacklog :one
+SELECT count(*) AS count, coalesce(min(received_at), $2)::timestamptz AS oldest
+FROM alert_event
+WHERE organization_id = $1 AND processed_at IS NULL
+`
+
+type InboxBacklogParams struct {
+	OrganizationID string
+	Column2        time.Time
+}
+
+type InboxBacklogRow struct {
+	Count  int64
+	Oldest time.Time
+}
+
+// What waits for an engine. $2 is the present time.
+func (q *Queries) InboxBacklog(ctx context.Context, arg InboxBacklogParams) (InboxBacklogRow, error) {
+	row := q.db.QueryRow(ctx, inboxBacklog, arg.OrganizationID, arg.Column2)
+	var i InboxBacklogRow
+	err := row.Scan(&i.Count, &i.Oldest)
+	return i, err
+}
+
 const insertEvents = `-- name: InsertEvents :many
 
 WITH added AS (

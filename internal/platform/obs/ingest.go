@@ -89,7 +89,7 @@ func (m *IngestMetrics) Answered(source Source, code int, took time.Duration) {
 		return
 	}
 	m.requests.WithLabelValues(string(source), strconv.Itoa(code)).Inc()
-	m.duration.WithLabelValues(string(source)).Observe(max(took, 0).Seconds())
+	m.duration.WithLabelValues(string(source)).Observe(seconds(took))
 }
 
 // Rejected counts a request that is refused.
