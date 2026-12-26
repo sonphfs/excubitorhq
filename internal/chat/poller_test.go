@@ -288,8 +288,12 @@ func TestAReaderWithoutDatabaseLosesTheLease(t *testing.T) {
 	if held[0].Load() || !held[1].Load() {
 		t.Errorf("the first reader has the lease: %t, the second: %t", held[0].Load(), held[1].Load())
 	}
-	if err := first.tick(t.Context(), c.Now()); err != nil { // finds the second at work
-		t.Error(err)
+	// The first reader finds the second at work. Until then it may use up
+	// connections that were cut, as Run does by trying again.
+	for err := first.tick(t.Context(), c.Now()); err != nil; err = first.tick(t.Context(), c.Now()) {
+		if clock.NewSystem().Sleep(t.Context(), time.Millisecond) != nil {
+			t.Fatal(err)
+		}
 	}
 	take()
 	if want := []string{"10", "11"}; !slices.Equal(got.all(), want) {
