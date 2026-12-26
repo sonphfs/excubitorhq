@@ -54,6 +54,7 @@ func allRoles(t *testing.T) *Metrics {
 	m.Notifier().LeaseExpired()
 	m.Notifier().Skipped(SkippedNotFiring)
 	m.Notifier().Sent(ChannelTelegram, SendAccepted, time.Second)
+	m.Notifier().CircuitOpen(ChannelTelegram, true)
 	return m
 }
 
@@ -324,6 +325,7 @@ func TestNotifierMetrics(t *testing.T) {
 	m.Notifier().LeaseExpired()
 	m.Notifier().Skipped(SkippedUnlinked)
 	m.Notifier().Sent(ChannelTelegram, SendTimedOut, 20*time.Second)
+	m.Notifier().CircuitOpen(ChannelTelegram, true)
 	body := scrape(m)
 	for _, want := range []string{
 		`excubitor_notification_first_attempt_delay_seconds_sum{channel="telegram"} 1.5`,
@@ -335,6 +337,8 @@ func TestNotifierMetrics(t *testing.T) {
 		`excubitor_channel_send_attempts_total{channel="telegram",result="accepted"} 0`,
 		`excubitor_channel_send_attempts_total{channel="email",result="accepted"} 0`,
 		`excubitor_channel_send_duration_seconds_sum{channel="telegram"} 20`,
+		`excubitor_channel_circuit_open{channel="telegram"} 1`,
+		`excubitor_channel_circuit_open{channel="email"} 0`,
 	} {
 		if !strings.Contains(body, want+"\n") {
 			t.Errorf("no line %s in\n%s", want, body)
@@ -346,6 +350,7 @@ func TestNotifierMetrics(t *testing.T) {
 	none.LeaseExpired()
 	none.Skipped(SkippedUnlinked)
 	none.Sent(ChannelTelegram, SendAccepted, 0)
+	none.CircuitOpen(ChannelTelegram, true)
 }
 
 func scrape(m *Metrics) string {

@@ -42,6 +42,8 @@ type fakeOutbox struct {
 	releases map[string]store.Release
 	// seen says that the person got the page on another account.
 	seen bool
+	// covered says that the page has arrived in another way.
+	covered bool
 	// attempts is what the last retry has stored.
 	attempts int
 	// log has the tries to send, and unlogged makes it fail.
@@ -59,7 +61,7 @@ func (o *fakeOutbox) LogAttempt(_ context.Context, _ string, n store.Notificatio
 	return nil
 }
 
-func (o *fakeOutbox) ClaimNotifications(_ context.Context, _ string, _ time.Time, _ time.Duration, limit int32) ([]store.Notification, error) {
+func (o *fakeOutbox) ClaimNotifications(_ context.Context, _, _ string, _ time.Time, _ time.Duration, limit int32) ([]store.Notification, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	n := min(int(limit), len(o.waiting))
@@ -127,6 +129,13 @@ func (o *fakeOutbox) MarkSent(ctx context.Context, _ string, n store.Notificatio
 func (o *fakeOutbox) MarkRetry(ctx context.Context, _ string, n store.Notification, next time.Time, reason string) error {
 	o.attempts = n.Attempt
 	return o.record(ctx, n.ID, result{"retry", next, reason})
+}
+
+func (o *fakeOutbox) MarkCovered(ctx context.Context, _ string, n store.Notification, now time.Time, enough int) (bool, error) {
+	if !o.covered || n.Attempt <= enough {
+		return false, ctx.Err()
+	}
+	return true, o.record(ctx, n.ID, result{status: "covered", at: now})
 }
 
 func (o *fakeOutbox) MarkFailed(ctx context.Context, _ string, n store.Notification, now time.Time, reason string) error {
@@ -279,6 +288,59 @@ func TestRetryWaitGrowsToALimit(t *testing.T) {
 		if got := retryWait(attempt); got != want {
 			t.Errorf("attempt %d: %v, want %v", attempt, got, want)
 		}
+	}
+}
+
+// EXC-359: when does another channel make further tries needless?
+func TestAPageThatHasArrivedInAnotherWay(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		page    bool
+		attempt int
+		covered bool
+		answer  error
+		want    result
+	}{
+		{"it has not", true, 4, false, errors.New("down"), result{"retry", start.Add(maxPageWait), "down"}},
+		{"three tries are not over", true, 3, true, errors.New("down"), result{"retry", start.Add(8 * time.Second), "down"}},
+		{"three tries are over", true, 4, true, nil, result{status: "covered", at: start}},
+		{"no page", false, 5, true, errors.New("down"), result{"retry", start.Add(32 * time.Second), "down"}},
+		{"held back", true, 3, true, &notify.SendError{Reason: "held", Held: true, RetryAfter: time.Second}, result{"retry", start.Add(time.Second), "held"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			o, sent := &fakeOutbox{covered: tt.covered}, 0
+			n := newNotifier(o, clock.NewFake(start), func(context.Context, notify.Message) (string, error) { sent++; return "", tt.answer })
+			item := store.Notification{Slot: store.Slot{Channel: "telegram", Recipient: "42"}, ID: "a", IsPage: tt.page, Attempt: tt.attempt}
+			if err := n.send(t.Context(), item); err != nil {
+				t.Fatal(err)
+			}
+			if got := o.results["a"]; got != tt.want {
+				t.Errorf("%+v, want %+v", got, tt.want)
+			}
+			if gone := tt.want.status == "covered"; gone != (sent == 0) {
+				t.Errorf("sent %d times", sent)
+			}
+			if _, ok := o.releases["42"]; !ok {
+				t.Error("the queue of the chat was not released")
+			}
+		})
+	}
+}
+
+// A process that was frozen after the claim must not send what another one
+// has sent meanwhile (ADR-0006).
+func TestASendNeedsEnoughOfItsLease(t *testing.T) {
+	c, sent := clock.NewFake(start), 0
+	o := &fakeOutbox{}
+	n := newNotifier(o, c, func(context.Context, notify.Message) (string, error) { sent++; return "1", nil })
+	item := store.Notification{Slot: store.Slot{Channel: "telegram"}, ID: "a", Until: start.Add(lease)}
+	c.Advance(lease - lastStart + time.Second)
+	if err := n.send(t.Context(), item); err != nil || sent != 0 || len(o.results) != 0 {
+		t.Errorf("%v, sent %d times, recorded %v", err, sent, o.results)
+	}
+	item.Until = c.Now().Add(lease)
+	if err := n.send(t.Context(), item); err != nil || sent != 1 {
+		t.Errorf("%v, sent %d times", err, sent)
 	}
 }
 

@@ -243,7 +243,7 @@ func TestAChangeDuringAnEdit(t *testing.T) {
 	t.Parallel()
 	o := newOffice(t, 0, "dan")
 	o.receive(t, 0, "a firing")
-	claimed, err := o.ClaimNotifications(t.Context(), org, minute(0), time.Minute, 10)
+	claimed, err := o.ClaimNotifications(t.Context(), org, "telegram", minute(0), time.Minute, 10)
 	if err != nil || len(claimed) != 1 {
 		t.Fatalf("%d messages, %v", len(claimed), err)
 	}
@@ -308,7 +308,7 @@ func TestMessagesNameTheirGroup(t *testing.T) {
 	o.receive(t, 0, "a firing") // pages dan, and tells the team about eve
 	exec(t, o.pool, "UPDATE integration SET escalation_policy_id = NULL")
 	o.receive(t, 0, "b firing") // goes to the chat of the server
-	got, err := o.ClaimNotifications(t.Context(), org, minute(1), time.Minute, 10)
+	got, err := o.ClaimNotifications(t.Context(), org, "telegram", minute(1), time.Minute, 10)
 	if err != nil || len(got) != 3 {
 		t.Fatalf("%d messages, %v; want 3", len(got), err)
 	}
@@ -596,6 +596,68 @@ func TestCopiesByEmail(t *testing.T) {
 	}
 	if due, err := o.DueTimers(t.Context(), org, start, allTimers, store.Timer{}, 10); err != nil || len(due) != 0 {
 		t.Errorf("%d timers, %v", len(due), err)
+	}
+}
+
+// A page is given up only if it has reached the person on another account, and
+// if its own tries are used up or one of them may have arrived (EXC-359).
+func TestAPageThatIsCovered(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name    string
+		sent    string // the recipient that got the page
+		outcome store.Outcome
+		tries   int
+		want    bool
+	}{
+		{"three tries", "dan2", "temporary_failure", 3, true},
+		{"two tries", "dan2", "temporary_failure", 2, false},
+		{"no answer", "dan2", "timeout", 1, true},
+		{"nothing has arrived", "", "timeout", 5, false},
+		{"a copy is no page", "dan@x", "timeout", 5, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			o := newOffice(t, 0, "dan")
+			o.link(t, "dan", "dan2")
+			exec(t, o.pool, `INSERT INTO contact_method (organization_id, id, user_id, type, address, verified_at, created_at)
+				VALUES ($1, $2, $3, 'email', 'dan@x', $4, $4)`, org, uuid.NewString(), o.ids["dan"], start)
+			insertAt(t, o.Store, start, "a firing")
+			if _, err := o.ProcessInbox(t.Context(), org, start, 10, func(e store.Event) store.Decision {
+				d := toAlert(e)
+				d.Voice = voice
+				d.EmailCopies = true
+				return d
+			}); err != nil {
+				t.Fatal(err)
+			}
+			var page store.Notification
+			for _, n := range claim(t, o.Store, start) {
+				switch n.Recipient {
+				case "dan":
+					page = n
+				case tt.sent:
+					if _, err := o.MarkSent(t.Context(), org, n, start, "1"); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if err := o.LogAttempt(t.Context(), org, page, store.Attempt{Outcome: tt.outcome, Error: "down", StartedAt: start, FinishedAt: start}); err != nil {
+				t.Fatal(err)
+			}
+			exec(t, o.pool, "UPDATE notification SET attempt_count = $1 WHERE id = $2", tt.tries+1, page.ID) // the next try has begun
+			covered, err := o.MarkCovered(t.Context(), org, page, start, 3)
+			if err != nil || covered != tt.want {
+				t.Errorf("covered %v, %v; want %v", covered, err, tt.want)
+			}
+			want := "sending"
+			if tt.want {
+				want = "failed"
+			}
+			if got := o.one(t, "SELECT status FROM notification WHERE recipient = 'dan'"); got != want {
+				t.Errorf("the page is %s, want %s", got, want)
+			}
+		})
 	}
 }
 

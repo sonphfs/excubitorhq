@@ -14,9 +14,11 @@ It lays `m.Content` out in the markup of the provider and sends it to `m.Recipie
 
 | The notifier | How |
 | --- | --- |
-| Tries again | After 2 s, then twice as long each time, up to 5 minutes. Never before the time that the provider asked for |
+| Tries again | After 2 s, then twice as long each time, up to 5 minutes, or up to 15 s for a page. Never before the time that the provider asked for |
+| Gives up a page that is covered | It has reached the person on another paging channel or account, and here 3 tries have failed or one has ended without an answer ([ADR-0006](adr/0006-notification-delivery-semantics-and-idempotency-key.md)) |
+| Keeps channels apart | Each channel has a loop of its own, so one that hangs does not hold up the others |
 | Sends at the same time | Up to 10 messages per replica, each to another recipient, so `Send` must be safe for concurrent use |
-| Sets a limit in time | `ctx` ends 30 seconds after the send began, also for the record of the result. Give a request its own limit of 10 seconds |
+| Sets a limit in time | `ctx` ends 15 seconds after the send began, also for the record of the result. Give a request its own limit of 5 seconds. Email has 10, because a mail server often looks into a mail before it accepts it |
 | Sends twice in rare cases | If a replica dies after the provider took the message ([ADR-0006](adr/0006-notification-delivery-semantics-and-idempotency-key.md)) |
 
 ## Requests
@@ -29,7 +31,8 @@ Return a `notify.SendError` when the provider refuses a message:
 
 | Case | What to set |
 | --- | --- |
-| An outage, a timeout, status 5xx | Nothing: it is tried again |
+| An outage, status 5xx | Nothing: it is tried again |
+| No answer in time | `Timeout: true`. The provider may have the message, so another try can send it twice |
 | The message can never arrive: the recipient does not exist or has blocked the sender | `Permanent: true`. The escalation then goes to the next step at once |
 | Too many messages | `RetryAfter`, with the time that the provider names. SMTP has no field for it, so the email channel looks for it in the text of the answer |
 | A wrong password or token | Nothing. An operator can correct it while the message waits |
@@ -56,6 +59,10 @@ notify.Limited(telegram.New(api, token), clock, telegram.Limit)
 The limit holds for one process. With two replicas the provider can see twice as many messages, so choose a value with some room. After a `RetryAfter` the wrapper leaves that recipient alone, and nobody else.
 
 For the messages to one recipient, add a function such as `telegram.Pace` to `Paces` of the notifier in the same file. It returns the time between two messages and the size of a burst. The notifier keeps a queue for each recipient in the database, so this limit holds for all replicas together, and so does a `RetryAfter`. Without the function a recipient still gets one message at a time.
+
+## Outages
+
+Wrap the channel in `guarded` in `cmd/excubitor/roles.go`, outside of `notify.Limited`. It is a circuit breaker, `notify.Guarded`: after 5 failures in a row, by an outage or a timeout, the messages of this provider are held back for 10 seconds. Then one message tries it. A refusal and a `RetryAfter` show that the provider works, so they do not count. A message that is held back has not been tried, and it is not lost. The state belongs to one process, and the metric `excubitor_channel_circuit_open` shows it.
 
 ## Tests
 

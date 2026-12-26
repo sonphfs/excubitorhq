@@ -90,7 +90,7 @@ func TestAnotherReplicaTakesOverAfterTheLease(t *testing.T) {
 	}
 	release[second]()
 
-	c.Tick(t, 59*time.Second)
+	c.Tick(t, 19*time.Second)
 	if n := len(c.Replicas[second].Channel.Sent()); n != 0 {
 		t.Fatalf("taken over before the lease ended: %d sends", n)
 	}

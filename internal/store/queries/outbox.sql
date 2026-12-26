@@ -62,6 +62,23 @@ UPDATE notification
 SET status = 'failed', failed_at = $4, last_error = $5, lease_owner = NULL, lease_expires_at = NULL
 WHERE organization_id = $1 AND id = $2 AND lease_owner = $3 AND status = 'sending';
 
+-- Gives up on a page if the same page has reached the person in another way.
+-- A copy by email is no such way, and does not end like this itself. $5 is how
+-- many attempts are enough; the present one counts already.
+-- name: MarkNotificationCovered :execrows
+UPDATE notification AS n
+SET status = 'failed', failed_at = $4, last_error = coalesce(n.last_error, 'no result'), lease_owner = NULL, lease_expires_at = NULL
+WHERE n.organization_id = $1 AND n.id = $2 AND n.lease_owner = $3 AND n.status = 'sending'
+  AND n.user_id IS NOT NULL AND n.alert_group_id IS NOT NULL AND n.channel <> 'email'
+  AND (n.attempt_count > $5 OR EXISTS (
+      SELECT FROM notification_attempt AS a
+      WHERE a.organization_id = n.organization_id AND a.notification_id = n.id AND a.outcome = 'timeout'))
+  AND EXISTS (
+      SELECT FROM notification AS o
+      WHERE o.organization_id = n.organization_id AND o.alert_group_id = n.alert_group_id AND o.escalation_run_id = n.escalation_run_id
+        AND o.loop_number = n.loop_number AND o.step_position = n.step_position AND o.user_id = n.user_id
+        AND o.id <> n.id AND o.status = 'sent' AND o.channel <> 'email');
+
 -- Drops a page if its group does not fire any more, if a new run pages for
 -- it, or if the person has unlinked the account or removed the address that
 -- it goes to. The end of a run by itself is no reason: the last step still

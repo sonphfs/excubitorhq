@@ -60,11 +60,15 @@ func toChat(e store.Event) store.Decision {
 
 func claim(t *testing.T, s *store.Store, now time.Time) []store.Notification {
 	t.Helper()
-	claimed, err := s.ClaimNotifications(t.Context(), org, now, time.Minute, 10)
-	if err != nil {
-		t.Fatal(err)
+	var all []store.Notification
+	for _, channel := range []string{"telegram", "email"} {
+		claimed, err := s.ClaimNotifications(t.Context(), org, channel, now, time.Minute, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, claimed...)
 	}
-	return claimed
+	return all
 }
 
 func release(t *testing.T, s *store.Store, now time.Time, r store.Release, all ...store.Notification) {
@@ -240,7 +244,7 @@ func TestConcurrentNotifiersNeverClaimTheSameRow(t *testing.T) {
 	for range 4 {
 		wg.Go(func() {
 			for {
-				claimed, err := s.ClaimNotifications(t.Context(), org, start, time.Minute, 7)
+				claimed, err := s.ClaimNotifications(t.Context(), org, "telegram", start, time.Minute, 7)
 				if err != nil {
 					t.Error(err)
 				}

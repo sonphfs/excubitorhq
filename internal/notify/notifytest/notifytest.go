@@ -29,8 +29,10 @@ type Channel struct {
 	sent  []Sent
 	edits []Sent
 	errs  []error
-	hold  chan struct{} // closed to release the sends that wait
-	held  int           // the sends that wait now
+	fails map[string]error // by recipient
+	taken []Sent           // of those sent, what was accepted
+	hold  chan struct{}    // closed to release the sends that wait
+	held  int              // the sends that wait now
 }
 
 // New returns a channel that accepts everything and takes its times from c.
@@ -49,6 +51,9 @@ func (c *Channel) Send(ctx context.Context, m notify.Message) (string, error) {
 	var err error
 	if len(c.errs) > 0 {
 		err, c.errs = c.errs[0], c.errs[1:]
+	}
+	if err == nil {
+		err = c.fails[m.Recipient]
 	}
 	hold := c.hold
 	if hold != nil {
@@ -71,7 +76,28 @@ func (c *Channel) Send(ctx context.Context, m notify.Message) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.taken = append(c.taken, Sent{Message: m, At: c.clock.Now()})
 	return id, nil
+}
+
+// Accepted returns the messages that did not fail, in the order of their
+// acceptance.
+func (c *Channel) Accepted() []Sent {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.taken)
+}
+
+// FailFor makes every call for a recipient return err, until it is nil.
+func (c *Channel) FailFor(recipient string, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.fails == nil {
+		c.fails = map[string]error{}
+	}
+	c.fails[recipient] = err
 }
 
 // Edits returns the changes of messages so far, oldest first. They always

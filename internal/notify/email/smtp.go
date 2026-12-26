@@ -27,8 +27,10 @@ import (
 )
 
 const (
-	// sendTimeout bounds one mail. It must stay well under the lease of a
-	// notification, or a second process sends the mail too.
+	// sendTimeout bounds one mail. Servers often look into a mail before they
+	// accept it, so it has more time than a page: to give up means to send it
+	// twice. The timeout must stay well under the lease of a notification, or a
+	// second process sends the mail too.
 	sendTimeout = 10 * time.Second
 	// maxReason is the length of an answer of the server that is kept.
 	maxReason = 300

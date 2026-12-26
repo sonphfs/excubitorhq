@@ -19,11 +19,12 @@ type Notification struct {
 	Slot
 	ID      string
 	Message string
-	Attempt int    // 1 for the first try
-	Lease   string // proves the claim to MarkSent and the others
-	IsPage  bool   // of an escalation: ask CancelUnwanted before the send
-	GroupID string // the alert group that it is about; may be empty
-	Closed  bool   // for MarkSent: the message was sent without buttons, because the group is resolved
+	Attempt int       // 1 for the first try
+	Lease   string    // proves the claim to MarkSent and the others
+	Until   time.Time // the end of the lease
+	IsPage  bool      // of an escalation: ask CancelUnwanted before the send
+	GroupID string    // the alert group that it is about; may be empty
+	Closed  bool      // for MarkSent: the message was sent without buttons, because the group is resolved
 
 	// CausedAt is set for a page that an alert has caused, and not a timer:
 	// when that alert was received.
@@ -31,14 +32,21 @@ type Notification struct {
 	TakenOver bool // the process that had claimed it before never recorded a result
 }
 
-// ClaimNotifications takes up to limit notifications that are due, and those
-// whose sender disappeared: a lease that ran out counts as due (ADR-0006).
+// ClaimNotifications takes up to limit notifications of a channel that are
+// due, and those whose sender disappeared: a lease that ran out counts as due (ADR-0006).
 // It takes at most one for each chat. Call ReleaseSlot for each of them.
-func (s *Store) ClaimNotifications(ctx context.Context, organizationID string, now time.Time, lease time.Duration, limit int32) ([]Notification, error) {
+func (s *Store) ClaimNotifications(ctx context.Context, organizationID, channel string, now time.Time, lease time.Duration, limit int32) ([]Notification, error) {
+	due, err := s.queries.IsChannelDue(ctx, gen.IsChannelDueParams{OrganizationID: organizationID, NextAttemptAt: now, Channel: channel})
+	if err != nil {
+		return nil, fmt.Errorf("look for notifications that are due: %w", err)
+	}
+	if !due {
+		return nil, nil
+	}
 	owner, expires, held := newID(), now.Add(lease), now.Add(slotHold)
 	var claimed []Notification
-	err := s.inTx(ctx, func(q *gen.Queries) error {
-		slots, err := q.TakeSlots(ctx, gen.TakeSlotsParams{OrganizationID: organizationID, PacedUntil: now, Limit: limit, FreeAt: held})
+	err = s.inTx(ctx, func(q *gen.Queries) error {
+		slots, err := q.TakeSlots(ctx, gen.TakeSlotsParams{OrganizationID: organizationID, PacedUntil: now, Limit: limit, FreeAt: held, Channel: channel})
 		if err != nil || len(slots) == 0 {
 			return err
 		}
@@ -57,7 +65,7 @@ func (s *Store) ClaimNotifications(ctx context.Context, organizationID string, n
 			delete(unused, slot)
 			n := Notification{
 				Slot: slot, ID: row.ID, Message: row.Message,
-				Attempt: int(row.AttemptCount), Lease: owner, IsPage: row.IsPage, GroupID: row.GroupID, TakenOver: row.TakenOver,
+				Attempt: int(row.AttemptCount), Lease: owner, Until: expires, IsPage: row.IsPage, GroupID: row.GroupID, TakenOver: row.TakenOver,
 			}
 			if row.AlertEventReceivedAt != nil && row.GroupID != "" { // one without a group tells that an alert is over, or could not be read
 				n.CausedAt = row.AlertEventReceivedAt.UTC()
@@ -155,6 +163,22 @@ func (s *Store) MarkFailed(ctx context.Context, organizationID string, n Notific
 		return q.EndWaitOfFailedPage(ctx, gen.EndWaitOfFailedPageParams{OrganizationID: organizationID, ID: n.ID, Column3: now})
 	})
 	return finished(rows, err)
+}
+
+// MarkCovered gives up on a page that has reached the person in another way
+// than by email, if enoughAttempts of its own have failed or one of them ended
+// without an answer: the provider may have that message, so another try could
+// send it twice. Otherwise it returns false and changes nothing. Call it before
+// the send.
+func (s *Store) MarkCovered(ctx context.Context, organizationID string, n Notification, now time.Time, enoughAttempts int) (bool, error) {
+	rows, err := s.queries.MarkNotificationCovered(ctx, gen.MarkNotificationCoveredParams{
+		OrganizationID: organizationID, ID: n.ID, LeaseOwner: &n.Lease, FailedAt: &now,
+		AttemptCount: int32(enoughAttempts), //nolint:gosec // a small constant
+	})
+	if err != nil {
+		return false, finished(0, err)
+	}
+	return rows > 0, nil
 }
 
 func finished(rows int64, err error) error {

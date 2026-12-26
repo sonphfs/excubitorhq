@@ -204,6 +204,7 @@ This is the first table of hot path metrics. Task EXC-267 implemented every row,
 | --- | --- | --- | --- | --- |
 | `excubitor_channel_send_attempts_total` | counter | `channel`, `result` | Requests to a provider to send a new message, by outcome: `accepted`, `rate_limited`, `timeout`, `temporary_failure`, `permanent_failure`. The column `notification_attempt.outcome` of [schema v0](design/schema-v0.md) uses the same words. Changes of old messages are not here | |
 | `excubitor_channel_send_duration_seconds` | histogram | `channel` | Duration of one such request, without the wait for the rate limit of this process | `provider` |
+| `excubitor_channel_circuit_open` | gauge | `channel` | 1 while this process holds the messages of a provider back, because it has failed 5 times in a row; 0 otherwise. Each process has its own (EXC-359) | |
 
 ### Chat
 

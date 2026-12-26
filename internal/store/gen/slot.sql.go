@@ -33,6 +33,30 @@ func (q *Queries) FreeSlot(ctx context.Context, arg FreeSlotParams) error {
 	return err
 }
 
+const isChannelDue = `-- name: IsChannelDue :one
+
+SELECT EXISTS (
+    SELECT FROM notification AS p
+    WHERE p.organization_id = $1 AND p.channel = $3
+      AND (p.status = 'pending' AND p.next_attempt_at <= $2 OR p.status = 'sending' AND p.lease_expires_at <= $2))
+`
+
+type IsChannelDueParams struct {
+	OrganizationID string
+	NextAttemptAt  time.Time
+	Channel        string
+}
+
+// SPDX-License-Identifier: Apache-2.0
+// Says whether TakeSlots can find something. Each channel asks every second,
+// and mostly in vain, so this takes no transaction.
+func (q *Queries) IsChannelDue(ctx context.Context, arg IsChannelDueParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isChannelDue, arg.OrganizationID, arg.NextAttemptAt, arg.Channel)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const releaseSlot = `-- name: ReleaseSlot :exec
 UPDATE send_slot
 SET paced_until = greatest(paced_until, $5::timestamptz) + $6::float8 * interval '1 second',
@@ -110,12 +134,11 @@ func (q *Queries) TakeSlotForEdit(ctx context.Context, arg TakeSlotForEditParams
 }
 
 const takeSlots = `-- name: TakeSlots :many
-
 WITH waiting AS (
     SELECT p.channel, p.recipient, min(p.next_attempt_at) AS since
     FROM notification AS p
     LEFT JOIN send_slot AS q ON q.organization_id = p.organization_id AND q.channel = p.channel AND q.recipient = p.recipient
-    WHERE p.organization_id = $1
+    WHERE p.organization_id = $1 AND p.channel = $5
       AND (p.status = 'pending' AND p.next_attempt_at <= $2 OR p.status = 'sending' AND p.lease_expires_at <= $2)
       AND (q.free_at IS NULL OR q.free_at <= $2)
     GROUP BY p.channel, p.recipient
@@ -133,6 +156,7 @@ type TakeSlotsParams struct {
 	PacedUntil     time.Time
 	Limit          int32
 	FreeAt         time.Time
+	Channel        string
 }
 
 type TakeSlotsRow struct {
@@ -140,9 +164,8 @@ type TakeSlotsRow struct {
 	Recipient string
 }
 
-// SPDX-License-Identifier: Apache-2.0
-// Takes the slots of chats with a message that is due at $2, and holds them
-// until $4. A lease that ran out counts as due (ADR-0006). Of two processes
+// Takes the slots of chats of a channel with a message that is due at $2, and
+// holds them until $4. A lease that ran out counts as due (ADR-0006). Of two processes
 // that want the same slot, the second waits for the first and then finds it
 // taken.
 func (q *Queries) TakeSlots(ctx context.Context, arg TakeSlotsParams) ([]TakeSlotsRow, error) {
@@ -151,6 +174,7 @@ func (q *Queries) TakeSlots(ctx context.Context, arg TakeSlotsParams) ([]TakeSlo
 		arg.PacedUntil,
 		arg.Limit,
 		arg.FreeAt,
+		arg.Channel,
 	)
 	if err != nil {
 		return nil, err
