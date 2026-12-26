@@ -16,6 +16,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/app/engine"
 	"github.com/sonphfs/excubitorhq/internal/app/ingest"
 	"github.com/sonphfs/excubitorhq/internal/app/notifier"
+	"github.com/sonphfs/excubitorhq/internal/chat"
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/httpapi"
 	"github.com/sonphfs/excubitorhq/internal/notify"
@@ -71,8 +72,21 @@ func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metri
 			}
 			return serveIngest(ctx, c, s, dbClock, status, logger.With("component", "ingest"))
 		case app.API:
-			handler := httpapi.New(httpapi.Config{Store: s, Clock: dbClock, Logger: logger.With("component", "api"), Authenticate: httpapi.Authenticate(s, dbClock)})
-			return serveAPI(ctx, c.APIAddress, handler, dbClock, status, logger.With("component", "api"))
+			api := httpapi.Config{Store: s, Clock: dbClock, Logger: logger.With("component", "api"), Authenticate: httpapi.Authenticate(s, dbClock)}
+			if c.TelegramBotToken == "" {
+				api.Logger.Warn("nobody can link a Telegram account: " + config.TelegramBotToken + " is not set")
+				return serveAPI(ctx, c.APIAddress, httpapi.New(api), dbClock, status, api.Logger)
+			}
+			channel := telegram.New(c.TelegramAPI, c.TelegramBotToken)
+			api.Telegram = channel
+			bot := &chat.Bot{OrganizationID: store.Default.OrganizationID, Clock: dbClock, Channel: channel}
+			poller := &chat.Poller{
+				Source: channel, Store: s, Clock: dbClock, Logger: logger.With("component", "chat"),
+				OrganizationID: store.Default.OrganizationID, BotID: telegram.BotID(c.TelegramBotToken), Handle: bot.Handle,
+			}
+			return app.Together(ctx, poller.Run, func(ctx context.Context) error {
+				return serveAPI(ctx, c.APIAddress, httpapi.New(api), dbClock, status, api.Logger)
+			})
 		case app.Engine:
 			return (&engine.Engine{
 				Inbox: s, Timers: s, Clock: dbClock, Logger: logger.With("component", "inbox"), Status: status, OrganizationID: store.Default.OrganizationID,

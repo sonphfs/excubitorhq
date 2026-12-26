@@ -36,7 +36,7 @@ type Caller struct {
 	session string // the value of the cookie, if the request has one
 }
 
-// Config holds what the API needs. Every field is required.
+// Config holds what the API needs. Every field except Telegram is required.
 type Config struct {
 	Store  *store.Store
 	Clock  clock.Clock
@@ -45,6 +45,8 @@ type Config struct {
 	// none gets the answer 401 for an empty Caller. It decides before
 	// anything else looks at the request, except for a sign-in.
 	Authenticate func(*http.Request) (Caller, error)
+	// Telegram is nil if the server has no bot.
+	Telegram Bot
 }
 
 type api struct {

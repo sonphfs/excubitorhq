@@ -104,7 +104,17 @@ func (s *Store) ContactMethods(ctx context.Context, organizationID, userID, afte
 	return all(rows, err, toContactMethod)
 }
 
-// DeleteContactMethod removes a contact method of a user.
-func (s *Store) DeleteContactMethod(ctx context.Context, organizationID, userID, id string) error {
-	return deleted(s.queries.DeleteContactMethod(ctx, gen.DeleteContactMethodParams{OrganizationID: organizationID, UserID: userID, ID: id}))
+// DeleteContactMethod removes a contact method of a user. That of a chat
+// account also ends the link, so that the account cannot act for the user.
+func (s *Store) DeleteContactMethod(ctx context.Context, organizationID, userID, id string, now time.Time) error {
+	return s.inTx(ctx, func(q *gen.Queries) error {
+		identityID, err := q.DeleteContactMethod(ctx, gen.DeleteContactMethodParams{OrganizationID: organizationID, UserID: userID, ID: id})
+		if err != nil {
+			return translate(err)
+		}
+		if identityID == nil {
+			return nil
+		}
+		return q.UnlinkChatIdentity(ctx, gen.UnlinkChatIdentityParams{OrganizationID: organizationID, ID: *identityID, UnlinkedAt: &now})
+	})
 }

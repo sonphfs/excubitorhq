@@ -87,7 +87,7 @@ func (n *Notifier) send(ctx context.Context, item store.Notification) error {
 
 	if cancelled, err := n.Outbox.CancelUnwanted(ctx, n.OrganizationID, item); err != nil || cancelled {
 		if cancelled {
-			logger.Info("notification cancelled: the alert group does not fire any more")
+			logger.Info("notification cancelled: nobody needs it any more")
 		}
 		return err // the lease ends, and then the notification is due again
 	}

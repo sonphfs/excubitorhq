@@ -43,7 +43,7 @@ var Help = "  " + DatabaseURL + "\n    \tPostgreSQL, for example postgres://user
 	"  " + IngestSourceType + "\n    \tpreset that reads the alerts sent with this token: " + strings.Join(expr.Presets(), ", ") + "\n    \t(default \"generic\")\n" +
 	"  " + IngestMaxBody + "\n    \tlargest payload of an alert source, from 1024 to 16777216 (default \"1048576\", 1 MiB)\n" +
 	"  " + EventRetention + "\n    \tdays to keep received payloads, from 1 to 3650 (default \"90\", role engine).\n    \tOlder ones are deleted for good\n" +
-	"  " + TelegramBotToken + "\n    \ttoken of the Telegram bot (role notifier)\n" +
+	"  " + TelegramBotToken + "\n    \ttoken of the Telegram bot (role notifier). The role api needs it to let\n    \tpeople link their accounts\n" +
 	"  " + TelegramChatID + "\n    \tTelegram chat for alerts without an escalation policy (role engine)\n" +
 	"  " + ListenAddress + "\n    \taddress of the server for alert sources (default \":8080\")\n" +
 	"  " + APIAddress + "\n    \taddress of the REST API (role api, default \"127.0.0.1:8082\").\n    \tPut a proxy with TLS in front of it: a browser sends the session over HTTPS only\n" +

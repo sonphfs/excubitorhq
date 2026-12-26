@@ -49,7 +49,7 @@ var ErrLeaseLost = errors.New("the lease on the notification was lost")
 
 // CancelUnwanted drops a page and returns true if nobody needs it any more:
 // somebody has acknowledged, snoozed or resolved the alert group since the
-// step came due. Call it right before the send.
+// step came due, or the person has unlinked the account. Call it right before the send.
 func (s *Store) CancelUnwanted(ctx context.Context, organizationID string, n Notification) (bool, error) {
 	if !n.IsPage {
 		return false, nil

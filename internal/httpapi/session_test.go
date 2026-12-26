@@ -27,9 +27,14 @@ type signInFixture struct {
 
 func newSignIn(t *testing.T) *signInFixture {
 	t.Helper()
+	return newSignInWith(t, botNamed("fake_bot"))
+}
+
+func newSignInWith(t *testing.T, bot httpapi.Bot) *signInFixture {
+	t.Helper()
 	f := newFixture(t)
 	server := httptest.NewServer(httpapi.New(httpapi.Config{
-		Store: f.store, Clock: f.clock, Logger: slog.New(slog.NewTextHandler(f.log, nil)), Authenticate: httpapi.Authenticate(f.store, f.clock),
+		Store: f.store, Clock: f.clock, Logger: slog.New(slog.NewTextHandler(f.log, nil)), Authenticate: httpapi.Authenticate(f.store, f.clock), Telegram: bot,
 	}))
 	t.Cleanup(server.Close)
 	f.url = server.URL + "/v1"

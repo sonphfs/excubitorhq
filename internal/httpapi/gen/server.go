@@ -978,6 +978,17 @@ type TeamUpdate struct {
 	SharedChatChannelId *string `json:"shared_chat_channel_id,omitempty"`
 }
 
+// TelegramLinkCode defines model for TelegramLinkCode.
+type TelegramLinkCode struct {
+	// Code Send it to the bot in a private chat.
+	Code      string    `json:"code"`
+	ExpiresAt time.Time `json:"expires_at"`
+
+	// Url Opens the chat with the bot and sends the code. Absent if the
+	// server could not ask Telegram for the name of the bot.
+	Url *string `json:"url,omitempty"`
+}
+
 // UnmappableEvent defines model for UnmappableEvent.
 type UnmappableEvent struct {
 	// ContentType What the source called the format. Absent if it did not say.
@@ -1667,6 +1678,9 @@ type ServerInterface interface {
 	// PutTeamMember Add a member or change their role
 	// (PUT /teams/{team_id}/members/{user_id})
 	PutTeamMember(w http.ResponseWriter, r *http.Request, teamId TeamId, userId UserId)
+	// CreateTelegramLinkCode Get a code that links your Telegram account
+	// (POST /telegram_link_codes)
+	CreateTelegramLinkCode(w http.ResponseWriter, r *http.Request)
 	// ListUsers List users
 	// (GET /users)
 	ListUsers(w http.ResponseWriter, r *http.Request, params ListUsersParams)
@@ -1993,6 +2007,12 @@ func (_ Unimplemented) DeleteTeamMember(w http.ResponseWriter, r *http.Request, 
 // PutTeamMember Add a member or change their role
 // (PUT /teams/{team_id}/members/{user_id})
 func (_ Unimplemented) PutTeamMember(w http.ResponseWriter, r *http.Request, teamId TeamId, userId UserId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateTelegramLinkCode Get a code that links your Telegram account
+// (POST /telegram_link_codes)
+func (_ Unimplemented) CreateTelegramLinkCode(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3856,6 +3876,20 @@ func (siw *ServerInterfaceWrapper) PutTeamMember(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// CreateTelegramLinkCode operation middleware
+func (siw *ServerInterfaceWrapper) CreateTelegramLinkCode(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateTelegramLinkCode(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListUsers operation middleware
 func (siw *ServerInterfaceWrapper) ListUsers(w http.ResponseWriter, r *http.Request) {
 
@@ -4358,6 +4392,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/users/{user_id}/contact_methods/{contact_method_id}", wrapper.DeleteContactMethod)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/telegram_link_codes", wrapper.CreateTelegramLinkCode)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/teams/{team_id}/members", wrapper.ListTeamMembers)
@@ -11833,6 +11870,157 @@ func (response PutTeamMember503ApplicationProblemPlusJSONResponse) VisitPutTeamM
 	return err
 }
 
+type CreateTelegramLinkCodeRequestObject struct {
+}
+
+type CreateTelegramLinkCodeResponseObject interface {
+	VisitCreateTelegramLinkCodeResponse(w http.ResponseWriter) error
+}
+
+type CreateTelegramLinkCode201ResponseHeaders struct {
+	CacheControl *string
+}
+
+type CreateTelegramLinkCode201JSONResponse struct {
+	Body    TelegramLinkCode
+	Headers CreateTelegramLinkCode201ResponseHeaders
+}
+
+func (response CreateTelegramLinkCode201JSONResponse) VisitCreateTelegramLinkCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTelegramLinkCode400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response CreateTelegramLinkCode400ApplicationProblemPlusJSONResponse) VisitCreateTelegramLinkCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTelegramLinkCode401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateTelegramLinkCode401ApplicationProblemPlusJSONResponse) VisitCreateTelegramLinkCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTelegramLinkCode403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response CreateTelegramLinkCode403ApplicationProblemPlusJSONResponse) VisitCreateTelegramLinkCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTelegramLinkCode409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response CreateTelegramLinkCode409ApplicationProblemPlusJSONResponse) VisitCreateTelegramLinkCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTelegramLinkCode429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response CreateTelegramLinkCode429ApplicationProblemPlusJSONResponse) VisitCreateTelegramLinkCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int32"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTelegramLinkCode503ApplicationProblemPlusJSONResponse struct {
+	ServiceUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response CreateTelegramLinkCode503ApplicationProblemPlusJSONResponse) VisitCreateTelegramLinkCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int32"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListUsersRequestObject struct {
 	Params ListUsersParams
 }
@@ -13180,6 +13368,9 @@ type StrictServerInterface interface {
 	// PutTeamMember Add a member or change their role
 	// (PUT /teams/{team_id}/members/{user_id})
 	PutTeamMember(ctx context.Context, request PutTeamMemberRequestObject) (PutTeamMemberResponseObject, error)
+	// CreateTelegramLinkCode Get a code that links your Telegram account
+	// (POST /telegram_link_codes)
+	CreateTelegramLinkCode(ctx context.Context, request CreateTelegramLinkCodeRequestObject) (CreateTelegramLinkCodeResponseObject, error)
 	// ListUsers List users
 	// (GET /users)
 	ListUsers(ctx context.Context, request ListUsersRequestObject) (ListUsersResponseObject, error)
@@ -14679,6 +14870,30 @@ func (sh *strictHandler) PutTeamMember(w http.ResponseWriter, r *http.Request, t
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutTeamMemberResponseObject); ok {
 		if err := validResponse.VisitPutTeamMemberResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateTelegramLinkCode operation middleware
+func (sh *strictHandler) CreateTelegramLinkCode(w http.ResponseWriter, r *http.Request) {
+	var request CreateTelegramLinkCodeRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateTelegramLinkCode(ctx, request.(CreateTelegramLinkCodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateTelegramLinkCode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateTelegramLinkCodeResponseObject); ok {
+		if err := validResponse.VisitCreateTelegramLinkCodeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

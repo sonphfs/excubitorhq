@@ -638,7 +638,8 @@ paths:
       summary: Add an email address
       description: |
         Adds an email address, which starts unverified. A Telegram account is
-        not added here: it is linked by its owner (task EXC-214).
+        not added here: its owner links it with a code from
+        `POST /telegram_link_codes`.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -687,6 +688,9 @@ paths:
       operationId: deleteContactMethod
       x-permission: self_or_admin
       summary: Remove a contact method
+      description: |
+        Removing a Telegram account ends its link at once: it gets no more
+        pages, and nothing that it does counts as an action of the user.
       responses:
         '204':
           description: The contact method was removed.
@@ -696,6 +700,43 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /telegram_link_codes:
+    post:
+      tags: [users]
+      operationId: createTelegramLinkCode
+      x-permission: signed_in
+      summary: Get a code that links your Telegram account
+      description: |
+        Whoever sends the code to the bot of the server gets your pages and
+        can act for you, so do not share it. It works once, for 15 minutes,
+        and until you ask for another one. It needs a session: an API token
+        cannot link an account. Takes no `Idempotency-Key`: the server does
+        not store the code, so it could not repeat the answer.
+      security:
+        - sessionCookie: []
+      responses:
+        '201':
+          description: The new code. No other answer shows it again.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TelegramLinkCode'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '503':
@@ -2401,6 +2442,21 @@ components:
         token:
           type: string
           description: 'Send it as `Authorization: Bearer <token>`.'
+    TelegramLinkCode:
+      type: object
+      required: [code, expires_at]
+      properties:
+        code:
+          type: string
+          description: Send it to the bot in a private chat.
+        url:
+          type: string
+          description: |
+            Opens the chat with the bot and sends the code. Absent if the
+            server could not ask Telegram for the name of the bot.
+        expires_at:
+          type: string
+          format: date-time
     ApiTokenCreate:
       type: object
       required: [name]

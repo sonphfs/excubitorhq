@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf16"
 
@@ -45,6 +46,9 @@ type Channel struct {
 	token  string
 	client *http.Client
 	poller *http.Client // for Updates, which wait
+
+	mu       sync.Mutex
+	username string // empty until it is known
 }
 
 // New returns a channel for the bot with this token.

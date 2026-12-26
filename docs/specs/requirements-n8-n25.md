@@ -117,7 +117,7 @@ Reason for the requirement: design correction D2. Without linking, anyone in a g
 | --- | --- | --- | --- | --- | --- | --- |
 | AC-N9-01 | M1a | A user U and a fresh one-time code issued for U | A Telegram account sends the code to the bot | One `chat_identity` row links that Telegram account to U | EXC-214 | EXC-214 |
 | AC-N9-02 | M1a | A code that has linked an account | A second Telegram account sends the same code | The link is refused and no row is created | EXC-214 ("works once") | EXC-214 |
-| AC-N9-03 | M1a | A code issued and never used | The fake clock passes the code's lifetime and the code is sent | The link is refused | EXC-214 ("The code expires"). Proposed: the lifetime is a configuration value | EXC-214 |
+| AC-N9-03 | M1a | A code issued and never used | The fake clock passes the code's lifetime and the code is sent | The link is refused | EXC-214 ("The code expires"). Proposed: the lifetime is 15 minutes and not a setting | EXC-214 |
 | AC-N9-04 | M1a | A firing alert group and an unlinked Telegram account | The account presses ack | The account gets a refusal, the group stays firing, pending steps stay, and the attempt is recorded | ROADMAP.md, "M1a Alpha"; EXC-215; ADR-0018 | EXC-215; tested in EXC-320 |
 | AC-N9-05 | M1a | A firing alert group and a linked, permitted user | The user presses ack | Pending steps are cancelled within 5 seconds and the event log names that user | ROADMAP.md, "M1a Alpha"; EXC-215 | EXC-215; tested in EXC-320 |
 | AC-N9-06 | M1a | A linked user | The link is removed and the user presses a button on an earlier page | The press is refused and nothing changes | EXC-214 ("Unlinking takes effect immediately") | EXC-214 |
@@ -476,7 +476,7 @@ The requirements are defined, but these details are not. Each needs a decision b
 | O2 | N8 | argon2id parameters, session lifetime, sign-in rate limit | Proposed in ADR-0030, with EXC-225. There is no one-time code: the command creates the admin | ADR on authentication (EXC-100); EXC-225 |
 | O3 | N8 | How a user who is not the first admin gets a first password | Not given | EXC-225 |
 | O4 | N9 | Who is "permitted" to act on a page: any linked user of the organization, or only members of the owning team | ADR-0018 and EXC-215 say "linked and has permission" | ADR on authentication (EXC-100) |
-| O5 | N9 | Lifetime of the linking code; how a user requests a code when the alpha has no web UI | Not given | EXC-211, EXC-214 |
+| O5 | N9 | Lifetime of the linking code; how a user requests a code when the alpha has no web UI | Proposed and built: 15 minutes; `POST /telegram_link_codes` with a session | EXC-211, EXC-214 |
 | O6 | N10 | Whether dead-man and break-glass are mandatory at install time | Owner decision Q11 is open; this page follows its recommendation | Project owner (Q11) |
 | O7 | N10 | Period of the reminder in the team's shared channel | EXC-355 says "periodic" | EXC-355 |
 | O8 | N11 | Retention of the delivery log; whether it is read through the API at M1a | Not given | EXC-218 |

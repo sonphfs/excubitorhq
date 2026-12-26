@@ -34,7 +34,7 @@ Compatibility endpoints that follow another vendor's format, such as the PagerDu
 - The `mapping_expression` of an integration, checked on save: a mistake is a 422 that gives the line and the column. `POST /mapping_tests` tries an expression on a payload and stores nothing. A payload that gives no alert is a 200 with the reason, because the test itself has worked.
 - `/integrations/{integration_id}/unmappable_events`: the payloads that could not be read, with the reason, the newest first. The list leaves out the payloads; the answer for one event has it. Until EXC-228, every caller of the organization can read them.
 - The members of a team: list, add or change with `PUT`, remove. A member is a `manager` or a `member`; what a manager may do is decided with EXC-228.
-- The contact methods of a user: list, create, delete. The API adds email addresses only; a Telegram account is linked by its owner (EXC-214). Until EXC-228, every caller of the organization can read them.
+- The contact methods of a user: list, create, delete. The API adds email addresses only. A Telegram account is linked by its owner, who asks for a one-time code with `POST /telegram_link_codes` and sends it to the bot (EXC-214). Only the user and admins see contact methods.
 - The three ingest endpoints of task EXC-151 as stubs that return 202: `/ingest/generic`, `/ingest/alertmanager` and `/ingest/grafana`. Their request body is a free-form JSON object.
 
 ## Change the spec
@@ -71,7 +71,7 @@ The tests in `internal/httpapi` reject everything else. They also check that eve
 2. **Whether `Idempotency-Key` is required.** The system analysis says "for every write". The API accepts it and does not require it. ADR-0014 names `POST`, `PUT` and `DELETE` and is silent on `PATCH`, which the spec uses for updates.
 3. **Ingest of a broken payload.** Settled with EXC-151: it is stored and answered with 202, like any other. The engine reports that it could not be read.
 4. **CSRF protection.** Settled with EXC-225: a request with the cookie `__Host-excubitor_session` that is not a `GET` needs the header `X-CSRF-Token`. Its value comes with the answer to a sign-in and with `GET /v1/session`. A request that a browser marks as sent by another website is refused.
-5. **Problem types.** `type` is `about:blank` for now, and `code` tells the kind: `malformed_request`, `invalid_field`, `unauthenticated`, `not_found`, `method_not_allowed`, `name_taken`, `email_taken`, `contact_method_exists`, `chat_taken`, `in_use`, `override_overlaps`, `idempotency_key_in_use`, `idempotency_key_reused`, `body_too_large`, `sign_in_failed`, `too_many_attempts`, `csrf_token_invalid`, `cross_origin`, `session_required`, `forbidden`, `unavailable`. Whether each gets a URI of its own is open.
+5. **Problem types.** `type` is `about:blank` for now, and `code` tells the kind: `malformed_request`, `invalid_field`, `unauthenticated`, `not_found`, `method_not_allowed`, `name_taken`, `email_taken`, `contact_method_exists`, `chat_taken`, `in_use`, `override_overlaps`, `idempotency_key_in_use`, `idempotency_key_reused`, `body_too_large`, `sign_in_failed`, `too_many_attempts`, `csrf_token_invalid`, `cross_origin`, `session_required`, `telegram_not_configured`, `forbidden`, `unavailable`. Whether each gets a URI of its own is open.
 6. **Limits.** The default and maximum page size (50 and 200 in the skeleton) and field lengths are placeholders.
 7. **Concurrent updates.** No `ETag` or `If-Match` is defined.
 8. **Every other resource**, above all alert groups. They arrive with their M1a tasks.

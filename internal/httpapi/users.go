@@ -189,7 +189,7 @@ func (a *api) CreateContactMethod(ctx context.Context, r gen.CreateContactMethod
 }
 
 func (a *api) DeleteContactMethod(ctx context.Context, r gen.DeleteContactMethodRequestObject) (gen.DeleteContactMethodResponseObject, error) {
-	err := a.Store.DeleteContactMethod(ctx, callerOf(ctx).OrganizationID, r.UserId.String(), r.ContactMethodId.String())
+	err := a.Store.DeleteContactMethod(ctx, callerOf(ctx).OrganizationID, r.UserId.String(), r.ContactMethodId.String(), a.Clock.Now())
 	if err != nil {
 		return nil, contactMethodError(ctx, err)
 	}
