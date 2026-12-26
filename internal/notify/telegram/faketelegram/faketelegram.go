@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -28,6 +29,7 @@ import (
 // Request is one call to the Bot API, whether it succeeded or not.
 type Request struct {
 	ReceivedAt time.Time       `json:"received_at"`
+	From       string          `json:"from"` // the address of the machine that called
 	Token      string          `json:"token"`
 	Method     string          `json:"method"` // for example sendMessage
 	Body       json.RawMessage `json:"body"`
@@ -208,10 +210,11 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	received := s.clock.Now()
+	from, _, _ := net.SplitHostPort(r.RemoteAddr)
 	fault := s.nextFault()
 
 	status, answer := s.answer(r.PathValue("method"), body, received, fault)
-	recorded := Request{ReceivedAt: received, Token: token, Method: r.PathValue("method"), Status: status, Shown: shownIn(body)}
+	recorded := Request{ReceivedAt: received, From: from, Token: token, Method: r.PathValue("method"), Status: status, Shown: shownIn(body)}
 	if json.Valid(body) {
 		recorded.Body = body
 	}

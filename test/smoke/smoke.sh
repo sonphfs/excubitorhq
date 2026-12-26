@@ -1,8 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
 #
-# The end-to-end smoke test (docs/testing.md). "make smoke" builds the images
-# and runs it:
+# The end-to-end tests (docs/testing.md). SUITE chooses one: "smoke", or
+# "replicas" with two servers. "make smoke" and "make replicas" build the images
+# and run it:
 #   run     install like a user, test the installation and delete it
 #   up      only install and start it
 #   test    only test it; needs a new installation
@@ -13,12 +14,13 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$(dirname "$here")")
-directory=$root/bin/smoke
+suite=${SUITE:-smoke}
+directory=$root/bin/$suite
 image=${IMAGE:-excubitor:local}
 
 export FAKE_TELEGRAM_IMAGE="${FAKE_TELEGRAM_IMAGE:-excubitor-fake-telegram:local}"
-export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-excubitor-smoke}"
-export COMPOSE_FILE="$directory/compose.yaml:$root/tools/compose/fake-telegram.yaml:$here/compose.yaml"
+export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-excubitor-$suite}"
+export COMPOSE_FILE="$directory/compose.yaml:$root/tools/compose/fake-telegram.yaml:$here/$suite.yaml"
 export PUBLISH_INGEST=127.0.0.1:0 PUBLISH_API=127.0.0.1:0 PUBLISH_FAKE_TELEGRAM=0
 
 up() {
@@ -29,9 +31,9 @@ up() {
 }
 
 run_test() {
-	(cd "$here" && EXCUBITOR_SMOKE=1 ${GO:-go} test -count=1 -v -timeout 5m .) && return
+	(cd "$here" && EXCUBITOR_SMOKE="$suite" ${GO:-go} test -count=1 -v -timeout 5m .) && return
 	echo "The log of the installation:" >&2
-	docker compose logs --no-color --tail 200 server alertmanager >&2
+	docker compose logs --no-color --tail 200 >&2
 	return 1
 }
 
