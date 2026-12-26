@@ -2,7 +2,7 @@
 
 This page specifies what every importer has in common: the command, what one run does, the rules that turn a schedule of another system into one of this project, and the report. The fields of each source are on their own pages: [Opsgenie](import-opsgenie.md) (EXC-341) and [Grafana OnCall](import-grafana-oncall.md) (EXC-340). It is the basis of EXC-342, EXC-343 and EXC-344.
 
-> **Status: Proposed, 2026-12-26.** Nothing on this page is implemented yet. What the [backlog](../backlog.md) demands is marked "Decided"; the project owner has not approved the rest. No design partner team has provided a configuration, so nothing here was checked against a real one.
+> **Status: Proposed, 2026-12-26.** The command and the importer of the Opsgenie export are implemented; the one of Grafana OnCall is not. What the [backlog](../backlog.md) demands is marked "Decided"; the project owner has not approved the rest. No design partner team has provided a configuration, so nothing here was checked against a real one.
 
 ## The command
 
@@ -16,7 +16,7 @@ excubitor import opsgenie -in export.json
 | `-in` | none, required | The file with the data of the other system. It is only read |
 | `-dry-run` | off | Do everything, with every check of the server, and write nothing |
 | `-team` | `Imported` | The team that owns the objects that have no team in the source |
-| `-ingest-url` | the value of `EXCUBITOR_API_URL` | The address at which alert sources reach this server, for the table of URLs |
+| `-ingest-url` | the value of `EXCUBITOR_API_URL`, or else `http://127.0.0.1:8080` | The address at which alert sources reach this server, for the table of URLs. Behind a proxy it is the same as that of the API |
 
 The address of the server and the token of an admin come from `EXCUBITOR_API_URL` and `EXCUBITOR_API_TOKEN`, as for [`apply`](yaml-config.md#the-apply-command). The exit codes are those of `apply` too: a report with skipped objects is a success, because the report says so.
 
@@ -34,7 +34,7 @@ The address of the server and the token of an admin come from `EXCUBITOR_API_URL
 1. It reads the file and refuses one that is damaged or has another format, with the place of the mistake.
 2. It turns the objects into a [configuration](yaml-config.md) and a list of overrides, and notes what it cannot turn.
 3. It asks the server for the users that exist, and leaves those out of the configuration. The import therefore never changes the role, name or time zone of somebody who is there already, above all not of the admin who runs it.
-4. It sends both in one request. Overrides are not part of the configuration file, so they are a list of their own in the request. An override that exists already is not a change.
+4. It sends both in one request. Overrides are not part of the configuration file, so they are a list of their own in the request. An override that exists already is not a change. One that is in the way of an override of the source is replaced. The server takes at most 1 MiB in one request; a larger import is refused as a whole.
 5. It prints the report.
 
 An object is recognized by its name, as in the configuration file. An object of this server with the same name is therefore changed to what the source says. The dry run shows that before it happens.
@@ -120,7 +120,8 @@ Dry run. Nothing was written.
 
 | Part | Rule |
 | --- | --- |
-| Imported | What the server answered, for each kind of object |
+| Imported | What the server answered, for each kind of object. Users who were there already count as unchanged |
+| Changed on this server | Only there if the import changes an object that was here before: each field with its old and new value |
 | Changed by the import | One line for each difference in meaning between the source and the result |
 | Not imported | One line for each object, with its kind, name, identifier in the source, the object that contains it, and the reason |
 | Webhook URLs | One line for each integration. The new URL holds a token that is shown once, by the run that creates the integration. A later run shows the start of the token, and a dry run says that the URL comes with the import |

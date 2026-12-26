@@ -1,0 +1,51 @@
+Import from Opsgenie, captured 2027-01-04T00:00:00Z (dry run)
+
+Imported                    new  changed  unchanged
+  users                       4        0          1
+  teams                       3        0          0
+  schedules                   6        0          0
+  overrides                   2        0          0
+  escalation policies         3        0          0
+  services                    3        0          0
+  integrations                3        0          0
+
+Changed by the import: 7
+~ integration "Checks" (i3): it has responders and no escalation policy, so it gets one with a step for each of them
+~ integration "Checks" (i3): this project does not know the type API. It is now generic and needs a mapping for the format of its alerts
+~ user "Eve" (u5): it has no time zone and gets UTC
+~ schedule "Two at once" (s2): 2 people can be on call at once, so it became "Two at once" and "Two at once (2)"
+~ escalation_policy "Core default" (e1): step 2 pages 2 targets at once, which are now steps with a minute between them
+~ escalation_policy "Data default" (e2): step 1 waited 90 minutes and now waits 60
+~ user: new users have the role user, whatever they were in the source: 4
+
+Not imported: 15
+- contact "Ann" (in u1): people add their contact methods here themselves: email, sms
+- user "Former" (u6): the account is blocked
+- schedule "Turned off" (s7): it is turned off in the source
+- integration "Mail" (i5): it is turned off in the source
+- schedule_layer (s1x in s1): the export has left it out: The rotation type "custom" is not one of hourly, daily or weekly.
+- team_member (u6 in t1): this user is not imported
+- schedule_override (in s1): overrides that are over: 1
+- schedule_layer "gap" (s5b in s5): a turn of nobody cannot be imported
+- schedule_layer (in s5): rotations that are over: 1
+- schedule_layer "all" (s6a in s6): the user u6 in it is not imported
+- schedule "Needs a blocked user" (s6): the rotation all cannot be imported, and without it the wrong people would be on call
+- escalation_step "step 1" (in e3): the schedule s6 is not imported
+- escalation_step "step 2" (in e3): a step cannot page the next on call person
+- escalation_policy "Nothing left" (e3): it has no step that can be imported
+- integration "Broken" (i4): its escalation policy is not imported, and an alert needs one
+
+Webhook URLs: 3
+  integration   old                                  new
+  Alertmanager  (type Prometheus, URL not exported)  https://oncall.example.com/v1/ingest/alertmanager/(the import makes the token)
+  Dashboards    (type Grafana, URL not exported)     https://oncall.example.com/v1/ingest/grafana/(the import makes the token)
+  Checks        (type API, URL not exported)         https://oncall.example.com/v1/ingest/generic/(the import makes the token)
+
+On call without a verified paging channel: 5
+! ann (ann@example.com) is on call, but has no verified paging channel. Email does not count.
+! Bob (bob@example.com) is on call, but has no verified paging channel. Email does not count.
+! Dee (dee@example.com) is on call, but has no verified paging channel. Email does not count.
+! Eve (eve@example.com) is on call, but has no verified paging channel. Email does not count.
+! Cid (cid@example.com) is on call, but has no verified paging channel. Email does not count.
+
+Dry run. Nothing was written.

@@ -114,6 +114,25 @@ excubitor apply -file config.yaml
 - A new user has no password. `excubitor admin reset-password` makes the first one.
 - `EXCUBITOR_API_URL` is the address of the API, by default `http://127.0.0.1:8082`.
 
+## Import from another on-call system
+
+`excubitor import` brings users, teams, schedules, overrides, escalation policies and integrations along from another system. It reads a file and never calls that system. For Opsgenie the file is the neutral JSON of the [export tool](opsgenie/convert.md):
+
+```sh
+export EXCUBITOR_API_TOKEN=...
+excubitor import opsgenie -in export.json -dry-run
+excubitor import opsgenie -in export.json -ingest-url https://oncall.example.com > report.txt
+```
+
+- With `-dry-run` the server makes every check and changes nothing. Read this report first.
+- The report lists what changes its meaning, every object that is not imported with the reason, the old and the new webhook URLs, and the people on call who cannot be paged yet.
+- Everything is imported in one step, or nothing.
+- A second run changes nothing. If the source has changed, it brings those changes along and overwrites what was changed here since.
+- Users who are here already stay as they are. New ones get the role `user`.
+- The new webhook URLs hold tokens that are shown once. Keep the report as you keep a password.
+
+[The rules](specs/import.md) say what becomes of each object.
+
 ## Link a Telegram account
 
 A step of an escalation policy that names a person pages their Telegram account. Each person links their own, once:
