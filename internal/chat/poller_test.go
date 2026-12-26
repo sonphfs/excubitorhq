@@ -288,7 +288,13 @@ func TestAReaderWithoutDatabaseLosesTheLease(t *testing.T) {
 	if held[0].Load() || !held[1].Load() {
 		t.Errorf("the first reader has the lease: %t, the second: %t", held[0].Load(), held[1].Load())
 	}
-	if err := first.tick(t.Context(), c.Now()); err != nil { // finds the second at work
+	// The first finds the second at work. Before that, each connection from
+	// before the cut can fail once.
+	err := first.tick(t.Context(), c.Now())
+	for tries := 1; err != nil && tries < 10; tries++ {
+		err = first.tick(t.Context(), c.Now())
+	}
+	if err != nil {
 		t.Error(err)
 	}
 	take()
