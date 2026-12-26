@@ -12,6 +12,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
+// AC-A1-05: the API shows what could not be read.
 func TestUnmappableEvents(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

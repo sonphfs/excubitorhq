@@ -35,7 +35,8 @@ func TestFindSecret(t *testing.T) {
 	}
 }
 
-// Without this, a check that finds nothing would prove nothing.
+// AC-A1-07: every test that uses a database searches it for tokens. Without
+// this, a check that finds nothing would prove nothing.
 func TestEveryPlaceOfASecretIsSearched(t *testing.T) {
 	t.Parallel()
 	conn, err := pgx.Connect(t.Context(), New(t))

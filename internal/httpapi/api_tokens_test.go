@@ -80,7 +80,7 @@ func TestATokenBelongsToItsUser(t *testing.T) {
 	wantCode(t, "after bob has left", must(c.ListApiTokensWithResponse(ctx, nil)).ApplicationproblemJSON401, "unauthenticated")
 }
 
-// AC-N8-10.
+// AC-N8-10 and AC-A1-09.
 func TestWhatIsNoAPIToken(t *testing.T) {
 	t.Parallel()
 	f := newSignIn(t)
