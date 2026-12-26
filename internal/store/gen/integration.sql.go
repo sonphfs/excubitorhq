@@ -48,6 +48,20 @@ func (q *Queries) DeleteIntegrationToken(ctx context.Context, arg DeleteIntegrat
 	return result.RowsAffected(), nil
 }
 
+const deleteRoutes = `-- name: DeleteRoutes :exec
+DELETE FROM integration_route WHERE organization_id = $1 AND integration_id = $2
+`
+
+type DeleteRoutesParams struct {
+	OrganizationID string
+	IntegrationID  string
+}
+
+func (q *Queries) DeleteRoutes(ctx context.Context, arg DeleteRoutesParams) error {
+	_, err := q.db.Exec(ctx, deleteRoutes, arg.OrganizationID, arg.IntegrationID)
+	return err
+}
+
 const deleteTokensOfIntegration = `-- name: DeleteTokensOfIntegration :exec
 DELETE FROM integration_token WHERE organization_id = $1 AND integration_id = $2
 `
@@ -83,6 +97,29 @@ func (q *Queries) ExpireIntegrationTokens(ctx context.Context, arg ExpireIntegra
 		arg.ID,
 	)
 	return err
+}
+
+const getHoursOfIntegration = `-- name: GetHoursOfIntegration :one
+SELECT t.working_hours
+FROM integration AS i
+LEFT JOIN service AS s ON s.organization_id = i.organization_id AND s.id = i.service_id
+LEFT JOIN escalation_policy AS p ON p.organization_id = i.organization_id AND p.id = i.escalation_policy_id
+JOIN team AS t ON t.organization_id = i.organization_id AND t.id = coalesce(s.team_id, p.team_id)
+WHERE i.organization_id = $1 AND i.id = $2 AND t.working_hours IS NOT NULL
+`
+
+type GetHoursOfIntegrationParams struct {
+	OrganizationID string
+	ID             string
+}
+
+// The hours of the team that owns the service of an integration, or the policy
+// if there is no service. No row means that it has none.
+func (q *Queries) GetHoursOfIntegration(ctx context.Context, arg GetHoursOfIntegrationParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getHoursOfIntegration, arg.OrganizationID, arg.ID)
+	var working_hours []byte
+	err := row.Scan(&working_hours)
+	return working_hours, err
 }
 
 const getIntegration = `-- name: GetIntegration :one
@@ -222,6 +259,30 @@ func (q *Queries) InsertIntegrationToken(ctx context.Context, arg InsertIntegrat
 	return i, err
 }
 
+const insertRoute = `-- name: InsertRoute :exec
+INSERT INTO integration_route (organization_id, integration_id, position, condition, escalation_policy_id)
+VALUES ($1, $2, $3, $4, $5)
+`
+
+type InsertRouteParams struct {
+	OrganizationID     string
+	IntegrationID      string
+	Position           int32
+	Condition          string
+	EscalationPolicyID string
+}
+
+func (q *Queries) InsertRoute(ctx context.Context, arg InsertRouteParams) error {
+	_, err := q.db.Exec(ctx, insertRoute,
+		arg.OrganizationID,
+		arg.IntegrationID,
+		arg.Position,
+		arg.Condition,
+		arg.EscalationPolicyID,
+	)
+	return err
+}
+
 const listIntegrationTokens = `-- name: ListIntegrationTokens :many
 SELECT organization_id, id, integration_id, token_prefix, token_hash, created_at, expires_at FROM integration_token
 WHERE organization_id = $1 AND integration_id = $2 AND id::text > $3::text
@@ -304,6 +365,44 @@ func (q *Queries) ListIntegrations(ctx context.Context, arg ListIntegrationsPara
 			&i.DeletedAt,
 			&i.EscalationPolicyID,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRoutes = `-- name: ListRoutes :many
+SELECT integration_id, condition, escalation_policy_id
+FROM integration_route
+WHERE organization_id = $1 AND integration_id = ANY ($2::uuid[])
+ORDER BY integration_id, position
+`
+
+type ListRoutesParams struct {
+	OrganizationID string
+	IntegrationIds []string
+}
+
+type ListRoutesRow struct {
+	IntegrationID      string
+	Condition          string
+	EscalationPolicyID string
+}
+
+func (q *Queries) ListRoutes(ctx context.Context, arg ListRoutesParams) ([]ListRoutesRow, error) {
+	rows, err := q.db.Query(ctx, listRoutes, arg.OrganizationID, arg.IntegrationIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRoutesRow
+	for rows.Next() {
+		var i ListRoutesRow
+		if err := rows.Scan(&i.IntegrationID, &i.Condition, &i.EscalationPolicyID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

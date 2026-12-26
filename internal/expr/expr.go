@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package expr reads alerts out of payloads with expressions in CEL
-// (ADR-0016). An expression sees the payload and nothing else.
+// Package expr evaluates the expressions of users, which are in CEL
+// (ADR-0016). A mapping reads an alert out of a payload, and a condition
+// chooses alerts. An expression sees its variables and nothing else.
 package expr
 
 import (
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"cel.dev/cel-go/cel"
+	"cel.dev/cel-go/common/types/ref"
 	"cel.dev/cel-go/ext"
 	"cel.dev/cel-go/interpreter"
 )
@@ -39,10 +41,16 @@ const (
 // environment is what an expression can use: the variable payload, the type
 // Alert, and functions that only compute.
 var environment = sync.OnceValues(func() (*cel.Env, error) {
-	return cel.NewEnv(
+	return cel.NewEnv(append(limits(MaxExpression),
 		cel.Variable("payload", cel.DynType),
 		cel.Container("expr"), // lets an expression say Alert, not expr.Alert
 		ext.NativeTypes(reflect.TypeFor[Alert](), ext.ParseStructTags(true)),
+	)...)
+})
+
+// limits returns the functions and the limits that all expressions have.
+func limits(length int) []cel.EnvOption {
+	return []cel.EnvOption{
 		cel.OptionalTypes(),
 		ext.Bindings(),
 		ext.Strings(),
@@ -52,13 +60,13 @@ var environment = sync.OnceValues(func() (*cel.Env, error) {
 		disable("replace", "string_replace_string_string", cel.StringType, cel.StringType, cel.StringType, cel.StringType),
 		disable("join", "list_join", cel.StringType, cel.ListType(cel.StringType)),
 		disable("format", "string_format", cel.StringType, cel.StringType, cel.ListType(cel.DynType)),
-		cel.ParserExpressionSizeLimit(MaxExpression),
+		cel.ParserExpressionSizeLimit(length),
 		cel.ParserRecursionLimit(maxNesting),
 		cel.ExpressionNodeLimit(maxNodes),
 		cel.RegexProgramSizeLimit(maxRegex),
 		cel.ASTValidators(cel.ValidateRegexLiterals()),
-	)
-})
+	}
+}
 
 // disable takes a method away from the expressions. CEL wants to see one of
 // its overloads for that.
@@ -76,44 +84,82 @@ func (e *CompileError) Error() string {
 	return fmt.Sprintf("line %d, column %d: %s", e.Line, e.Column, e.Reason)
 }
 
-// Mapping is a compiled expression. Many goroutines can use it at once.
-type Mapping struct {
+// expression is what mappings and conditions have in common.
+type expression struct {
 	env *cel.Env
 	ast *cel.Ast
 
-	maxTime time.Duration // of one evaluation
+	// Of one evaluation.
+	maxCost uint64
+	maxTime time.Duration
 }
+
+// Mapping is a compiled expression. Many goroutines can use it at once.
+type Mapping struct{ expression }
 
 // Compile checks an expression that makes an Alert. The error is a
 // CompileError if the author of the expression can correct it.
-func Compile(expression string) (*Mapping, error) {
+func Compile(text string) (*Mapping, error) {
 	env, err := environment()
 	if err != nil {
 		return nil, fmt.Errorf("prepare CEL: %w", err)
 	}
-	ast, issues := env.Compile(expression)
+	compiled, err := compile(env, text, cel.ObjectType("expr.Alert"), "an Alert{...}")
+	if err != nil {
+		return nil, err
+	}
+	return &Mapping{compiled}, nil
+}
+
+// compiling lets one goroutine at a time check an expression. An environment
+// of CEL is changed when it describes a mistake, without a lock.
+var compiling sync.Mutex
+
+// compile checks an expression with a result of the type want, which words
+// calls by its name.
+func compile(env *cel.Env, text string, want *cel.Type, words string) (expression, error) {
+	compiling.Lock()
+	ast, issues := env.Compile(text)
+	compiling.Unlock()
 	if found := issues.Errors(); len(found) > 0 {
 		first := found[0]
-		return nil, &CompileError{Line: max(first.Location.Line(), 1), Column: max(first.Location.Column(), 0) + 1, Reason: first.Message}
+		return expression{}, &CompileError{Line: max(first.Location.Line(), 1), Column: max(first.Location.Column(), 0) + 1, Reason: first.Message}
 	}
 	if err := issues.Err(); err != nil {
-		return nil, &CompileError{Line: 1, Column: 1, Reason: err.Error()}
+		return expression{}, &CompileError{Line: 1, Column: 1, Reason: err.Error()}
 	}
-	if out := ast.OutputType(); !out.IsExactType(cel.ObjectType("expr.Alert")) {
-		return nil, &CompileError{Line: 1, Column: 1, Reason: "the result must be an Alert{...}, not " + cel.FormatCELType(out)}
+	if out := ast.OutputType(); !out.IsExactType(want) {
+		return expression{}, &CompileError{Line: 1, Column: 1, Reason: "the result must be " + words + ", not " + cel.FormatCELType(out)}
 	}
-	m := &Mapping{env, ast, maxTime}
-	if _, err := m.program(context.Background()); err != nil {
-		return nil, &CompileError{Line: 1, Column: 1, Reason: err.Error()}
+	e := expression{env, ast, maxCost, maxTime}
+	if _, err := e.program(context.Background()); err != nil {
+		return expression{}, &CompileError{Line: 1, Column: 1, Reason: err.Error()}
 	}
-	return m, nil
+	return e, nil
 }
 
 // program prepares one evaluation. It takes some microseconds and is not
 // kept, because its meter belongs to ctx.
-func (m *Mapping) program(ctx context.Context) (cel.Program, error) {
-	return m.env.Program(m.ast, cel.CostTracking(meter{ctx}), cel.CostLimit(maxCost), cel.InterruptCheckFrequency(1))
+func (e *expression) program(ctx context.Context) (cel.Program, error) {
+	return e.env.Program(e.ast, cel.CostTracking(meter{ctx}), cel.CostLimit(e.maxCost), cel.InterruptCheckFrequency(1))
 }
+
+// eval runs the expression within its limits.
+func (e *expression) eval(ctx context.Context, variables map[string]any) (ref.Val, error) {
+	ctx, cancel := context.WithTimeout(ctx, e.maxTime)
+	defer cancel()
+	program, err := e.program(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out, _, err := program.ContextEval(ctx, variables)
+	if _, stopped := errors.AsType[interpreter.EvalCancelledError](err); stopped || ctx.Err() != nil {
+		return nil, errTooMuchWork
+	}
+	return out, err
+}
+
+var errTooMuchWork = errors.New("the expression takes too much work")
 
 // Read makes an alert from a payload. The error says what is wrong with the
 // payload or the expression, in words for the owner of the integration. It
@@ -131,14 +177,8 @@ func (m *Mapping) read(ctx context.Context, payload []byte) (Alert, error) {
 	if err != nil {
 		return Alert{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, m.maxTime)
-	defer cancel()
-	program, err := m.program(ctx)
-	if err != nil {
-		return Alert{}, err
-	}
-	out, _, err := program.ContextEval(ctx, map[string]any{"payload": value})
-	if _, stopped := errors.AsType[interpreter.EvalCancelledError](err); stopped || ctx.Err() != nil {
+	out, err := m.eval(ctx, map[string]any{"payload": value})
+	if errors.Is(err, errTooMuchWork) {
 		return Alert{}, errors.New("the mapping expression takes too much work for this payload")
 	}
 	if err != nil {
@@ -203,31 +243,41 @@ func simplify(value any) (any, error) {
 	return value, nil
 }
 
-// maxCached is far more than the integrations of one organization.
+// maxCached is more than an organization is likely to have.
 const maxCached = 1000
 
-// Cache keeps compiled expressions. The zero value is ready.
-type Cache struct {
-	mu       sync.Mutex
-	compiled map[string]result
-}
-
-type result struct {
-	mapping *Mapping
-	err     error
-}
+// Cache keeps compiled mappings. The zero value is ready.
+type Cache struct{ cache[Mapping] }
 
 // Compile is the function Compile, done once per expression.
-func (c *Cache) Compile(expression string) (*Mapping, error) {
+func (c *Cache) Compile(text string) (*Mapping, error) { return c.get(text, Compile) }
+
+// Conditions keeps compiled conditions. The zero value is ready.
+type Conditions struct{ cache[Condition] }
+
+// Compile is the function CompileCondition, done once per expression.
+func (c *Conditions) Compile(text string) (*Condition, error) { return c.get(text, CompileCondition) }
+
+type cache[T any] struct {
+	mu       sync.Mutex
+	compiled map[string]result[T]
+}
+
+type result[T any] struct {
+	expression *T
+	err        error
+}
+
+func (c *cache[T]) get(text string, compile func(string) (*T, error)) (*T, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if r, found := c.compiled[expression]; found {
-		return r.mapping, r.err
+	if r, found := c.compiled[text]; found {
+		return r.expression, r.err
 	}
-	mapping, err := Compile(expression)
+	compiled, err := compile(text)
 	if c.compiled == nil || len(c.compiled) >= maxCached {
-		c.compiled = map[string]result{}
+		c.compiled = map[string]result[T]{}
 	}
-	c.compiled[strings.Clone(expression)] = result{mapping, err}
-	return mapping, err
+	c.compiled[strings.Clone(text)] = result[T]{compiled, err}
+	return compiled, err
 }

@@ -120,7 +120,7 @@ const getAckTimeout = `-- name: GetAckTimeout :one
 SELECT coalesce(p.ack_timeout_seconds, 0)::integer AS seconds
 FROM alert_group AS g
 JOIN integration AS i ON i.organization_id = g.organization_id AND i.id = g.integration_id
-LEFT JOIN escalation_policy AS p ON p.organization_id = g.organization_id AND p.id = i.escalation_policy_id
+LEFT JOIN escalation_policy AS p ON p.organization_id = g.organization_id AND p.id = coalesce(g.escalation_policy_id, i.escalation_policy_id)
 WHERE g.organization_id = $1 AND g.id = $2
 `
 
@@ -201,7 +201,7 @@ SELECT g.id, g.integration_id, g.status, g.suppressed, g.title, g.severity, g.la
 FROM alert_group AS g
 JOIN integration AS i ON i.organization_id = g.organization_id AND i.id = g.integration_id
 LEFT JOIN service AS s ON s.organization_id = g.organization_id AND s.id = i.service_id
-LEFT JOIN escalation_policy AS p ON p.organization_id = g.organization_id AND p.id = i.escalation_policy_id
+LEFT JOIN escalation_policy AS p ON p.organization_id = g.organization_id AND p.id = coalesce(g.escalation_policy_id, i.escalation_policy_id)
 LEFT JOIN team AS t ON t.organization_id = g.organization_id AND t.id = coalesce(s.team_id, p.team_id)
 WHERE g.organization_id = $1 AND g.id = $2
 `
@@ -855,7 +855,7 @@ SET held_until = NULL, updated_at = $3
 FROM integration AS i
 WHERE g.organization_id = $1 AND g.id = $2 AND g.status = 'firing' AND g.held_until <= $3
   AND i.organization_id = g.organization_id AND i.id = g.integration_id
-RETURNING i.escalation_policy_id
+RETURNING coalesce(g.escalation_policy_id, i.escalation_policy_id) AS escalation_policy_id
 `
 
 type ReleaseGroupParams struct {
@@ -906,7 +906,7 @@ SET status = 'firing', acknowledged_by_user_id = NULL, acknowledged_at = NULL, s
 FROM integration AS i
 WHERE g.organization_id = $1 AND g.id = $2 AND g.status = $3
   AND i.organization_id = g.organization_id AND i.id = g.integration_id
-RETURNING i.escalation_policy_id
+RETURNING coalesce(g.escalation_policy_id, i.escalation_policy_id) AS escalation_policy_id
 `
 
 type ReturnGroupToFiringParams struct {

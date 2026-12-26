@@ -522,12 +522,15 @@ type ConfigurationFieldChange struct {
 
 // ConfigurationIntegration Recognized by the name. A new one gets a token.
 type ConfigurationIntegration struct {
-	// EscalationPolicy Name of the policy that every alert follows.
+	// EscalationPolicy The default route, which is the name of the policy of an alert that meets no condition of `routes`.
 	EscalationPolicy string `json:"escalation_policy"`
 
 	// MappingExpression A CEL expression that takes the place of the preset.
 	MappingExpression *string `json:"mapping_expression,omitempty"`
 	Name              string  `json:"name"`
+
+	// Routes Up to 50 routes, in order. The first one whose condition is met decides.
+	Routes *[]ConfigurationRoute `json:"routes,omitempty"`
 
 	// Service Name of the service that the alerts are about.
 	Service string `json:"service"`
@@ -614,6 +617,15 @@ type ConfigurationRotation struct {
 
 	// Type Daily or weekly, in lower case.
 	Type string `json:"type"`
+}
+
+// ConfigurationRoute defines model for ConfigurationRoute.
+type ConfigurationRoute struct {
+	// Condition A CEL expression that is true or false, as in a Route.
+	Condition string `json:"condition"`
+
+	// EscalationPolicy Name of the policy.
+	EscalationPolicy string `json:"escalation_policy"`
 }
 
 // ConfigurationSchedule Recognized by the team and the name together.
@@ -857,9 +869,9 @@ type FieldError struct {
 type Integration struct {
 	CreatedAt time.Time `json:"created_at"`
 
-	// EscalationPolicyId The policy that every alert follows. It can be absent for the default
-	// integration only; its alerts then go to the chat in the settings
-	// of the server.
+	// EscalationPolicyId The default route: the policy of an alert that meets no condition
+	// of `routes`. It can be absent for the default integration only;
+	// such an alert then goes to the chat in the settings of the server.
 	EscalationPolicyId *openapi_types.UUID `json:"escalation_policy_id,omitempty"`
 	Id                 openapi_types.UUID  `json:"id"`
 
@@ -870,6 +882,9 @@ type Integration struct {
 
 	// Name Unique within the organization.
 	Name string `json:"name"`
+
+	// Routes Up to 50 routes, in order. The first one whose condition is met decides. Absent if there are none.
+	Routes *[]Route `json:"routes,omitempty"`
 
 	// ServiceId The service that the alerts are about. Absent for the default integration.
 	ServiceId *openapi_types.UUID `json:"service_id,omitempty"`
@@ -882,7 +897,7 @@ type Integration struct {
 
 // IntegrationCreate defines model for IntegrationCreate.
 type IntegrationCreate struct {
-	// EscalationPolicyId The policy that every alert follows.
+	// EscalationPolicyId The default route, which is the policy of an alert that meets no condition of `routes`.
 	EscalationPolicyId openapi_types.UUID `json:"escalation_policy_id"`
 
 	// MappingExpression A CEL expression that makes an `Alert` out of `payload`, for
@@ -892,6 +907,9 @@ type IntegrationCreate struct {
 
 	// Name Unique within the organization.
 	Name string `json:"name"`
+
+	// Routes Up to 50 routes, in order. The first one whose condition is met decides.
+	Routes *[]Route `json:"routes,omitempty"`
 
 	// ServiceId The service that the alerts are about.
 	ServiceId openapi_types.UUID `json:"service_id"`
@@ -939,7 +957,8 @@ type IntegrationTokenList struct {
 
 // IntegrationUpdate defines model for IntegrationUpdate.
 type IntegrationUpdate struct {
-	// EscalationPolicyId The policy that every alert follows. New alerts use it at once, a running escalation keeps its own.
+	// EscalationPolicyId The default route, which is the policy of an alert that meets no condition
+	// of `routes`. New alerts use it at once, a running escalation keeps its own.
 	EscalationPolicyId *openapi_types.UUID `json:"escalation_policy_id,omitempty"`
 
 	// MappingExpression A CEL expression that makes an `Alert` out of `payload`, for
@@ -949,6 +968,9 @@ type IntegrationUpdate struct {
 
 	// Name Unique within the organization.
 	Name *string `json:"name,omitempty"`
+
+	// Routes Replaces all routes. An empty list removes them.
+	Routes *[]Route `json:"routes,omitempty"`
 
 	// ServiceId The service that the alerts are about.
 	ServiceId *openapi_types.UUID `json:"service_id,omitempty"`
@@ -1156,6 +1178,17 @@ type RotationHandoverWeekday string
 
 // RotationType defines model for Rotation.Type.
 type RotationType string
+
+// Route Sends the alerts that meet a condition to an escalation policy.
+type Route struct {
+	// Condition A CEL expression that is true or false, for example
+	// `severity == "critical" && labels.env == "prod"`. It can use
+	// `title`, `severity`, `labels`, and `working_hours`, which is true
+	// while the team that owns the service works. A condition that needs
+	// a label which the alert does not have is not met.
+	Condition          string             `json:"condition"`
+	EscalationPolicyId openapi_types.UUID `json:"escalation_policy_id"`
+}
 
 // Schedule defines model for Schedule.
 type Schedule struct {

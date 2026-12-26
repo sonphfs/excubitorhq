@@ -257,7 +257,7 @@ These criteria have no task that implements or tests them. The backlog is not ed
 | O2 | A1 | The value of the JSON depth limit and of the read timeouts | EXC-154 names the limits and gives no value | EXC-154 |
 | O3 | B1 | The content of "B1 (minimal)" and of "B1" | Proposed on this page; the sources give only the level names | Project owner, with this page |
 | O4 | B1 | The allowed values of a tier and what a tier changes | system-analysis.md names "tier" and defines neither | BA, after the design-partner interviews (EXC-051) |
-| O5 | B1 | How routing uses the default escalation policy of a service | EXC-193 routes per integration; EXC-301 adds rules and "the default route" | Routing specification at M1b (EXC-301) |
+| O5 | B1 | How routing uses the default escalation policy of a service | EXC-193 routes per integration; EXC-301 adds rules and "the default route" | Proposed in the [routing specification](routing.md) (EXC-301): a service has none, and the policy of the integration is the default route |
 | O6 | B6 | Whether email stays one-way after N19 ships | N19 puts a signed ack link "in every notification"; EXC-545 does not name email | EXC-545 |
 | O7 | B6 | Who is "permitted" to press a button on a page | [ADR-0018](../adr/0018-chat-model-telegram-and-slack.md) checks "linked and has permission" and does not define the permission | ADR on authentication (EXC-100); see N9 in [requirements-n8-n25.md](requirements-n8-n25.md) |
 | O8 | B9 | The range of the feed, the time-zone form of events and the status code after revocation | EXC-501 gives none of them | EXC-501 |

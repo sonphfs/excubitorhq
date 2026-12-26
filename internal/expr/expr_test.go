@@ -177,7 +177,7 @@ func TestCache(t *testing.T) {
 		t.Error("the second time has no error")
 	}
 	for len(c.compiled) < maxCached {
-		c.compiled[strings.Repeat("x", len(c.compiled))] = result{}
+		c.compiled[strings.Repeat("x", len(c.compiled))] = result[Mapping]{}
 	}
 	if _, err := c.Compile(`Alert{title: "new"}`); err != nil || len(c.compiled) != 1 {
 		t.Errorf("%d expressions, %v", len(c.compiled), err)

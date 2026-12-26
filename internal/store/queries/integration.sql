@@ -42,6 +42,29 @@ RETURNING *;
 UPDATE integration SET deleted_at = $3, service_id = NULL, escalation_policy_id = NULL
 WHERE organization_id = $1 AND id = $2 AND deleted_at IS NULL;
 
+-- name: ListRoutes :many
+SELECT integration_id, condition, escalation_policy_id
+FROM integration_route
+WHERE organization_id = @organization_id AND integration_id = ANY (@integration_ids::uuid[])
+ORDER BY integration_id, position;
+
+-- name: InsertRoute :exec
+INSERT INTO integration_route (organization_id, integration_id, position, condition, escalation_policy_id)
+VALUES (@organization_id, @integration_id, @position, @condition, @escalation_policy_id);
+
+-- name: DeleteRoutes :exec
+DELETE FROM integration_route WHERE organization_id = @organization_id AND integration_id = @integration_id;
+
+-- The hours of the team that owns the service of an integration, or the policy
+-- if there is no service. No row means that it has none.
+-- name: GetHoursOfIntegration :one
+SELECT t.working_hours
+FROM integration AS i
+LEFT JOIN service AS s ON s.organization_id = i.organization_id AND s.id = i.service_id
+LEFT JOIN escalation_policy AS p ON p.organization_id = i.organization_id AND p.id = i.escalation_policy_id
+JOIN team AS t ON t.organization_id = i.organization_id AND t.id = coalesce(s.team_id, p.team_id)
+WHERE i.organization_id = @organization_id AND i.id = @id AND t.working_hours IS NOT NULL;
+
 -- name: DeleteTokensOfIntegration :exec
 DELETE FROM integration_token WHERE organization_id = @organization_id AND integration_id = @integration_id;
 

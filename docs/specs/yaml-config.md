@@ -125,7 +125,10 @@ The behaviour of every key is in the [escalation decision table](escalation-deci
 | Key | Required | Rule |
 | --- | --- | --- |
 | `name`, `service` | Yes | The service that alerts of this integration belong to. The name has 1 to 100 characters |
-| `escalation_policy` | Yes | Every integration names its policy, so that every alert has a route (EXC-193). A service has no default policy |
+| `escalation_policy` | Yes | The default route. Every integration names one, so that every alert has a route (EXC-193). A service has no default policy |
+| `routes` | No | Ordered list of up to 50 routes. The first one whose condition is met takes the place of `escalation_policy` ([routing](routing.md)) |
+| `routes[].condition` | Yes | A CEL expression that is true or false, at most 2,000 characters |
+| `routes[].escalation_policy` | Yes | Name of a policy |
 | `source_type` | Yes | The preset that reads the payloads: `generic`, `alertmanager` or `grafana` (EXC-157). It cannot be changed later, because the API does not allow it |
 | `mapping_expression` | No | One CEL expression that is used in place of the preset, at most 10,000 characters |
 
@@ -239,7 +242,7 @@ The command checks rules V01 to V04. The server checks the others; except for V0
 | V13 | Every email address has the form of one |
 | V14 | `role`, `provider` and `rotation.type` have one of the listed values |
 | V15 | `source_type` is one of the presets built into the server |
-| V16 | The `mapping_expression` compiles, type-checks and stays inside the limits of the sandbox |
+| V16 | The `mapping_expression` and every `condition` compile, type-check and stay inside the limits of the sandbox |
 | V17 | `source_type` is the one that an existing integration has |
 | V18 | At least one user has the role `admin` after the file is applied |
 | V19 | `chat_id` has at most 19 digits, with an optional leading minus |

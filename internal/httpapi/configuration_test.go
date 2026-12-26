@@ -166,6 +166,15 @@ func TestApplyAChangedConfiguration(t *testing.T) {
 		{"members", []string{"{user: bob@example.com, role: member}", "{user: CID@example.com, role: member}", "ann@example.com, role: manager", "ann@example.com, role: member"}, []string{
 			"updated team Core", "  members: ann@example.com (manager), bob@example.com (member) -> ann@example.com (member), cid@example.com (member)",
 		}},
+		{"routes", []string{"{name: Prometheus, service: Checkout, escalation_policy: Default, source_type: alertmanager}", `name: Prometheus
+    service: Checkout
+    escalation_policy: Default
+    source_type: alertmanager
+    routes:
+      - {condition: 'severity == "info"', escalation_policy: Default}
+      - {condition: "working_hours", escalation_policy: Default}`}, []string{
+			"updated integration Prometheus", `  routes:  -> severity == "info" to Default; working_hours to Default`,
+		}},
 		{"working hours", []string{"    shared_chat_channel: Core alerts\n", `    shared_chat_channel: Core alerts
     working_hours: {time_zone: Europe/Berlin, time_windows: [{weekdays: [monday, friday], start_time: "09:00", end_time: "17:00"}]}
 `}, []string{
@@ -293,6 +302,7 @@ func TestAConfigurationWithMistakes(t *testing.T) {
 		{"source_type: generic", "source_type: nagios", "integrations/1/source_type"},
 		{"source_type: alertmanager", "source_type: grafana", "integrations/0/source_type"},
 		{"payload.name", "name", "integrations/1/mapping_expression"},
+		{"source_type: alertmanager", "source_type: alertmanager, routes: [{condition: severity, escalation_policy: Default}, {condition: 'true', escalation_policy: Night}]", "integrations/0/routes/0/condition integrations/0/routes/1/escalation_policy"},
 		{"name: Script", "name: Prometheus", "integrations/1/source_type integrations/1/name"},
 	} {
 		names := strings.Fields(mistake.pointers)

@@ -91,7 +91,7 @@ SELECT coalesce(t.name, '')::text AS team,
 FROM alert_group AS g
 JOIN integration AS i ON i.organization_id = g.organization_id AND i.id = g.integration_id
 LEFT JOIN service AS s ON s.organization_id = i.organization_id AND s.id = i.service_id
-LEFT JOIN escalation_policy AS p ON p.organization_id = i.organization_id AND p.id = i.escalation_policy_id
+LEFT JOIN escalation_policy AS p ON p.organization_id = i.organization_id AND p.id = coalesce(g.escalation_policy_id, i.escalation_policy_id)
 LEFT JOIN team AS t ON t.organization_id = g.organization_id AND t.id = coalesce(s.team_id, p.team_id)
 WHERE g.organization_id = $1 AND g.id = $2
 `

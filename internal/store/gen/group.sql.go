@@ -194,7 +194,7 @@ UPDATE alert_group AS g
 SET status = 'resolved', snoozed_until = NULL, held_until = NULL, unclaimed_at = NULL, resolved_at = $1::timestamptz, last_event_at = $1::timestamptz, updated_at = $2
 FROM open
 WHERE g.organization_id = $3 AND g.id = open.id
-RETURNING g.id, g.suppressed, open.status AS old_status
+RETURNING g.id, g.suppressed, g.escalation_policy_id, open.status AS old_status
 `
 
 type ResolveAlertGroupParams struct {
@@ -206,9 +206,10 @@ type ResolveAlertGroupParams struct {
 }
 
 type ResolveAlertGroupRow struct {
-	ID         string
-	Suppressed bool
-	OldStatus  string
+	ID                 string
+	Suppressed         bool
+	EscalationPolicyID *string
+	OldStatus          string
 }
 
 // Closes the open group of a fingerprint, whether or not somebody has
@@ -222,8 +223,30 @@ func (q *Queries) ResolveAlertGroup(ctx context.Context, arg ResolveAlertGroupPa
 		arg.Fingerprint,
 	)
 	var i ResolveAlertGroupRow
-	err := row.Scan(&i.ID, &i.Suppressed, &i.OldStatus)
+	err := row.Scan(
+		&i.ID,
+		&i.Suppressed,
+		&i.EscalationPolicyID,
+		&i.OldStatus,
+	)
 	return i, err
+}
+
+const setGroupPolicy = `-- name: SetGroupPolicy :exec
+UPDATE alert_group SET escalation_policy_id = $3
+WHERE organization_id = $1 AND id = $2 AND escalation_policy_id IS DISTINCT FROM $3
+`
+
+type SetGroupPolicyParams struct {
+	OrganizationID     string
+	ID                 string
+	EscalationPolicyID *string
+}
+
+// Keeps the route of a group. NULL is the default route.
+func (q *Queries) SetGroupPolicy(ctx context.Context, arg SetGroupPolicyParams) error {
+	_, err := q.db.Exec(ctx, setGroupPolicy, arg.OrganizationID, arg.ID, arg.EscalationPolicyID)
+	return err
 }
 
 const upsertAlertGroup = `-- name: UpsertAlertGroup :one
