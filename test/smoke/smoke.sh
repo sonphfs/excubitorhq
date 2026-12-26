@@ -1,0 +1,56 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+#
+# The end-to-end smoke test (docs/testing.md). "make smoke" builds the images
+# and runs it:
+#   run     install like a user, test the installation and delete it
+#   up      only install and start it
+#   test    only test it; needs a new installation
+#   down    delete it with its data
+#
+# It has a project name and secrets of its own, and Docker picks free ports,
+# so it touches no other installation on this machine.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(dirname "$(dirname "$here")")
+directory=$root/bin/smoke
+image=${IMAGE:-excubitor:local}
+
+export FAKE_TELEGRAM_IMAGE="${FAKE_TELEGRAM_IMAGE:-excubitor-fake-telegram:local}"
+export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-excubitor-smoke}"
+export COMPOSE_FILE="$directory/compose.yaml:$root/tools/compose/fake-telegram.yaml:$here/compose.yaml"
+export PUBLISH_INGEST=127.0.0.1:0 PUBLISH_API=127.0.0.1:0 PUBLISH_FAKE_TELEGRAM=0
+
+up() {
+	mkdir -p "$directory"
+	docker run --rm --user "$(id -u):$(id -g)" --volume "$directory:/work" \
+		--env EXCUBITOR_TELEGRAM_BOT_TOKEN=1:made-up --env EXCUBITOR_TELEGRAM_CHAT_ID=42 "$image" init -image "$image"
+	docker compose up --detach --wait --wait-timeout 120 server
+}
+
+run_test() {
+	(cd "$here" && EXCUBITOR_SMOKE=1 ${GO:-go} test -count=1 -v -timeout 5m .) && return
+	echo "The log of the installation:" >&2
+	docker compose logs --no-color --tail 200 server alertmanager >&2
+	return 1
+}
+
+down() {
+	[ ! -f "$directory/compose.yaml" ] || docker compose down --volumes --remove-orphans
+	rm -rf "$directory"
+}
+
+case "${1:-}" in
+run)
+	trap down EXIT
+	up
+	run_test
+	;;
+up) up ;;
+test) run_test ;;
+down) down ;;
+*)
+	sed -n 's/^#   //p' "$0" >&2
+	exit 2
+	;;
+esac

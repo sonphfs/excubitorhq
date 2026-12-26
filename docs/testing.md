@@ -57,6 +57,7 @@ The commands exist in the build skeleton (EXC-060) and the CI workflow [ci.yml](
 | `make test` | Runs the test suite the way CI runs it. Today: `go test -race -shuffle=on` over every package, then a coverage summary | EXC-060 |
 | `make lint test build` | The three required checks of a pull request, in order. On a clean machine this produces a binary that prints its version. `make lint` needs golangci-lint; `make lint-test` proves that its rules catch wrong samples | EXC-060, EXC-063, EXC-064 |
 | `make check` | Part of the `lint` check. Every source file in git has the line `SPDX-License-Identifier: Apache-2.0` near its top, and every link between Markdown files leads to a file and a heading in git. Links to other sites are not opened. No SQL reads the clock of the database, and every query stays inside one organization ([store.md](store.md)). Every row of the [escalation decision table](specs/escalation-decision-table.md) links to a test that names the row. Needs Python 3. `python3 tools/check/links.py --local` also checks files that are not in git | EXC-069, EXC-076, EXC-114, EXC-116, EXC-266 |
+| `make smoke` | The [end-to-end smoke test](#end-to-end-smoke-test-exc-268). Needs Go and Docker, and takes about three minutes | EXC-268 |
 | `go test -race -shuffle=on ./...` | What the `test` check runs: the race detector on, test order randomized, with a coverage report per package | EXC-063 |
 | `EXCUBITOR_TEST_MEASURE=1 go test -count=1 -v -run MeasureIngest ./cmd/excubitor` | Prints how long an alert waits for its 202. Proves nothing, so CI does not run it. Needs `EXCUBITOR_TEST_DATABASE_URL` with a database on a disk, not in memory. Without `-count=1`, Go repeats the last answer | EXC-152 |
 | `EXCUBITOR_TEST_MEASURE=1 go test -count=1 -v -run TestMeasure ./internal/expr` | Prints the time and the memory of ordinary and hostile mappings. CI does not run it | EXC-156 |
@@ -140,6 +141,22 @@ EXCUBITOR_TEST_MAILPIT_HOST=localhost go test -run Mailbox ./internal/notify/ema
 - Three sample tests run in CI: 200 alerts are sent once each, a second replica takes over after the lease of a hanging one, and a stopped replica leaves the work to the other.
 - `apptest.NewConnected` chooses the connection. With hints, a test shows that alerts are sent while the fake clock stands still. Through PgBouncer, 200 alerts are again sent once each; `EXCUBITOR_TEST_PGBOUNCER_URL` names the PgBouncer, and without it this test is skipped.
 - The vertical slice from webhook to Telegram (EXC-113) has an automated test that uses the fake Telegram.
+
+### End-to-end smoke test (EXC-268)
+
+`make smoke` builds the image for users and installs it like a user: `excubitor init`, then `docker compose up`. It adds a real Alertmanager and the fake Telegram, tests the installation from the outside and deletes it. It runs on every pull request as the check "End-to-end smoke test", which fails after 5 minutes. Docker picks free ports, and the project has a name of its own, so it can run beside another installation and the development environment.
+
+`test/smoke/smoke_test.go` goes through these steps:
+
+1. **Setup.** The first admin signs in and makes an API token. With this token and the generated client only, the test creates a user, a team, a shared channel, a service, a schedule, an override, an escalation policy and an integration. Both people link their Telegram accounts.
+2. **Page.** Alertmanager gets an alert. The person on call has the message in under 10 seconds, or the test fails.
+3. **Ack.** A press on the button is answered, the message shows who has acknowledged, and nobody else is paged.
+4. **Escalation.** Nobody acknowledges a second alert. The second step pages the next person after its wait. One minute is the shortest wait, so the test spends most of its time here.
+5. **Resolve.** Alertmanager resolves the second alert, and a press resolves the first one. The messages say so and lose their buttons, and the team hears of the resolve by the source.
+
+The 10 seconds start when Alertmanager gets the alert. It is set to send at once, because its own grouping is not a part of Excubitor. This is the only test that waits for real time to pass: how the parts work together is what it proves, and layer 1 proves the timing.
+
+To look around in the installation, run `test/smoke/smoke.sh up`, then `test`, then `down`.
 
 ## Property tests for schedules
 

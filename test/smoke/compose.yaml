@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# What the smoke test adds to the installation: a real Alertmanager
+# (docs/testing.md). smoke_test.go starts it when it has the token of the
+# integration.
+services:
+  alertmanager:
+    image: prom/alertmanager:v0.34.1@sha256:e9733bafb1bdef9b00e25a21f8f99dc26a22224bf16641ad754d1649f4c3357a
+    command: ["--config.file=/etc/alertmanager/smoke.yml", "--storage.path=/tmp", "--cluster.listen-address="]
+    configs:
+      - source: alertmanager
+        target: /etc/alertmanager/smoke.yml
+    ports:
+      - "127.0.0.1:0:9093"
+    mem_limit: 128m
+
+configs:
+  alertmanager:
+    # It sends at once, so that the test measures the way of the alert and not
+    # the wish of Alertmanager to group.
+    content: |
+      route:
+        receiver: excubitor
+        group_by: [alertname]
+        group_wait: 0s
+        group_interval: 1s
+        repeat_interval: 1h
+      receivers:
+        - name: excubitor
+          webhook_configs:
+            - url: http://server:8080/v1/ingest/alertmanager
+              http_config:
+                authorization:
+                  credentials: ${SMOKE_INTEGRATION_TOKEN:-none}
