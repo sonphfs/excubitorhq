@@ -58,6 +58,7 @@ internal/
   httpapi/
     gen/
   apiclient/
+  configfile/
   store/
     queries/
     gen/
@@ -81,6 +82,7 @@ internal/
 | Channels and importers | `notify`, `notify/*`, `importer/*` | The `notify.Channel` interface, one adapter per channel, one mapper per source product |
 | Edges | `httpapi`, `httpapi/gen`, `chat`, `apiclient` | REST handlers on the generated server stub, the inbound chat gateway, the generated Go client |
 | Installation | `setup` | The Compose file and the secrets that `excubitor init` writes |
+| Edges | `httpapi`, `httpapi/gen`, `chat`, `apiclient`, `configfile` | REST handlers on the generated server stub, the inbound chat gateway, the generated Go client, the reader of the YAML configuration file |
 | Access control | `auth` | Accounts, sessions, tokens, the policy function |
 | Persistence | `store` | sqlc queries and the transaction helper; the only package with SQL |
 | Time | `clock` | The `Clock` interface with a real and a fake implementation (ADR-0012) |

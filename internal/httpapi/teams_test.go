@@ -58,14 +58,7 @@ func newFixture(t *testing.T) *fixture {
 		_, err := pool.Exec(t.Context(), sql, args...)
 		return err
 	}
-	f.dump = func() (text string) {
-		err := pool.QueryRow(t.Context(), `SELECT string_agg(table_name || query_to_xml(format('SELECT * FROM %I AS t ORDER BY t::text', table_name), true, false, '')::text, E'\n' ORDER BY table_name)
-			FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`).Scan(&text)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return text
-	}
+	f.dump = func() string { return dbtest.Dump(t, pool) }
 	f.serve = func(c clock.Clock) string {
 		server := httptest.NewServer(httpapi.New(httpapi.Config{
 			Store: s, Clock: c, Logger: slog.New(slog.NewTextHandler(f.log, nil)),
