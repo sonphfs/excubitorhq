@@ -1,0 +1,17 @@
+{
+  "seed": 0,
+  "schedule": {
+    "time_zone": "Europe/Dublin",
+    "layers": [
+      {
+        "frequency": "daily",
+        "interval": 1,
+        "starts_on": "2027-01-26",
+        "handover_time": "00:15",
+        "participants": ["bob", "cho"]
+      }
+    ]
+  },
+  "from": "2027-03-26T00:13:00Z",
+  "to": "2027-03-31T00:17:00Z"
+}

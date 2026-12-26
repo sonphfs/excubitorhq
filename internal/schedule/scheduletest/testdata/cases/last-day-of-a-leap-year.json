@@ -1,0 +1,17 @@
+{
+  "seed": 0,
+  "schedule": {
+    "time_zone": "Europe/Berlin",
+    "layers": [
+      {
+        "frequency": "daily",
+        "interval": 1,
+        "starts_on": "2028-12-30",
+        "handover_time": "09:00",
+        "participants": ["ann", "bob"]
+      }
+    ]
+  },
+  "from": "2028-12-29T00:00:00Z",
+  "to": "2029-01-03T00:00:00Z"
+}

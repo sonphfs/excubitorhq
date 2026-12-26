@@ -1,0 +1,25 @@
+{
+  "seed": 0,
+  "schedule": {
+    "time_zone": "Europe/Berlin",
+    "layers": [
+      {
+        "frequency": "weekly",
+        "interval": 1,
+        "starts_on": "2028-11-11",
+        "handover_time": "00:45",
+        "participants": ["ann"]
+      },
+      {
+        "frequency": "daily",
+        "interval": 1,
+        "starts_on": "2028-12-07",
+        "handover_time": "00:30",
+        "participants": ["eve"],
+        "windows": [{"start": "00:45", "end": "14:00"}]
+      }
+    ]
+  },
+  "from": "2028-12-31T11:24:00Z",
+  "to": "2029-01-02T11:25:00Z"
+}

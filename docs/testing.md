@@ -197,7 +197,19 @@ The check "No telemetry" runs step 2 for a minute on every pull request and for 
 
 `scheduletest.Check` runs a property on random cases and prints the smallest failing one with its seed. The seeds are the same on every run, so that a pull request does not fail by chance; `EXCUBITOR_SCHEDULE_SEED` moves them.
 
-The property is: for a generated schedule and any instant, the calculator and the oracle name the same person. Every run compares them on 300 cases, and checks on 1,000 cases that the answer does not depend on the window asked for, up to 11 years ahead. Property tests are also planned for routing and dedup (implementation-analysis.md, section 6.4). The 47 hand-written cases of EXC-179 are the worked examples of the [DST specification](specs/schedule-dst.md). They do not replace the property tests.
+The first property is: for a generated schedule and any instant, the calculator and the oracle name the same person. Every run compares them on 300 cases. Five more need no oracle, so every run checks each of them on 10,000 cases (`properties_test.go`, EXC-381):
+
+| # | Invariant |
+| --- | --- |
+| 1 | At most one person is on call at a time |
+| 2 | An override always wins over the layers, and has no effect outside of its time |
+| 3 | The highest layer that is in force decides. Nobody is on call only if no layer is in force |
+| 4 | The participants of a rotation take turns in their order and without a break, and change when the clock on the wall reaches the time of the handover |
+| 5 | Who is on call does not depend on the time that somebody asks for, up to 11 years ahead |
+
+A case that a property has failed for goes to `testdata/cases` in `scheduletest`, as `Check` prints it. Every property then runs on it first. The cases that are there find mistakes that were made on purpose, and one that the calculator really had.
+
+Property tests are also planned for routing and dedup (implementation-analysis.md, section 6.4). The 47 hand-written cases of EXC-179 are the worked examples of the [DST specification](specs/schedule-dst.md). They do not replace the property tests.
 
 ## Importer tests
 
