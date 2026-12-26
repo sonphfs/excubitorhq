@@ -2,7 +2,7 @@
 
 This page specifies the declarative configuration file of the first alpha and the `apply` command that sends it to the server: the configuration blocks, the validation rules, the format of error messages, the preview mode and a complete example. It is the document of backlog task EXC-240 (specification) and the basis of EXC-241 (the command, requirement N24) and EXC-242 (the example with a golden test), all in milestone M1a.
 
-> **Status: Proposed, 2026-12-26.** The page was first written before the REST API existed and has been compared with [api/openapi.yaml](../../api/openapi.yaml) and its handlers since; [what changed](#what-changed-since-the-first-draft) is listed at the end. The command does not exist yet (EXC-241). The behaviours required by EXC-241 are marked "Decided"; everything marked "Proposed" waits for the project owner. EXC-240 also asks that a design partner team can write its own configuration from the examples. No design partner team has been recruited (EXC-051), so this has not been tested.
+> **Status: Proposed, 2026-12-26.** The page was first written before the REST API existed and has been compared with [api/openapi.yaml](../../api/openapi.yaml) and its handlers since; [what changed](#what-changed-since-the-first-draft) is listed at the end. The command exists since EXC-241 and does what this page says. The behaviours required by EXC-241 are marked "Decided"; everything marked "Proposed" waits for the project owner. EXC-240 also asks that a design partner team can write its own configuration from the examples. No design partner team has been recruited (EXC-051), so this has not been tested.
 
 Sources: tasks EXC-240, EXC-241, EXC-242, EXC-176, EXC-178, EXC-193 and EXC-226 in the [backlog](../backlog.md); the [API contract](../design/api-contract.md); [ADR-0016](../adr/0016-expression-language-and-sandbox.md) (CEL, checked on save); [ADR-0030](../adr/0030-authentication-in-first-releases.md) (accounts and tokens); [ADR-0032](../adr/0032-alert-source-integration-model.md) (presets); [ADR-0020](../adr/0020-secret-and-token-management.md) (Proposed: tokens stored as hashes); design correction D16 in the [implementation analysis](../implementation-analysis.md).
 
@@ -203,11 +203,13 @@ Exit codes, the same as those of the other commands:
 
 ```text
 + user user-5@example.com
-~ schedule Primary on-call
+~ team Example Team
+    members: "user-1@example.com (manager), user-2@example.com (member)" -> "user-1@example.com (manager), user-2@example.com (member), user-5@example.com (member)"
+~ schedule Primary on-call (Example Team)
     rotation.participants: "user-1@example.com, user-2@example.com" -> "user-1@example.com, user-2@example.com, user-5@example.com"
 ! integration Old Grafana: not in the file, kept
-config.yaml:59:11: warning: schedules[0].rotation.participants[2]: User Five (user-5@example.com) is on call, but has no verified paging channel. Email does not count.
-Preview: 1 to create, 1 to change, 7 unchanged, 1 not in the file, 1 warning. Nothing was applied.
+config.yaml:42:11: warning: schedules[0].rotation.participants[2]: User Five (user-5@example.com) is on call, but has no verified paging channel. Email does not count.
+Preview: 1 to create, 2 to change, 6 unchanged, 1 not in the file, 1 warning. Nothing was applied.
 ```
 
 ## Validation rules
@@ -249,8 +251,8 @@ Every message is one line. The errors of rules V01 to V04 are reported together,
 
 | Part | Content |
 | --- | --- |
-| `<file>` | The path given to `-file` |
-| `<line>`, `<column>` | Position of the failing key or value in the file, counted from 1. For a missing key, the position of the object that lacks it. For a mistake in a mapping that is written as a block, the position inside the expression |
+| `<file>` | The path given to `-file`, or `<stdin>` |
+| `<line>`, `<column>` | Position of the failing key or value in the file, counted from 1. For a missing key, the position of the object that lacks it. For a mistake in a mapping that is written as a block with `\|`, the position inside the expression. For a file that is not valid YAML, the column is always 1 |
 | `<level>` | `error` or `warning` |
 | `<path>` | The path of the value in the document, such as `schedules[0].rotation.handover_time` |
 | `<message>` | What is wrong and what is accepted |
@@ -265,7 +267,7 @@ Nothing was applied: 1 error.
 ```text
 config.yaml:54:22: error: schedules[0].rotation.handover_time: must be a time like 09:30
 config.yaml:69:23: error: escalation_policies[0].steps[0].wait_minutes: must be from 1 to 60
-config.yaml:74:17: error: escalation_policies[0].steps[1].target.user: no user has the email address user-9@example.com
+config.yaml:74:17: error: escalation_policies[0].steps[1].target.user: no user has the email address "user-9@example.com"
 Nothing was applied: 3 errors.
 ```
 

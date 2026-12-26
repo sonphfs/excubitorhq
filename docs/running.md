@@ -97,6 +97,24 @@ curl -s http://127.0.0.1:8082/v1/integrations -H "Authorization: Bearer $EXCUBIT
 
 Before another machine reaches the API, put a proxy with TLS in front of it. The proxy sends the paths under `/v1/ingest/` to `EXCUBITOR_LISTEN_ADDRESS` and all others to `EXCUBITOR_API_ADDRESS`. A browser sends the session cookie over HTTPS only. There is no web UI yet.
 
+## Apply a configuration file
+
+One YAML file can hold the users, teams, schedules, escalation policies, services and integrations ([format](specs/yaml-config.md)). `excubitor apply` sends it to the REST API, with a token of an admin:
+
+```sh
+export EXCUBITOR_API_TOKEN=...
+excubitor apply -file config.yaml -preview
+excubitor apply -file config.yaml
+```
+
+- With `-preview` it shows what would change, and changes nothing.
+- A file is applied as a whole or not at all. Each mistake is reported with its line and column.
+- Applying the same file again changes nothing. Objects that are not in the file stay as they are.
+- The token of a new integration is printed once. The database keeps only its hash.
+- A warning names everyone who is on call and cannot be paged, because no [Telegram account](#link-a-telegram-account) is linked.
+- A new user has no password. `excubitor admin reset-password` makes the first one.
+- `EXCUBITOR_API_URL` is the address of the API, by default `http://127.0.0.1:8082`.
+
 ## Link a Telegram account
 
 A step of an escalation policy that names a person pages their Telegram account. Each person links their own, once:

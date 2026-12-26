@@ -90,6 +90,18 @@ func Open(t testing.TB, databaseURL string) *pgxpool.Pool {
 	return pool
 }
 
+// Dump returns every row of every table, to compare the database before and
+// after something.
+func Dump(t testing.TB, pool *pgxpool.Pool) (text string) {
+	t.Helper()
+	err := pool.QueryRow(t.Context(), `SELECT string_agg(table_name || query_to_xml(format('SELECT * FROM %I AS t ORDER BY t::text', table_name), true, false, '')::text, E'\n' ORDER BY table_name)
+		FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`).Scan(&text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return text
+}
+
 func create(t testing.TB, from string) string {
 	t.Helper()
 	name := "excubitor_test_" + strings.ToLower(rand.Text())
