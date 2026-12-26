@@ -123,6 +123,20 @@ Alert group: <group-id>
 [ Ack ] [ Resolve ]
 ```
 
+### T6. Nobody is on call soon
+
+A schedule has a gap that begins within the next 24 hours. It goes to the managers of the team, or to its shared channel if none of them can be reached ([gaps](schedule-dst.md#gaps)). It has no buttons.
+
+```text
+NOBODY ON CALL
+Schedule <schedule>
+
+From <start-time> to <end-time>.
+
+An escalation skips the steps of this schedule then. An override or another layer can cover it.
+Team: <team>
+```
+
 ## Buttons
 
 | Button | Shown when the group is | Effect | Row |

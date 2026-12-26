@@ -28,8 +28,11 @@ const (
 	// Alerts go first: a tick records few schedules, and what fails waits a
 	// while.
 	schedulesPerTick = 20
-	retryPause       = time.Minute
-	timeFormat       = "2006-01-02 15:04:05 UTC"
+	// gapInterval is the time between two looks for schedules to check for
+	// gaps. The store decides which of them are due.
+	gapInterval = time.Minute
+	retryPause  = time.Minute
+	timeFormat  = "2006-01-02 15:04:05 UTC"
 )
 
 // Inbox is the part of the store that the engine uses.
@@ -56,6 +59,9 @@ type Engine struct {
 	// RecordShifts stores the shifts of one schedule that have ended. It
 	// returns false if there was nothing to do.
 	RecordShifts func(ctx context.Context, organizationID string, now time.Time) (bool, error)
+	// WarnOfGaps checks one schedule for times when nobody is on call. It
+	// returns false if there was none to check.
+	WarnOfGaps func(ctx context.Context, organizationID string, now time.Time, v store.Voice) (bool, error)
 
 	// TimerHandlers does the work of each kind of timer. A timer of another
 	// kind stays pending: it belongs to a newer version of the server. Nil
@@ -80,7 +86,7 @@ func (e *Engine) Run(ctx context.Context) error {
 }
 
 func (e *Engine) runInbox(ctx context.Context, status *app.Status) error {
-	var nextPartitions, nextShifts time.Time
+	var nextPartitions, nextShifts, nextGaps time.Time
 	return app.Loop(ctx, e.Clock, pollInterval, e.Hints, e.Logger, status, func(ctx context.Context, now time.Time) error {
 		for {
 			var decided []processed // counts only if the transaction succeeds
@@ -110,6 +116,12 @@ func (e *Engine) runInbox(ctx context.Context, status *app.Status) error {
 					// The rules do not change without the log, so it can catch up.
 					e.Logger.Error("shifts not recorded", "organization_id", e.OrganizationID, "error", err.Error())
 					nextShifts = now.Add(retryPause)
+				}
+			}
+			if !now.Before(nextGaps) {
+				nextGaps = now.Add(gapInterval)
+				if err := e.warnOfGaps(ctx, now); err != nil {
+					e.Logger.Error("gaps in schedules not checked", "organization_id", e.OrganizationID, "error", err.Error())
 				}
 			}
 			if count == 0 {
@@ -146,6 +158,15 @@ func (e *Engine) count(events []processed) {
 func (e *Engine) recordShifts(ctx context.Context, now time.Time) error {
 	for range schedulesPerTick {
 		if found, err := e.RecordShifts(ctx, e.OrganizationID, now); err != nil || !found {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *Engine) warnOfGaps(ctx context.Context, now time.Time) error {
+	for range schedulesPerTick {
+		if found, err := e.WarnOfGaps(ctx, e.OrganizationID, now, e.voice()); err != nil || !found {
 			return err
 		}
 	}

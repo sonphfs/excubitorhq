@@ -36,6 +36,20 @@ func (q *Queries) CountOverlappingOverrides(ctx context.Context, arg CountOverla
 	return count, err
 }
 
+const deleteGaps = `-- name: DeleteGaps :exec
+DELETE FROM schedule_gap WHERE organization_id = $1 AND schedule_id = $2
+`
+
+type DeleteGapsParams struct {
+	OrganizationID string
+	ScheduleID     string
+}
+
+func (q *Queries) DeleteGaps(ctx context.Context, arg DeleteGapsParams) error {
+	_, err := q.db.Exec(ctx, deleteGaps, arg.OrganizationID, arg.ScheduleID)
+	return err
+}
+
 const deleteOverride = `-- name: DeleteOverride :execrows
 DELETE FROM schedule_override
 WHERE organization_id = $1 AND schedule_id = $2 AND id = $3
@@ -104,7 +118,7 @@ func (q *Queries) DeleteScheduleLayers(ctx context.Context, arg DeleteScheduleLa
 }
 
 const getSchedule = `-- name: GetSchedule :many
-SELECT s.organization_id, s.id, s.team_id, s.name, s.time_zone, s.created_at, s.updated_at, s.recorded_until, s.record_at, l.organization_id, l.schedule_id, l.position, l.frequency, l.start_date, l.handover_time, l.interval_count, l.windows, array_agg(p.user_id::text ORDER BY p.position)::text[] AS participants
+SELECT s.organization_id, s.id, s.team_id, s.name, s.time_zone, s.created_at, s.updated_at, s.recorded_until, s.record_at, s.gaps_checked_at, l.organization_id, l.schedule_id, l.position, l.frequency, l.start_date, l.handover_time, l.interval_count, l.windows, array_agg(p.user_id::text ORDER BY p.position)::text[] AS participants
 FROM schedule AS s
 JOIN schedule_layer AS l ON l.organization_id = s.organization_id AND l.schedule_id = s.id
 JOIN schedule_participant AS p
@@ -146,6 +160,7 @@ func (q *Queries) GetSchedule(ctx context.Context, arg GetScheduleParams) ([]Get
 			&i.Schedule.UpdatedAt,
 			&i.Schedule.RecordedUntil,
 			&i.Schedule.RecordAt,
+			&i.Schedule.GapsCheckedAt,
 			&i.ScheduleLayer.OrganizationID,
 			&i.ScheduleLayer.ScheduleID,
 			&i.ScheduleLayer.Position,
@@ -190,6 +205,61 @@ func (q *Queries) GetShiftAt(ctx context.Context, arg GetShiftAtParams) (OncallS
 		&i.RecordedAt,
 	)
 	return i, err
+}
+
+const getTeamToWarn = `-- name: GetTeamToWarn :one
+SELECT t.name, c.id AS chat_channel_id, c.provider, c.external_chat_id
+FROM team AS t
+LEFT JOIN chat_channel AS c ON c.organization_id = t.organization_id AND c.id = t.shared_chat_channel_id
+WHERE t.organization_id = $1 AND t.id = $2
+`
+
+type GetTeamToWarnParams struct {
+	OrganizationID string
+	ID             string
+}
+
+type GetTeamToWarnRow struct {
+	Name           string
+	ChatChannelID  *string
+	Provider       *string
+	ExternalChatID *string
+}
+
+func (q *Queries) GetTeamToWarn(ctx context.Context, arg GetTeamToWarnParams) (GetTeamToWarnRow, error) {
+	row := q.db.QueryRow(ctx, getTeamToWarn, arg.OrganizationID, arg.ID)
+	var i GetTeamToWarnRow
+	err := row.Scan(
+		&i.Name,
+		&i.ChatChannelID,
+		&i.Provider,
+		&i.ExternalChatID,
+	)
+	return i, err
+}
+
+const insertGap = `-- name: InsertGap :exec
+INSERT INTO schedule_gap (organization_id, schedule_id, starts_at, ends_at, warned_at)
+VALUES ($1, $2, $3, $4, $5)
+`
+
+type InsertGapParams struct {
+	OrganizationID string
+	ScheduleID     string
+	StartsAt       time.Time
+	EndsAt         time.Time
+	WarnedAt       time.Time
+}
+
+func (q *Queries) InsertGap(ctx context.Context, arg InsertGapParams) error {
+	_, err := q.db.Exec(ctx, insertGap,
+		arg.OrganizationID,
+		arg.ScheduleID,
+		arg.StartsAt,
+		arg.EndsAt,
+		arg.WarnedAt,
+	)
+	return err
 }
 
 const insertOverride = `-- name: InsertOverride :one
@@ -289,6 +359,46 @@ func (q *Queries) InsertScheduleLayer(ctx context.Context, arg InsertScheduleLay
 	return err
 }
 
+const insertScheduleNotice = `-- name: InsertScheduleNotice :execrows
+WITH added AS (
+    INSERT INTO notification (organization_id, id, schedule_id, user_id, chat_channel_id, channel, recipient, message, next_attempt_at, created_at)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
+    RETURNING id
+)
+SELECT pg_notify('excubitor_outbox', '')::text AS hint FROM added
+`
+
+type InsertScheduleNoticeParams struct {
+	OrganizationID string
+	ID             string
+	ScheduleID     *string
+	UserID         *string
+	ChatChannelID  *string
+	Channel        string
+	Recipient      string
+	Message        string
+	CreatedAt      time.Time
+}
+
+// A message about a schedule. The caller makes sure that it is new.
+func (q *Queries) InsertScheduleNotice(ctx context.Context, arg InsertScheduleNoticeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertScheduleNotice,
+		arg.OrganizationID,
+		arg.ID,
+		arg.ScheduleID,
+		arg.UserID,
+		arg.ChatChannelID,
+		arg.Channel,
+		arg.Recipient,
+		arg.Message,
+		arg.CreatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const insertScheduleParticipant = `-- name: InsertScheduleParticipant :exec
 INSERT INTO schedule_participant (organization_id, schedule_id, layer_position, position, user_id)
 VALUES ($1, $2, $3, $4, $5)
@@ -339,6 +449,70 @@ func (q *Queries) InsertShift(ctx context.Context, arg InsertShiftParams) error 
 		arg.RecordedAt,
 	)
 	return err
+}
+
+const listGaps = `-- name: ListGaps :many
+SELECT starts_at, ends_at, warned_at FROM schedule_gap WHERE organization_id = $1 AND schedule_id = $2 ORDER BY starts_at
+`
+
+type ListGapsParams struct {
+	OrganizationID string
+	ScheduleID     string
+}
+
+type ListGapsRow struct {
+	StartsAt time.Time
+	EndsAt   time.Time
+	WarnedAt time.Time
+}
+
+func (q *Queries) ListGaps(ctx context.Context, arg ListGapsParams) ([]ListGapsRow, error) {
+	rows, err := q.db.Query(ctx, listGaps, arg.OrganizationID, arg.ScheduleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListGapsRow
+	for rows.Next() {
+		var i ListGapsRow
+		if err := rows.Scan(&i.StartsAt, &i.EndsAt, &i.WarnedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listManagerIDs = `-- name: ListManagerIDs :many
+SELECT user_id FROM team_member WHERE organization_id = $1 AND team_id = $2 AND role = 'manager' ORDER BY user_id
+`
+
+type ListManagerIDsParams struct {
+	OrganizationID string
+	TeamID         string
+}
+
+func (q *Queries) ListManagerIDs(ctx context.Context, arg ListManagerIDsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listManagerIDs, arg.OrganizationID, arg.TeamID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var user_id string
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listOverrides = `-- name: ListOverrides :many
@@ -437,7 +611,7 @@ func (q *Queries) ListOverridesBetween(ctx context.Context, arg ListOverridesBet
 }
 
 const listSchedules = `-- name: ListSchedules :many
-SELECT s.organization_id, s.id, s.team_id, s.name, s.time_zone, s.created_at, s.updated_at, s.recorded_until, s.record_at, l.organization_id, l.schedule_id, l.position, l.frequency, l.start_date, l.handover_time, l.interval_count, l.windows, array_agg(p.user_id::text ORDER BY p.position)::text[] AS participants
+SELECT s.organization_id, s.id, s.team_id, s.name, s.time_zone, s.created_at, s.updated_at, s.recorded_until, s.record_at, s.gaps_checked_at, l.organization_id, l.schedule_id, l.position, l.frequency, l.start_date, l.handover_time, l.interval_count, l.windows, array_agg(p.user_id::text ORDER BY p.position)::text[] AS participants
 FROM schedule AS s
 JOIN schedule_layer AS l ON l.organization_id = s.organization_id AND l.schedule_id = s.id
 JOIN schedule_participant AS p
@@ -483,6 +657,7 @@ func (q *Queries) ListSchedules(ctx context.Context, arg ListSchedulesParams) ([
 			&i.Schedule.UpdatedAt,
 			&i.Schedule.RecordedUntil,
 			&i.Schedule.RecordAt,
+			&i.Schedule.GapsCheckedAt,
 			&i.ScheduleLayer.OrganizationID,
 			&i.ScheduleLayer.ScheduleID,
 			&i.ScheduleLayer.Position,
@@ -558,6 +733,27 @@ func (q *Queries) LockSchedule(ctx context.Context, arg LockScheduleParams) (Loc
 	return i, err
 }
 
+const lockScheduleToCheck = `-- name: LockScheduleToCheck :one
+SELECT id FROM schedule
+WHERE organization_id = $1 AND (gaps_checked_at IS NULL OR gaps_checked_at <= $2)
+ORDER BY gaps_checked_at NULLS FIRST, id
+LIMIT 1
+FOR UPDATE SKIP LOCKED
+`
+
+type LockScheduleToCheckParams struct {
+	OrganizationID string
+	CheckedUntil   *time.Time
+}
+
+// Takes a schedule whose last look for gaps is at or before a time.
+func (q *Queries) LockScheduleToCheck(ctx context.Context, arg LockScheduleToCheckParams) (string, error) {
+	row := q.db.QueryRow(ctx, lockScheduleToCheck, arg.OrganizationID, arg.CheckedUntil)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lockScheduleToRecord = `-- name: LockScheduleToRecord :one
 SELECT id, recorded_until FROM schedule
 WHERE organization_id = $1 AND record_at <= $2
@@ -581,6 +777,21 @@ func (q *Queries) LockScheduleToRecord(ctx context.Context, arg LockScheduleToRe
 	var i LockScheduleToRecordRow
 	err := row.Scan(&i.ID, &i.RecordedUntil)
 	return i, err
+}
+
+const markScheduleChecked = `-- name: MarkScheduleChecked :exec
+UPDATE schedule SET gaps_checked_at = $3 WHERE organization_id = $1 AND id = $2
+`
+
+type MarkScheduleCheckedParams struct {
+	OrganizationID string
+	ID             string
+	GapsCheckedAt  *time.Time
+}
+
+func (q *Queries) MarkScheduleChecked(ctx context.Context, arg MarkScheduleCheckedParams) error {
+	_, err := q.db.Exec(ctx, markScheduleChecked, arg.OrganizationID, arg.ID, arg.GapsCheckedAt)
+	return err
 }
 
 const markScheduleRecorded = `-- name: MarkScheduleRecorded :exec

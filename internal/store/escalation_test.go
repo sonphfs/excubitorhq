@@ -36,6 +36,17 @@ func (shortTexts) Skipped(_ store.GroupDetails, skipped []store.Skip) string {
 	return text
 }
 
+func (shortTexts) Gaps(g store.GapDetails) string {
+	text := "gap " + g.Schedule
+	for _, gap := range g.Gaps {
+		text += fmt.Sprintf(" %gh-", gap.Start.Sub(start).Hours())
+		if !gap.Open {
+			text += fmt.Sprintf("%gh", gap.End.Sub(start).Hours())
+		}
+	}
+	return text
+}
+
 func (t shortTexts) Unclaimed(g store.GroupDetails, skipped []store.Skip) string {
 	return strings.Replace(t.Skipped(g, skipped), "skipped", "unclaimed", 1)
 }

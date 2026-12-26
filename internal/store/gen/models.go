@@ -110,6 +110,7 @@ type Schedule struct {
 	UpdatedAt      time.Time
 	RecordedUntil  time.Time
 	RecordAt       time.Time
+	GapsCheckedAt  *time.Time
 }
 
 type ScheduleLayer struct {
