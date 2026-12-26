@@ -93,27 +93,36 @@ func (e *Engine) runInbox(ctx context.Context, status *app.Status) error {
 				return err
 			}
 			e.count(decided)
+			if count > 0 {
+				e.Logger.Info("events processed", "organization_id", e.OrganizationID, "count", count)
+			}
+			// The rest is no reason to hold up alerts. It is tried again later.
+			if !now.Before(nextPartitions) {
+				nextPartitions = now.Add(partitionInterval)
+				if err := e.MaintainPartitions(ctx, now); err != nil {
+					e.Logger.Error("partitions not maintained", "error", err.Error())
+					nextPartitions = now.Add(retryPause)
+				}
+			}
+			if !now.Before(nextShifts) {
+				nextShifts = now.Add(pollInterval)
+				if err := e.recordShifts(ctx, now); err != nil {
+					// The rules do not change without the log, so it can catch up.
+					e.Logger.Error("shifts not recorded", "organization_id", e.OrganizationID, "error", err.Error())
+					nextShifts = now.Add(retryPause)
+				}
+			}
 			if count == 0 {
-				break
+				return nil
 			}
-			e.Logger.Info("events processed", "organization_id", e.OrganizationID, "count", count)
-		}
-		// The rest is no reason to hold up alerts. It is tried again later.
-		if !now.Before(nextPartitions) {
-			nextPartitions = now.Add(partitionInterval)
-			if err := e.MaintainPartitions(ctx, now); err != nil {
-				e.Logger.Error("partitions not maintained", "error", err.Error())
-				nextPartitions = now.Add(retryPause)
+			// In a storm the inbox may not be empty for a long time. The role
+			// works all the same, and a step of an escalation counts from the
+			// time of its own batch.
+			status.Set(true)
+			if now, err = e.Clock.Sync(ctx); err != nil {
+				return err
 			}
 		}
-		if !now.Before(nextShifts) {
-			if err := e.recordShifts(ctx, now); err != nil {
-				// The rules do not change without the log, so it can catch up.
-				e.Logger.Error("shifts not recorded", "organization_id", e.OrganizationID, "error", err.Error())
-				nextShifts = now.Add(retryPause)
-			}
-		}
-		return nil
 	})
 }
 

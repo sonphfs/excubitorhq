@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sonphfs/excubitorhq/internal/app"
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/notify"
 	"github.com/sonphfs/excubitorhq/internal/platform/obs"
@@ -116,6 +117,64 @@ func TestEventsAreCountedOnce(t *testing.T) {
 }
 
 // noTimers is a store without any timer.
+// storm always has more events, and each batch takes a second.
+type storm struct {
+	clock *clock.Fake
+	times chan time.Time
+}
+
+func (s storm) ProcessInbox(ctx context.Context, _ string, now time.Time, _ int32, _ func(store.Event) store.Decision) (int, error) {
+	select {
+	case s.times <- now:
+		s.clock.Advance(time.Second)
+		return 1, nil
+	case <-ctx.Done():
+		return 0, ctx.Err()
+	}
+}
+
+// While the inbox is never empty, each batch has the time of its own, the
+// role is ready, and the partitions of the coming days are made.
+func TestAnInboxThatIsNeverEmpty(t *testing.T) {
+	fake, health := clock.NewFake(start), app.NewHealth([]app.Role{app.Engine})
+	inbox := storm{fake, make(chan time.Time)}
+	maintained := make(chan time.Time, 2)
+	e := &Engine{
+		Clock: fake, Timers: noTimers{}, Logger: slog.New(slog.DiscardHandler), Inbox: inbox, Status: health.Role(app.Engine),
+		MaintainPartitions: func(_ context.Context, now time.Time) error { maintained <- now; return nil },
+		RecordShifts:       func(context.Context, string, time.Time) (bool, error) { return false, nil },
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- e.Run(ctx) }()
+	last := <-inbox.times
+	for i := range 100 {
+		now := <-inbox.times
+		if !now.After(last) {
+			t.Fatalf("batch %d has the time %v, and the one before %v", i, now, last)
+		}
+		last = now
+	}
+	ready := func() bool {
+		w := httptest.NewRecorder()
+		health.Ready(w, httptest.NewRequest("GET", "/readyz", nil))
+		return w.Code == 200
+	}
+	for tries := 0; !ready(); tries++ { // the timers have a loop of their own
+		if tries == 10_000 {
+			t.Fatal("the role is not ready")
+		}
+		<-inbox.times
+	}
+	if len(maintained) != 1 {
+		t.Errorf("the partitions were maintained %d times, want once", len(maintained))
+	}
+	stop()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("Run returned %v", err)
+	}
+}
+
 type noTimers struct{}
 
 func (noTimers) DueTimers(context.Context, string, time.Time, []string, store.Timer, int32) ([]store.Timer, error) {

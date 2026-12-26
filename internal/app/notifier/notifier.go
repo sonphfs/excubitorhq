@@ -88,6 +88,7 @@ func (n *Notifier) runSends(ctx context.Context) error {
 			if len(claimed) == 0 { // or the queues of all chats have to wait
 				return nil
 			}
+			n.Status.Set(true) // with a long outbox, this tick does not end soon
 			if now, err = n.Clock.Sync(ctx); err != nil {
 				return err
 			}
