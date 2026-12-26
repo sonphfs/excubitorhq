@@ -55,14 +55,19 @@ updates:
     open-pull-requests-limit: 5
 
   - package-ecosystem: "docker-compose"
-    directory: "/dev"
+    directories:
+      - "/dev"
+      - "/internal/setup"
     schedule:
       interval: "weekly"
       day: "monday"
     cooldown:
       default-days: 7
-    # The oldest supported major version stays: only its patches are wanted.
+    # A new major version of PostgreSQL cannot read the data of the old one.
+    # The development environment stays on the oldest supported one.
     ignore:
+      # Stands for the version that "excubitor init" fills in.
+      - dependency-name: "ghcr.io/sonphfs/excubitorhq"
       - dependency-name: "postgres"
         update-types:
           - "version-update:semver-major"

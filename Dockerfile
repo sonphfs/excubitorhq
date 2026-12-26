@@ -12,6 +12,8 @@ COPY LICENSE NOTICE THIRD_PARTY_LICENSES /usr/share/doc/excubitor/
 COPY $TARGETPLATFORM/excubitor /usr/local/bin/excubitor
 # The user "nonroot" of the base image, as a number: Kubernetes cannot tell
 # from a name that it is not root.
+# "init" writes into the directory that is mounted here.
+WORKDIR /work
 USER 65532:65532
 EXPOSE 8080 8082
 HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=3 \
