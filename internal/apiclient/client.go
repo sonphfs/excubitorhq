@@ -16,6 +16,42 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for ApiTokenScope.
+const (
+	ApiTokenScopeRead  ApiTokenScope = "read"
+	ApiTokenScopeWrite ApiTokenScope = "write"
+)
+
+// Valid indicates whether the value is a known member of the ApiTokenScope enum.
+func (e ApiTokenScope) Valid() bool {
+	switch e {
+	case ApiTokenScopeRead:
+		return true
+	case ApiTokenScopeWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ApiTokenCreateScope.
+const (
+	ApiTokenCreateScopeRead  ApiTokenCreateScope = "read"
+	ApiTokenCreateScopeWrite ApiTokenCreateScope = "write"
+)
+
+// Valid indicates whether the value is a known member of the ApiTokenCreateScope enum.
+func (e ApiTokenCreateScope) Valid() bool {
+	switch e {
+	case ApiTokenCreateScopeRead:
+		return true
+	case ApiTokenCreateScopeWrite:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ChatChannelProvider.
 const (
 	ChatChannelProviderTelegram ChatChannelProvider = "telegram"
@@ -226,6 +262,60 @@ func (e IngestAcceptedStatus) Valid() bool {
 	}
 }
 
+// Defines values for NewApiTokenScope.
+const (
+	NewApiTokenScopeRead  NewApiTokenScope = "read"
+	NewApiTokenScopeWrite NewApiTokenScope = "write"
+)
+
+// Valid indicates whether the value is a known member of the NewApiTokenScope enum.
+func (e NewApiTokenScope) Valid() bool {
+	switch e {
+	case NewApiTokenScopeRead:
+		return true
+	case NewApiTokenScopeWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NewServiceTokenRole.
+const (
+	NewServiceTokenRoleAdmin NewServiceTokenRole = "admin"
+	NewServiceTokenRoleUser  NewServiceTokenRole = "user"
+)
+
+// Valid indicates whether the value is a known member of the NewServiceTokenRole enum.
+func (e NewServiceTokenRole) Valid() bool {
+	switch e {
+	case NewServiceTokenRoleAdmin:
+		return true
+	case NewServiceTokenRoleUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NewServiceTokenScope.
+const (
+	NewServiceTokenScopeRead  NewServiceTokenScope = "read"
+	NewServiceTokenScopeWrite NewServiceTokenScope = "write"
+)
+
+// Valid indicates whether the value is a known member of the NewServiceTokenScope enum.
+func (e NewServiceTokenScope) Valid() bool {
+	switch e {
+	case NewServiceTokenScopeRead:
+		return true
+	case NewServiceTokenScopeWrite:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for NormalizedAlertSeverity.
 const (
 	Critical NormalizedAlertSeverity = "critical"
@@ -331,6 +421,78 @@ func (e RotationType) Valid() bool {
 	}
 }
 
+// Defines values for ServiceTokenRole.
+const (
+	ServiceTokenRoleAdmin ServiceTokenRole = "admin"
+	ServiceTokenRoleUser  ServiceTokenRole = "user"
+)
+
+// Valid indicates whether the value is a known member of the ServiceTokenRole enum.
+func (e ServiceTokenRole) Valid() bool {
+	switch e {
+	case ServiceTokenRoleAdmin:
+		return true
+	case ServiceTokenRoleUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ServiceTokenScope.
+const (
+	ServiceTokenScopeRead  ServiceTokenScope = "read"
+	ServiceTokenScopeWrite ServiceTokenScope = "write"
+)
+
+// Valid indicates whether the value is a known member of the ServiceTokenScope enum.
+func (e ServiceTokenScope) Valid() bool {
+	switch e {
+	case ServiceTokenScopeRead:
+		return true
+	case ServiceTokenScopeWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ServiceTokenCreateRole.
+const (
+	ServiceTokenCreateRoleAdmin ServiceTokenCreateRole = "admin"
+	ServiceTokenCreateRoleUser  ServiceTokenCreateRole = "user"
+)
+
+// Valid indicates whether the value is a known member of the ServiceTokenCreateRole enum.
+func (e ServiceTokenCreateRole) Valid() bool {
+	switch e {
+	case ServiceTokenCreateRoleAdmin:
+		return true
+	case ServiceTokenCreateRoleUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ServiceTokenCreateScope.
+const (
+	ServiceTokenCreateScopeRead  ServiceTokenCreateScope = "read"
+	ServiceTokenCreateScopeWrite ServiceTokenCreateScope = "write"
+)
+
+// Valid indicates whether the value is a known member of the ServiceTokenCreateScope enum.
+func (e ServiceTokenCreateScope) Valid() bool {
+	switch e {
+	case ServiceTokenCreateScopeRead:
+		return true
+	case ServiceTokenCreateScopeWrite:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TeamMemberRole.
 const (
 	TeamMemberRoleManager TeamMemberRole = "manager"
@@ -423,19 +585,40 @@ func (e UserUpdateRole) Valid() bool {
 
 // ApiToken defines model for ApiToken.
 type ApiToken struct {
-	CreatedAt time.Time          `json:"created_at"`
+	CreatedAt time.Time `json:"created_at"`
+
+	// ExpiresAt From then on the token is refused. Absent if it has no end.
+	ExpiresAt *time.Time         `json:"expires_at,omitempty"`
 	Id        openapi_types.UUID `json:"id"`
-	Name      string             `json:"name"`
+
+	// LastUsedAt To the minute. Absent if nobody has used it.
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	Name       string     `json:"name"`
 
 	// Prefix How the token begins, to tell tokens apart.
 	Prefix string `json:"prefix"`
+
+	// Scope With read, every change is refused with 403. With write, the token can also read.
+	Scope ApiTokenScope `json:"scope"`
 }
+
+// ApiTokenScope With read, every change is refused with 403. With write, the token can also read.
+type ApiTokenScope string
 
 // ApiTokenCreate defines model for ApiTokenCreate.
 type ApiTokenCreate struct {
+	// ExpiresAt From then on the token is refused. Must be in the future. Without it, the token has no end.
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+
 	// Name What the token is for. At most 80 characters.
 	Name string `json:"name"`
+
+	// Scope With read, every change is refused with 403. The default is write.
+	Scope *ApiTokenCreateScope `json:"scope,omitempty"`
 }
+
+// ApiTokenCreateScope With read, every change is refused with 403. The default is write.
+type ApiTokenCreateScope string
 
 // ApiTokenList defines model for ApiTokenList.
 type ApiTokenList struct {
@@ -1022,16 +1205,25 @@ type MappingTestResult struct {
 
 // NewApiToken defines model for NewApiToken.
 type NewApiToken struct {
-	CreatedAt time.Time          `json:"created_at"`
+	CreatedAt time.Time `json:"created_at"`
+
+	// ExpiresAt From then on the token is refused. Absent if it has no end.
+	ExpiresAt *time.Time         `json:"expires_at,omitempty"`
 	Id        openapi_types.UUID `json:"id"`
 	Name      string             `json:"name"`
 
 	// Prefix How the token begins, to tell tokens apart.
 	Prefix string `json:"prefix"`
 
+	// Scope With read, every change is refused with 403. With write, the token can also read.
+	Scope NewApiTokenScope `json:"scope"`
+
 	// Token Send it as `Authorization: Bearer <token>`.
 	Token string `json:"token"`
 }
+
+// NewApiTokenScope With read, every change is refused with 403. With write, the token can also read.
+type NewApiTokenScope string
 
 // NewIntegrationToken defines model for NewIntegrationToken.
 type NewIntegrationToken struct {
@@ -1047,6 +1239,34 @@ type NewIntegrationToken struct {
 	// Token The secret that the source sends.
 	Token string `json:"token"`
 }
+
+// NewServiceToken defines model for NewServiceToken.
+type NewServiceToken struct {
+	CreatedAt time.Time `json:"created_at"`
+
+	// ExpiresAt From then on the token is refused. Absent if it has no end.
+	ExpiresAt *time.Time         `json:"expires_at,omitempty"`
+	Id        openapi_types.UUID `json:"id"`
+	Name      string             `json:"name"`
+
+	// Prefix How the token begins, to tell tokens apart.
+	Prefix string `json:"prefix"`
+
+	// Role What the token may do, like the role of a user.
+	Role NewServiceTokenRole `json:"role"`
+
+	// Scope With read, every change is refused with 403. With write, the token can also read.
+	Scope NewServiceTokenScope `json:"scope"`
+
+	// Token Send it as `Authorization: Bearer <token>`.
+	Token string `json:"token"`
+}
+
+// NewServiceTokenRole What the token may do, like the role of a user.
+type NewServiceTokenRole string
+
+// NewServiceTokenScope With read, every change is refused with 403. With write, the token can also read.
+type NewServiceTokenScope string
 
 // NormalizedAlert defines model for NormalizedAlert.
 type NormalizedAlert struct {
@@ -1334,6 +1554,63 @@ type ServiceList struct {
 	NextCursor *string `json:"next_cursor,omitempty"`
 }
 
+// ServiceToken defines model for ServiceToken.
+type ServiceToken struct {
+	CreatedAt time.Time `json:"created_at"`
+
+	// ExpiresAt From then on the token is refused. Absent if it has no end.
+	ExpiresAt *time.Time         `json:"expires_at,omitempty"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// LastUsedAt To the minute. Absent if nobody has used it.
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	Name       string     `json:"name"`
+
+	// Prefix How the token begins, to tell tokens apart.
+	Prefix string `json:"prefix"`
+
+	// Role What the token may do, like the role of a user.
+	Role ServiceTokenRole `json:"role"`
+
+	// Scope With read, every change is refused with 403. With write, the token can also read.
+	Scope ServiceTokenScope `json:"scope"`
+}
+
+// ServiceTokenRole What the token may do, like the role of a user.
+type ServiceTokenRole string
+
+// ServiceTokenScope With read, every change is refused with 403. With write, the token can also read.
+type ServiceTokenScope string
+
+// ServiceTokenCreate defines model for ServiceTokenCreate.
+type ServiceTokenCreate struct {
+	// ExpiresAt From then on the token is refused. Must be in the future. Without it, the token has no end.
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+
+	// Name What the token is for. At most 80 characters.
+	Name string `json:"name"`
+
+	// Role What the token may do, like the role of a user.
+	Role ServiceTokenCreateRole `json:"role"`
+
+	// Scope With read, every change is refused with 403. The default is write.
+	Scope *ServiceTokenCreateScope `json:"scope,omitempty"`
+}
+
+// ServiceTokenCreateRole What the token may do, like the role of a user.
+type ServiceTokenCreateRole string
+
+// ServiceTokenCreateScope With read, every change is refused with 403. The default is write.
+type ServiceTokenCreateScope string
+
+// ServiceTokenList defines model for ServiceTokenList.
+type ServiceTokenList struct {
+	Items []ServiceToken `json:"items"`
+
+	// NextCursor Pass it as `cursor` to get the next page. Absent on the last page.
+	NextCursor *string `json:"next_cursor,omitempty"`
+}
+
 // ServiceUpdate defines model for ServiceUpdate.
 type ServiceUpdate struct {
 	// Name Unique within the organization.
@@ -1611,6 +1888,9 @@ type ScheduleId = openapi_types.UUID
 // ServiceId defines model for ServiceId.
 type ServiceId = openapi_types.UUID
 
+// ServiceTokenId defines model for ServiceTokenId.
+type ServiceTokenId = openapi_types.UUID
+
 // TeamId defines model for TeamId.
 type TeamId = openapi_types.UUID
 
@@ -1833,6 +2113,16 @@ type CreateOverrideParams struct {
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
+// ListServiceTokensParams defines parameters for ListServiceTokens.
+type ListServiceTokensParams struct {
+	// Cursor Opaque position returned as `next_cursor` by the previous page. Omit
+	// it to get the first page. A client must not build or change a cursor.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Maximum number of items in the page. The default and the maximum are proposals.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // ListServicesParams defines parameters for ListServices.
 type ListServicesParams struct {
 	// Cursor Opaque position returned as `next_cursor` by the previous page. Omit
@@ -2010,6 +2300,9 @@ type UpdateScheduleJSONRequestBody = ScheduleUpdate
 // CreateOverrideJSONRequestBody defines body for CreateOverride for application/json ContentType.
 type CreateOverrideJSONRequestBody = OverrideCreate
 
+// CreateServiceTokenJSONRequestBody defines body for CreateServiceToken for application/json ContentType.
+type CreateServiceTokenJSONRequestBody = ServiceTokenCreate
+
 // CreateServiceJSONRequestBody defines body for CreateService for application/json ContentType.
 type CreateServiceJSONRequestBody = ServiceCreate
 
@@ -2121,7 +2414,7 @@ type ClientInterface interface {
 
 	// CreateApiTokenWithBody Create an API token for yourself
 	//
-	// The token can do what you can do, and has no end yet. It needs a
+	// The token can do what you can do, within its scope. It needs a
 	// session: a token cannot create another one. Takes no
 	// `Idempotency-Key`: the server does not store the token, so it could
 	// not repeat the answer.
@@ -2133,7 +2426,7 @@ type ClientInterface interface {
 
 	// CreateApiToken Create an API token for yourself
 	//
-	// The token can do what you can do, and has no end yet. It needs a
+	// The token can do what you can do, within its scope. It needs a
 	// session: a token cannot create another one. Takes no
 	// `Idempotency-Key`: the server does not store the token, so it could
 	// not repeat the answer.
@@ -2636,6 +2929,44 @@ type ClientInterface interface {
 	// Corresponds with DELETE /schedules/{schedule_id}/overrides/{override_id} (the `DeleteOverride` operationId).
 	DeleteOverride(ctx context.Context, scheduleId ScheduleId, overrideId OverrideId, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListServiceTokens List the service tokens
+	//
+	// Corresponds with GET /service_tokens (the `ListServiceTokens` operationId).
+	ListServiceTokens(ctx context.Context, params *ListServiceTokensParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateServiceTokenWithBody Create a token for a service
+	//
+	// The token belongs to the organization and not to a person, so it
+	// stays when somebody leaves. It can do what its role can do, within
+	// its scope, but nothing that needs a person. It needs a session: a token cannot create another one. Takes no
+	// `Idempotency-Key`: the server does not store the token, so it could
+	// not repeat the answer.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /service_tokens (the `CreateServiceToken` operationId).
+	CreateServiceTokenWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateServiceToken Create a token for a service
+	//
+	// The token belongs to the organization and not to a person, so it
+	// stays when somebody leaves. It can do what its role can do, within
+	// its scope, but nothing that needs a person. It needs a session: a token cannot create another one. Takes no
+	// `Idempotency-Key`: the server does not store the token, so it could
+	// not repeat the answer.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /service_tokens (the `CreateServiceToken` operationId).
+	CreateServiceToken(ctx context.Context, body CreateServiceTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteServiceToken Revoke a service token
+	//
+	// The next request with the token is refused.
+	//
+	// Corresponds with DELETE /service_tokens/{service_token_id} (the `DeleteServiceToken` operationId).
+	DeleteServiceToken(ctx context.Context, serviceTokenId ServiceTokenId, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListServices List services
 	//
 	// Returns the services of the organization, ordered by name, one page at a time.
@@ -2945,7 +3276,7 @@ func (c *Client) ListApiTokens(ctx context.Context, params *ListApiTokensParams,
 
 // CreateApiTokenWithBody Create an API token for yourself
 //
-// The token can do what you can do, and has no end yet. It needs a
+// The token can do what you can do, within its scope. It needs a
 // session: a token cannot create another one. Takes no
 // `Idempotency-Key`: the server does not store the token, so it could
 // not repeat the answer.
@@ -2967,7 +3298,7 @@ func (c *Client) CreateApiTokenWithBody(ctx context.Context, contentType string,
 
 // CreateApiToken Create an API token for yourself
 //
-// The token can do what you can do, and has no end yet. It needs a
+// The token can do what you can do, within its scope. It needs a
 // session: a token cannot create another one. Takes no
 // `Idempotency-Key`: the server does not store the token, so it could
 // not repeat the answer.
@@ -4030,6 +4361,84 @@ func (c *Client) CreateOverride(ctx context.Context, scheduleId ScheduleId, para
 // Corresponds with DELETE /schedules/{schedule_id}/overrides/{override_id} (the `DeleteOverride` operationId).
 func (c *Client) DeleteOverride(ctx context.Context, scheduleId ScheduleId, overrideId OverrideId, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDeleteOverrideRequest(c.Server, scheduleId, overrideId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListServiceTokens List the service tokens
+//
+// Corresponds with GET /service_tokens (the `ListServiceTokens` operationId).
+func (c *Client) ListServiceTokens(ctx context.Context, params *ListServiceTokensParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListServiceTokensRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateServiceTokenWithBody Create a token for a service
+//
+// The token belongs to the organization and not to a person, so it
+// stays when somebody leaves. It can do what its role can do, within
+// its scope, but nothing that needs a person. It needs a session: a token cannot create another one. Takes no
+// `Idempotency-Key`: the server does not store the token, so it could
+// not repeat the answer.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /service_tokens (the `CreateServiceToken` operationId).
+func (c *Client) CreateServiceTokenWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateServiceTokenRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateServiceToken Create a token for a service
+//
+// The token belongs to the organization and not to a person, so it
+// stays when somebody leaves. It can do what its role can do, within
+// its scope, but nothing that needs a person. It needs a session: a token cannot create another one. Takes no
+// `Idempotency-Key`: the server does not store the token, so it could
+// not repeat the answer.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /service_tokens (the `CreateServiceToken` operationId).
+func (c *Client) CreateServiceToken(ctx context.Context, body CreateServiceTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateServiceTokenRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteServiceToken Revoke a service token
+//
+// The next request with the token is refused.
+//
+// Corresponds with DELETE /service_tokens/{service_token_id} (the `DeleteServiceToken` operationId).
+func (c *Client) DeleteServiceToken(ctx context.Context, serviceTokenId ServiceTokenId, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteServiceTokenRequest(c.Server, serviceTokenId)
 	if err != nil {
 		return nil, err
 	}
@@ -6688,6 +7097,146 @@ func NewDeleteOverrideRequest(server string, scheduleId ScheduleId, overrideId O
 	return req, nil
 }
 
+// NewListServiceTokensRequest constructs an http.Request for the ListServiceTokens method
+func NewListServiceTokensRequest(server string, params *ListServiceTokensParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/service_tokens"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateServiceTokenRequest calls the generic CreateServiceToken builder with application/json body
+func NewCreateServiceTokenRequest(server string, body CreateServiceTokenJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateServiceTokenRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateServiceTokenRequestWithBody constructs an http.Request for the CreateServiceToken method, with any body, and a specified content type
+func NewCreateServiceTokenRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/service_tokens"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteServiceTokenRequest constructs an http.Request for the DeleteServiceToken method
+func NewDeleteServiceTokenRequest(server string, serviceTokenId ServiceTokenId) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "service_token_id", serviceTokenId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/service_tokens/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListServicesRequest constructs an http.Request for the ListServices method
 func NewListServicesRequest(server string, params *ListServicesParams) (*http.Request, error) {
 	var err error
@@ -7999,7 +8548,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateApiTokenWithBodyWithResponse Create an API token for yourself
 	//
-	// The token can do what you can do, and has no end yet. It needs a
+	// The token can do what you can do, within its scope. It needs a
 	// session: a token cannot create another one. Takes no
 	// `Idempotency-Key`: the server does not store the token, so it could
 	// not repeat the answer.
@@ -8011,7 +8560,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateApiTokenWithResponse Create an API token for yourself
 	//
-	// The token can do what you can do, and has no end yet. It needs a
+	// The token can do what you can do, within its scope. It needs a
 	// session: a token cannot create another one. Takes no
 	// `Idempotency-Key`: the server does not store the token, so it could
 	// not repeat the answer.
@@ -8553,6 +9102,48 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with DELETE /schedules/{schedule_id}/overrides/{override_id} (the `DeleteOverride` operationId).
 	DeleteOverrideWithResponse(ctx context.Context, scheduleId ScheduleId, overrideId OverrideId, reqEditors ...RequestEditorFn) (*DeleteOverrideResponse, error)
+
+	// ListServiceTokensWithResponse List the service tokens
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /service_tokens (the `ListServiceTokens` operationId).
+	ListServiceTokensWithResponse(ctx context.Context, params *ListServiceTokensParams, reqEditors ...RequestEditorFn) (*ListServiceTokensResponse, error)
+
+	// CreateServiceTokenWithBodyWithResponse Create a token for a service
+	//
+	// The token belongs to the organization and not to a person, so it
+	// stays when somebody leaves. It can do what its role can do, within
+	// its scope, but nothing that needs a person. It needs a session: a token cannot create another one. Takes no
+	// `Idempotency-Key`: the server does not store the token, so it could
+	// not repeat the answer.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /service_tokens (the `CreateServiceToken` operationId).
+	CreateServiceTokenWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateServiceTokenResponse, error)
+
+	// CreateServiceTokenWithResponse Create a token for a service
+	//
+	// The token belongs to the organization and not to a person, so it
+	// stays when somebody leaves. It can do what its role can do, within
+	// its scope, but nothing that needs a person. It needs a session: a token cannot create another one. Takes no
+	// `Idempotency-Key`: the server does not store the token, so it could
+	// not repeat the answer.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /service_tokens (the `CreateServiceToken` operationId).
+	CreateServiceTokenWithResponse(ctx context.Context, body CreateServiceTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateServiceTokenResponse, error)
+
+	// DeleteServiceTokenWithResponse Revoke a service token
+	//
+	// The next request with the token is refused.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /service_tokens/{service_token_id} (the `DeleteServiceToken` operationId).
+	DeleteServiceTokenWithResponse(ctx context.Context, serviceTokenId ServiceTokenId, reqEditors ...RequestEditorFn) (*DeleteServiceTokenResponse, error)
 
 	// ListServicesWithResponse List services
 	//
@@ -12884,6 +13475,297 @@ func (r DeleteOverrideResponse) ContentType() string {
 	return ""
 }
 
+// ListServiceTokensResponse429Headers the declared response headers of an HTTP 429 response for ListServiceTokens
+type ListServiceTokensResponse429Headers struct {
+	RetryAfter *int32
+}
+
+// ListServiceTokensResponse503Headers the declared response headers of an HTTP 503 response for ListServiceTokens
+type ListServiceTokensResponse503Headers struct {
+	RetryAfter *int32
+}
+
+type ListServiceTokensResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ServiceTokenList
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *TooManyRequests
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *ServiceUnavailable
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *ListServiceTokensResponse429Headers
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *ListServiceTokensResponse503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListServiceTokensResponse) GetJSON200() *ServiceTokenList {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ListServiceTokensResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r ListServiceTokensResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r ListServiceTokensResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r ListServiceTokensResponse) GetApplicationproblemJSON429() *TooManyRequests {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r ListServiceTokensResponse) GetApplicationproblemJSON503() *ServiceUnavailable {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ListServiceTokensResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListServiceTokensResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListServiceTokensResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListServiceTokensResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// CreateServiceTokenResponse201Headers the declared response headers of an HTTP 201 response for CreateServiceToken
+type CreateServiceTokenResponse201Headers struct {
+	CacheControl *string
+}
+
+// CreateServiceTokenResponse429Headers the declared response headers of an HTTP 429 response for CreateServiceToken
+type CreateServiceTokenResponse429Headers struct {
+	RetryAfter *int32
+}
+
+// CreateServiceTokenResponse503Headers the declared response headers of an HTTP 503 response for CreateServiceToken
+type CreateServiceTokenResponse503Headers struct {
+	RetryAfter *int32
+}
+
+type CreateServiceTokenResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *NewServiceToken
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *ContentTooLarge
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *UnprocessableContent
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *TooManyRequests
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *ServiceUnavailable
+	// Headers201 the parsed response headers for an HTTP 201 response
+	Headers201 *CreateServiceTokenResponse201Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *CreateServiceTokenResponse429Headers
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *CreateServiceTokenResponse503Headers
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateServiceTokenResponse) GetJSON201() *NewServiceToken {
+	return r.JSON201
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r CreateServiceTokenResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r CreateServiceTokenResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r CreateServiceTokenResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r CreateServiceTokenResponse) GetApplicationproblemJSON413() *ContentTooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r CreateServiceTokenResponse) GetApplicationproblemJSON422() *UnprocessableContent {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r CreateServiceTokenResponse) GetApplicationproblemJSON429() *TooManyRequests {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r CreateServiceTokenResponse) GetApplicationproblemJSON503() *ServiceUnavailable {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateServiceTokenResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateServiceTokenResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateServiceTokenResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateServiceTokenResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// DeleteServiceTokenResponse429Headers the declared response headers of an HTTP 429 response for DeleteServiceToken
+type DeleteServiceTokenResponse429Headers struct {
+	RetryAfter *int32
+}
+
+// DeleteServiceTokenResponse503Headers the declared response headers of an HTTP 503 response for DeleteServiceToken
+type DeleteServiceTokenResponse503Headers struct {
+	RetryAfter *int32
+}
+
+type DeleteServiceTokenResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *TooManyRequests
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *ServiceUnavailable
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *DeleteServiceTokenResponse429Headers
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *DeleteServiceTokenResponse503Headers
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r DeleteServiceTokenResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r DeleteServiceTokenResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r DeleteServiceTokenResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r DeleteServiceTokenResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r DeleteServiceTokenResponse) GetApplicationproblemJSON429() *TooManyRequests {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r DeleteServiceTokenResponse) GetApplicationproblemJSON503() *ServiceUnavailable {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteServiceTokenResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteServiceTokenResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteServiceTokenResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteServiceTokenResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // ListServicesResponse429Headers the declared response headers of an HTTP 429 response for ListServices
 type ListServicesResponse429Headers struct {
 	RetryAfter *int32
@@ -15513,7 +16395,7 @@ func (c *ClientWithResponses) ListApiTokensWithResponse(ctx context.Context, par
 
 // CreateApiTokenWithBodyWithResponse Create an API token for yourself
 //
-// The token can do what you can do, and has no end yet. It needs a
+// The token can do what you can do, within its scope. It needs a
 // session: a token cannot create another one. Takes no
 // `Idempotency-Key`: the server does not store the token, so it could
 // not repeat the answer.
@@ -15531,7 +16413,7 @@ func (c *ClientWithResponses) CreateApiTokenWithBodyWithResponse(ctx context.Con
 
 // CreateApiTokenWithResponse Create an API token for yourself
 //
-// The token can do what you can do, and has no end yet. It needs a
+// The token can do what you can do, within its scope. It needs a
 // session: a token cannot create another one. Takes no
 // `Idempotency-Key`: the server does not store the token, so it could
 // not repeat the answer.
@@ -16414,6 +17296,72 @@ func (c *ClientWithResponses) DeleteOverrideWithResponse(ctx context.Context, sc
 		return nil, err
 	}
 	return ParseDeleteOverrideResponse(rsp)
+}
+
+// ListServiceTokensWithResponse List the service tokens
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /service_tokens (the `ListServiceTokens` operationId).
+func (c *ClientWithResponses) ListServiceTokensWithResponse(ctx context.Context, params *ListServiceTokensParams, reqEditors ...RequestEditorFn) (*ListServiceTokensResponse, error) {
+	rsp, err := c.ListServiceTokens(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListServiceTokensResponse(rsp)
+}
+
+// CreateServiceTokenWithBodyWithResponse Create a token for a service
+//
+// The token belongs to the organization and not to a person, so it
+// stays when somebody leaves. It can do what its role can do, within
+// its scope, but nothing that needs a person. It needs a session: a token cannot create another one. Takes no
+// `Idempotency-Key`: the server does not store the token, so it could
+// not repeat the answer.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /service_tokens (the `CreateServiceToken` operationId).
+func (c *ClientWithResponses) CreateServiceTokenWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateServiceTokenResponse, error) {
+	rsp, err := c.CreateServiceTokenWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateServiceTokenResponse(rsp)
+}
+
+// CreateServiceTokenWithResponse Create a token for a service
+//
+// The token belongs to the organization and not to a person, so it
+// stays when somebody leaves. It can do what its role can do, within
+// its scope, but nothing that needs a person. It needs a session: a token cannot create another one. Takes no
+// `Idempotency-Key`: the server does not store the token, so it could
+// not repeat the answer.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /service_tokens (the `CreateServiceToken` operationId).
+func (c *ClientWithResponses) CreateServiceTokenWithResponse(ctx context.Context, body CreateServiceTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateServiceTokenResponse, error) {
+	rsp, err := c.CreateServiceToken(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateServiceTokenResponse(rsp)
+}
+
+// DeleteServiceTokenWithResponse Revoke a service token
+//
+// The next request with the token is refused.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /service_tokens/{service_token_id} (the `DeleteServiceToken` operationId).
+func (c *ClientWithResponses) DeleteServiceTokenWithResponse(ctx context.Context, serviceTokenId ServiceTokenId, reqEditors ...RequestEditorFn) (*DeleteServiceTokenResponse, error) {
+	rsp, err := c.DeleteServiceToken(ctx, serviceTokenId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteServiceTokenResponse(rsp)
 }
 
 // ListServicesWithResponse List services
@@ -20747,6 +21695,285 @@ func ParseDeleteOverrideResponse(rsp *http.Response) (*DeleteOverrideResponse, e
 		response.Headers429 = &headers
 	case rsp.StatusCode == 503:
 		var headers DeleteOverrideResponse503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseListServiceTokensResponse parses an HTTP response from a ListServiceTokensWithResponse call
+func ParseListServiceTokensResponse(rsp *http.Response) (*ListServiceTokensResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListServiceTokensResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ServiceTokenList
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest TooManyRequests
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers ListServiceTokensResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	case rsp.StatusCode == 503:
+		var headers ListServiceTokensResponse503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseCreateServiceTokenResponse parses an HTTP response from a CreateServiceTokenWithResponse call
+func ParseCreateServiceTokenResponse(rsp *http.Response) (*CreateServiceTokenResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateServiceTokenResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest NewServiceToken
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest ContentTooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest UnprocessableContent
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest TooManyRequests
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 201:
+		var headers CreateServiceTokenResponse201Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers201 = &headers
+	case rsp.StatusCode == 429:
+		var headers CreateServiceTokenResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	case rsp.StatusCode == 503:
+		var headers CreateServiceTokenResponse503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseDeleteServiceTokenResponse parses an HTTP response from a DeleteServiceTokenWithResponse call
+func ParseDeleteServiceTokenResponse(rsp *http.Response) (*DeleteServiceTokenResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteServiceTokenResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest TooManyRequests
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers DeleteServiceTokenResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	case rsp.StatusCode == 503:
+		var headers DeleteServiceTokenResponse503Headers
 		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
 			var value int32
 			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {

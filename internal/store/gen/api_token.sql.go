@@ -11,7 +11,7 @@ import (
 )
 
 const deleteAPIToken = `-- name: DeleteAPIToken :execrows
-DELETE FROM api_token WHERE organization_id = $1 AND user_id = $2 AND id = $3
+DELETE FROM api_token WHERE organization_id = $1 AND user_id = $2::uuid AND id = $3
 `
 
 type DeleteAPITokenParams struct {
@@ -28,48 +28,77 @@ func (q *Queries) DeleteAPIToken(ctx context.Context, arg DeleteAPITokenParams) 
 	return result.RowsAffected(), nil
 }
 
-const getUserOfAPIToken = `-- name: GetUserOfAPIToken :one
-SELECT u.organization_id, u.id, u.role, t.id AS token_id
-FROM api_token AS t
-JOIN users AS u ON u.organization_id = t.organization_id AND u.id = t.user_id
-WHERE t.token_hash = $1
+const deleteServiceToken = `-- name: DeleteServiceToken :execrows
+DELETE FROM api_token WHERE organization_id = $1 AND user_id IS NULL AND id = $2
 `
+
+type DeleteServiceTokenParams struct {
+	OrganizationID string
+	ID             string
+}
+
+func (q *Queries) DeleteServiceToken(ctx context.Context, arg DeleteServiceTokenParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteServiceToken, arg.OrganizationID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const getUserOfAPIToken = `-- name: GetUserOfAPIToken :one
+SELECT t.organization_id, t.id, t.user_id, coalesce(u.role, t.role)::text AS role, t.scope, t.last_used_at
+FROM api_token AS t
+LEFT JOIN users AS u ON u.organization_id = t.organization_id AND u.id = t.user_id
+WHERE t.token_hash = $1 AND (t.expires_at IS NULL OR t.expires_at > $2::timestamptz)
+`
+
+type GetUserOfAPITokenParams struct {
+	TokenHash []byte
+	Present   time.Time
+}
 
 type GetUserOfAPITokenRow struct {
 	OrganizationID string
 	ID             string
+	UserID         *string
 	Role           string
-	TokenID        string
+	Scope          string
+	LastUsedAt     *time.Time
 }
 
 // Runs before the organization is known: the token tells it.
-func (q *Queries) GetUserOfAPIToken(ctx context.Context, tokenHash []byte) (GetUserOfAPITokenRow, error) {
-	row := q.db.QueryRow(ctx, getUserOfAPIToken, tokenHash)
+func (q *Queries) GetUserOfAPIToken(ctx context.Context, arg GetUserOfAPITokenParams) (GetUserOfAPITokenRow, error) {
+	row := q.db.QueryRow(ctx, getUserOfAPIToken, arg.TokenHash, arg.Present)
 	var i GetUserOfAPITokenRow
 	err := row.Scan(
 		&i.OrganizationID,
 		&i.ID,
+		&i.UserID,
 		&i.Role,
-		&i.TokenID,
+		&i.Scope,
+		&i.LastUsedAt,
 	)
 	return i, err
 }
 
 const insertAPIToken = `-- name: InsertAPIToken :one
 
-INSERT INTO api_token (organization_id, id, user_id, name, token_prefix, token_hash, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING organization_id, id, user_id, name, token_prefix, token_hash, created_at
+INSERT INTO api_token (organization_id, id, user_id, role, name, scope, token_prefix, token_hash, created_at, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+RETURNING organization_id, id, user_id, name, token_prefix, token_hash, created_at, scope, role, expires_at, last_used_at
 `
 
 type InsertAPITokenParams struct {
 	OrganizationID string
 	ID             string
-	UserID         string
+	UserID         *string
+	Role           *string
 	Name           string
+	Scope          string
 	TokenPrefix    string
 	TokenHash      []byte
 	CreatedAt      time.Time
+	ExpiresAt      *time.Time
 }
 
 // SPDX-License-Identifier: Apache-2.0
@@ -78,10 +107,13 @@ func (q *Queries) InsertAPIToken(ctx context.Context, arg InsertAPITokenParams) 
 		arg.OrganizationID,
 		arg.ID,
 		arg.UserID,
+		arg.Role,
 		arg.Name,
+		arg.Scope,
 		arg.TokenPrefix,
 		arg.TokenHash,
 		arg.CreatedAt,
+		arg.ExpiresAt,
 	)
 	var i ApiToken
 	err := row.Scan(
@@ -92,13 +124,17 @@ func (q *Queries) InsertAPIToken(ctx context.Context, arg InsertAPITokenParams) 
 		&i.TokenPrefix,
 		&i.TokenHash,
 		&i.CreatedAt,
+		&i.Scope,
+		&i.Role,
+		&i.ExpiresAt,
+		&i.LastUsedAt,
 	)
 	return i, err
 }
 
 const listAPITokens = `-- name: ListAPITokens :many
-SELECT organization_id, id, user_id, name, token_prefix, token_hash, created_at FROM api_token
-WHERE organization_id = $1 AND user_id = $2 AND id::text > $3::text
+SELECT organization_id, id, user_id, name, token_prefix, token_hash, created_at, scope, role, expires_at, last_used_at FROM api_token
+WHERE organization_id = $1 AND user_id = $2::uuid AND id::text > $3::text
 ORDER BY id::text
 LIMIT $4
 `
@@ -132,6 +168,10 @@ func (q *Queries) ListAPITokens(ctx context.Context, arg ListAPITokensParams) ([
 			&i.TokenPrefix,
 			&i.TokenHash,
 			&i.CreatedAt,
+			&i.Scope,
+			&i.Role,
+			&i.ExpiresAt,
+			&i.LastUsedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -141,4 +181,72 @@ func (q *Queries) ListAPITokens(ctx context.Context, arg ListAPITokensParams) ([
 		return nil, err
 	}
 	return items, nil
+}
+
+const listServiceTokens = `-- name: ListServiceTokens :many
+SELECT organization_id, id, user_id, name, token_prefix, token_hash, created_at, scope, role, expires_at, last_used_at FROM api_token
+WHERE organization_id = $1 AND user_id IS NULL AND id::text > $2::text
+ORDER BY id::text
+LIMIT $3
+`
+
+type ListServiceTokensParams struct {
+	OrganizationID string
+	AfterID        string
+	MaxRows        int32
+}
+
+func (q *Queries) ListServiceTokens(ctx context.Context, arg ListServiceTokensParams) ([]ApiToken, error) {
+	rows, err := q.db.Query(ctx, listServiceTokens, arg.OrganizationID, arg.AfterID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ApiToken
+	for rows.Next() {
+		var i ApiToken
+		if err := rows.Scan(
+			&i.OrganizationID,
+			&i.ID,
+			&i.UserID,
+			&i.Name,
+			&i.TokenPrefix,
+			&i.TokenHash,
+			&i.CreatedAt,
+			&i.Scope,
+			&i.Role,
+			&i.ExpiresAt,
+			&i.LastUsedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const touchAPIToken = `-- name: TouchAPIToken :exec
+UPDATE api_token SET last_used_at = $3
+WHERE organization_id = $1 AND id = $2 AND (last_used_at IS NULL OR last_used_at <= $4)
+`
+
+type TouchAPITokenParams struct {
+	OrganizationID string
+	ID             string
+	LastUsedAt     *time.Time
+	LastUsedAt_2   *time.Time
+}
+
+// Many requests can come at once. Only the first of them writes.
+func (q *Queries) TouchAPIToken(ctx context.Context, arg TouchAPITokenParams) error {
+	_, err := q.db.Exec(ctx, touchAPIToken,
+		arg.OrganizationID,
+		arg.ID,
+		arg.LastUsedAt,
+		arg.LastUsedAt_2,
+	)
+	return err
 }

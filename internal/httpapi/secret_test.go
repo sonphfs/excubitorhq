@@ -26,6 +26,7 @@ var answersWithSecret = []string{
 	"applyConfiguration token",
 	"createApiToken token",
 	"createIntegrationToken token",
+	"createServiceToken token",
 	"createSession csrf_token",
 	"createTelegramLinkCode code",
 	"getOnCall code",

@@ -13,11 +13,15 @@ import (
 type ApiToken struct {
 	OrganizationID string
 	ID             string
-	UserID         string
+	UserID         *string
 	Name           string
 	TokenPrefix    string
 	TokenHash      []byte
 	CreatedAt      time.Time
+	Scope          string
+	Role           *string
+	ExpiresAt      *time.Time
+	LastUsedAt     *time.Time
 }
 
 type ChatChannel struct {

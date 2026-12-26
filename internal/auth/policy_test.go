@@ -38,3 +38,12 @@ func TestMayRespond(t *testing.T) {
 		}
 	}
 }
+
+func TestInScope(t *testing.T) {
+	t.Parallel()
+	for scope, want := range map[string][2]bool{"": {true, true}, "write": {true, true}, "read": {true, false}, "all": {false, false}} {
+		if got := [2]bool{InScope(scope, false), InScope(scope, true)}; got != want {
+			t.Errorf("%q may read and write: %v, want %v", scope, got, want)
+		}
+	}
+}

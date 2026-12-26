@@ -14,6 +14,7 @@ import (
 // Who can be the actor of an audit record.
 const (
 	ActorUser      = "user"
+	ActorService   = "service"   // a service token
 	ActorCommand   = "command"   // somebody with access to the database, through a command
 	ActorAnonymous = "anonymous" // a request that has not proven who sends it
 )

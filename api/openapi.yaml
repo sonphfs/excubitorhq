@@ -42,7 +42,7 @@ tags:
   - name: session
     description: Sign in and out with a password.
   - name: api_tokens
-    description: Tokens with which scripts act for a user.
+    description: Tokens with which scripts act for a user, or for a service that is no user.
   - name: teams
     description: Teams own services, schedules and escalation policies.
   - name: users
@@ -227,7 +227,7 @@ paths:
       x-permission: signed_in
       summary: Create an API token for yourself
       description: |
-        The token can do what you can do, and has no end yet. It needs a
+        The token can do what you can do, within its scope. It needs a
         session: a token cannot create another one. Takes no
         `Idempotency-Key`: the server does not store the token, so it could
         not repeat the answer.
@@ -272,6 +272,101 @@ paths:
       operationId: deleteApiToken
       x-permission: signed_in
       summary: Revoke one of your API tokens
+      description: The next request with the token is refused.
+      responses:
+        '204':
+          description: The token no longer works.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /service_tokens:
+    get:
+      tags: [api_tokens]
+      operationId: listServiceTokens
+      x-permission: admin
+      summary: List the service tokens
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: One page of tokens, without the tokens themselves.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceTokenList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags: [api_tokens]
+      operationId: createServiceToken
+      x-permission: admin
+      summary: Create a token for a service
+      description: |
+        The token belongs to the organization and not to a person, so it
+        stays when somebody leaves. It can do what its role can do, within
+        its scope, but nothing that needs a person. It needs a session: a token cannot create another one. Takes no
+        `Idempotency-Key`: the server does not store the token, so it could
+        not repeat the answer.
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceTokenCreate'
+      responses:
+        '201':
+          description: The new token. No other answer shows it again.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NewServiceToken'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/ContentTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /service_tokens/{service_token_id}:
+    parameters:
+      - $ref: '#/components/parameters/ServiceTokenId'
+    delete:
+      tags: [api_tokens]
+      operationId: deleteServiceToken
+      x-permission: admin
+      summary: Revoke a service token
       description: The next request with the token is refused.
       responses:
         '204':
@@ -2187,8 +2282,10 @@ components:
       type: http
       scheme: bearer
       description: |
-        API token of a user, sent as `Authorization: Bearer <token>`. The
-        token has a type prefix, is stored as a hash and can be revoked.
+        API token of a user or of a service, sent as `Authorization: Bearer
+        <token>`. The token has a type prefix, is stored as a hash and can
+        be revoked. It can have an end, and a token with the scope `read`
+        gets 403 for every change.
     integrationToken:
       type: http
       scheme: bearer
@@ -2201,6 +2298,13 @@ components:
   parameters:
     ApiTokenId:
       name: api_token_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ServiceTokenId:
+      name: service_token_id
       in: path
       required: true
       schema:
@@ -2461,7 +2565,7 @@ components:
   schemas:
     ApiToken:
       type: object
-      required: [id, name, prefix, created_at]
+      required: [id, name, scope, prefix, created_at]
       properties:
         id:
           type: string
@@ -2471,12 +2575,24 @@ components:
         prefix:
           type: string
           description: How the token begins, to tell tokens apart.
+        scope:
+          type: string
+          enum: [read, write]
+          description: 'With read, every change is refused with 403. With write, the token can also read.'
+        expires_at:
+          type: string
+          format: date-time
+          description: From then on the token is refused. Absent if it has no end.
         created_at:
           type: string
           format: date-time
-    NewApiToken:
+        last_used_at:
+          type: string
+          format: date-time
+          description: To the minute. Absent if nobody has used it.
+    ServiceToken:
       type: object
-      required: [id, name, prefix, created_at, token]
+      required: [id, name, role, scope, prefix, created_at]
       properties:
         id:
           type: string
@@ -2486,6 +2602,75 @@ components:
         prefix:
           type: string
           description: How the token begins, to tell tokens apart.
+        role:
+          type: string
+          enum: [admin, user]
+          description: 'What the token may do, like the role of a user.'
+        scope:
+          type: string
+          enum: [read, write]
+          description: 'With read, every change is refused with 403. With write, the token can also read.'
+        expires_at:
+          type: string
+          format: date-time
+          description: From then on the token is refused. Absent if it has no end.
+        created_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: string
+          format: date-time
+          description: To the minute. Absent if nobody has used it.
+    NewApiToken:
+      type: object
+      required: [id, name, scope, prefix, created_at, token]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        prefix:
+          type: string
+          description: How the token begins, to tell tokens apart.
+        scope:
+          type: string
+          enum: [read, write]
+          description: 'With read, every change is refused with 403. With write, the token can also read.'
+        expires_at:
+          type: string
+          format: date-time
+          description: From then on the token is refused. Absent if it has no end.
+        created_at:
+          type: string
+          format: date-time
+        token:
+          type: string
+          description: 'Send it as `Authorization: Bearer <token>`.'
+    NewServiceToken:
+      type: object
+      required: [id, name, role, scope, prefix, created_at, token]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        prefix:
+          type: string
+          description: How the token begins, to tell tokens apart.
+        role:
+          type: string
+          enum: [admin, user]
+          description: 'What the token may do, like the role of a user.'
+        scope:
+          type: string
+          enum: [read, write]
+          description: 'With read, every change is refused with 403. With write, the token can also read.'
+        expires_at:
+          type: string
+          format: date-time
+          description: From then on the token is refused. Absent if it has no end.
         created_at:
           type: string
           format: date-time
@@ -2514,6 +2699,14 @@ components:
         name:
           type: string
           description: What the token is for. At most 80 characters.
+        scope:
+          type: string
+          enum: [read, write]
+          description: 'With read, every change is refused with 403. The default is write.'
+        expires_at:
+          type: string
+          format: date-time
+          description: From then on the token is refused. Must be in the future. Without it, the token has no end.
     ApiTokenList:
       type: object
       required: [items]
@@ -2522,6 +2715,36 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ApiToken'
+        next_cursor:
+          type: string
+          description: Pass it as `cursor` to get the next page. Absent on the last page.
+    ServiceTokenCreate:
+      type: object
+      required: [name, role]
+      properties:
+        name:
+          type: string
+          description: What the token is for. At most 80 characters.
+        role:
+          type: string
+          enum: [admin, user]
+          description: 'What the token may do, like the role of a user.'
+        scope:
+          type: string
+          enum: [read, write]
+          description: 'With read, every change is refused with 403. The default is write.'
+        expires_at:
+          type: string
+          format: date-time
+          description: From then on the token is refused. Must be in the future. Without it, the token has no end.
+    ServiceTokenList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceToken'
         next_cursor:
           type: string
           description: Pass it as `cursor` to get the next page. Absent on the last page.

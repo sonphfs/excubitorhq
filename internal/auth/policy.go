@@ -41,6 +41,19 @@ func Allowed(p Permission, role, userID, ownerID string) bool {
 	}
 }
 
+// InScope says whether the scope of a token allows an operation that Allowed
+// lets its owner use. A session has no scope and may do everything.
+func InScope(scope string, writes bool) bool {
+	switch scope {
+	case "", "write":
+		return true
+	case "read":
+		return !writes
+	default:
+		return false
+	}
+}
+
 // MayRespond says whether a user may acknowledge, snooze or resolve an alert
 // group. Involved is true for the team that the group belongs to, and for
 // people whom it has paged.

@@ -41,6 +41,17 @@ A new password does not end the API tokens of the user, because scripts depend o
 
 The limit is counted in each process, so two replicas allow twice as many. Behind a proxy every client has the address of the proxy, unless `EXCUBITOR_TRUSTED_PROXIES` names it (EXC-357). Without that setting somebody who knows an email address can keep its owner from signing in for 15 minutes at a time. Running sessions are not affected.
 
+**API tokens, as built with EXC-376.** Both kinds start with `exc_api_`.
+
+| | Personal token | Service token |
+| --- | --- | --- |
+| Belongs to | A user, who creates and revokes it | The organization. Admins create and revoke it, and it stays when they leave |
+| May do | What the user may do at that moment | What its role (`admin` or `user`) may do, but nothing about the person who calls |
+| Scope | `read` refuses every operation that changes something. `write` can also read, and is the default | The same |
+| End | Optional. From then on the answer is 401 | The same |
+
+The time of the last use is kept to the minute, so that a busy token does not write its row with every request. A token without a scope or an end is allowed, because scripts of the alpha depend on it; whether an end should be required is open.
+
 **Permissions of the 2 roles, as built with EXC-228.** A proposal: the sources name no table.
 
 | Permission | Who | Operations |
@@ -74,7 +85,7 @@ The limit is counted in each process, so two replicas allow twice as many. Behin
 - Authorization is checked at one point from the start, so M3 changes the policy and not the structure.
 - The alpha has no web UI; sign-in at that stage protects the API and the CLI.
 - Teams that require single sign-on must wait for M1c. OIDC is needed only once the web UI serves a whole team.
-- Until M1b, API tokens have no scope and no expiry. This is stated in the alpha release notes.
+- In the alpha, API tokens have no scope and no expiry. This is stated in the alpha release notes. Tokens from that time keep the scope `write` and no end.
 - OIDC discovery and JWKS requests go through the SSRF-safe outbound client (ADR-0021, planned).
 - OIDC is never an add-on of a paid edition (see [ADR-0029](0029-license-and-contribution-terms.md)).
 

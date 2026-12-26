@@ -21,6 +21,9 @@ var permissions = map[string]auth.Permission{
 	"CreateTelegramLinkCode": auth.SignedIn,
 	"CreateApiToken":         auth.SignedIn,
 	"DeleteApiToken":         auth.SignedIn,
+	"ListServiceTokens":      auth.AdminOnly,
+	"CreateServiceToken":     auth.AdminOnly,
+	"DeleteServiceToken":     auth.AdminOnly,
 	"ListTeams":              auth.SignedIn,
 	"CreateTeam":             auth.AdminOnly,
 	"GetTeam":                auth.SignedIn,
@@ -75,12 +78,26 @@ var permissions = map[string]auth.Permission{
 	"ApplyConfiguration":     auth.AdminOnly,
 }
 
+// ofAUser lists the operations about the person who calls. A service token
+// stands for none. The others of this kind ask for a session.
+var ofAUser = map[string]bool{
+	"ListApiTokens":  true,
+	"DeleteApiToken": true,
+	"ChangePassword": true,
+}
+
 // authorize runs before every handler and asks the policy.
 func authorize(next gen.StrictHandlerFunc, operation string) gen.StrictHandlerFunc {
 	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		caller, _ := ctx.Value(callerKey).(Caller) // none in a sign-in
-		if !auth.Allowed(permissions[operation], caller.Role, caller.UserID, ownerOf(request)) {
+		if !auth.Allowed(permissions[operation], caller.Role, caller.id(), ownerOf(request)) {
 			return nil, forbidden(ctx)
+		}
+		if !auth.InScope(caller.scope, !safe(r.Method) && !changesNothing[operation]) {
+			return nil, newProblem(ctx, http.StatusForbidden, "read_only_token", "This API token can only read.")
+		}
+		if ofAUser[operation] && caller.UserID == "" {
+			return nil, newProblem(ctx, http.StatusForbidden, "user_required", "This is about the person who calls, and a service token is none.")
 		}
 		return next(ctx, w, r, request)
 	}
