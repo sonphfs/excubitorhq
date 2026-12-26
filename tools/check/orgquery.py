@@ -4,12 +4,13 @@
 
 Q1  organization_id is the first parameter of every query.
 Q2  Every table of a query is filtered by that parameter, or joined on
-    organization_id to a table that is.
+    organization_id to a table that is. An OR beside that condition would
+    undo it.
 Q3  The package store has no SQL outside of its query files.
 
 The check reads the text of the query, so it asks for a plain style: when a
 query names several tables, each one has an alias, and organization_id is
-written with the alias. It cannot see that a condition is undone by an OR.
+written with the alias.
 
 A query that must run before the organization is known has a line in
 ALLOWED with the reason (Q4).
@@ -47,6 +48,8 @@ COLUMN = r"(?:([a-z_]\w*)\.)?organization_id"
 FILTER = re.compile(rf"(?<![\w.@]){COLUMN}\s*=\s*{PARAMETER}|{PARAMETER}\s*=\s*{COLUMN}(?!\w)")
 JOINED = re.compile(r"(?<![\w.])([a-z_]\w*)\.organization_id\s*=\s*([a-z_]\w*)\.organization_id\b")
 INSERT = re.compile(rf"\binsert\s+into\s+(\w+)(?:\s+as\s+\w+)?\s*\(\s*(\w+)[^)]*\)\s*(?:values\s*\(|select\s+)\s*{PARAMETER}")
+WORD = re.compile(r"[()]|\w+")
+CLAUSES = {"where", "on", "join", "from", "group", "order", "having", "limit", "for", "union", "returning", "select", "set", "using"}
 ANY_PARAMETER = re.compile(r"@\w+|\$\d+|sqlc\.n?arg\(\s*\w+\s*\)")
 
 
@@ -56,6 +59,26 @@ def split(text):
     for mark, following in zip(marks, [*marks[1:], None]):
         body = text[mark.end():following.start() if following else len(text)]
         yield mark[1], text.count("\n", 0, mark.start()) + 1, body
+
+
+def undone(sql, match):
+    """Tell whether an OR stands beside a condition, in the same parentheses."""
+    before = [m[0] for m in WORD.finditer(sql, 0, match.start())][::-1]
+    after = [m[0] for m in WORD.finditer(sql, match.end())]
+    for words, opening, closing in ((before, ")", "("), (after, "(", ")")):
+        depth = 0
+        for word in words:
+            if word == opening:
+                depth += 1
+            elif word == closing:
+                depth -= 1
+                if depth < 0:
+                    break
+            elif depth == 0 and word in CLAUSES:
+                break
+            elif depth == 0 and word == "or":
+                return True
+    return False
 
 
 def problems_of(statement):
@@ -89,6 +112,10 @@ def problems_of(statement):
         if alias in tables:
             found.append(f"uses the name {alias} for two tables; give each its own alias (Q2)")
         tables[alias] = table
+
+    for match in (*FILTER.finditer(sql), *JOINED.finditer(sql)):
+        if undone(sql, match):
+            found.append(f"undoes {match[0]} with an OR; put the OR in parentheses (Q2)")
 
     safe = set()
     for match in FILTER.finditer(sql):
