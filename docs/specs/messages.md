@@ -2,7 +2,7 @@
 
 This page specifies the messages Excubitor sends on Telegram and by email in the first alpha: their content, the buttons, what a message looks like after a button is pressed, the error answers, and what happens when a user who is not linked presses a button. It prepares backlog task EXC-211 (milestone M1a).
 
-> **Status: design phase, Proposed, 2026-12-24.** The code sends a plain text with the title and the time only (EXC-113), not yet these templates, and no message has been sent to a real chat. EXC-211 requires that the message templates are approved by 2 design partner teams. That approval has not happened: no design partner team has been recruited yet (EXC-051). Until it happens, every wording, layout, button label, limit and duration on this page is a proposal. Statements about the Telegram Bot API are written from existing knowledge and must be checked against the official documentation and in the spike of EXC-210.
+> **Status: design phase, Proposed, 2026-12-24.** The code words the Telegram messages of a new page, a step, a skipped step and an unclaimed alert like the templates below, except for the line Team, the reason lines of T2 and T3, and times in the zone of the recipient, which do not exist yet. Emails are worded but not sent (EXC-217). No message has been sent to a real chat. EXC-211 requires that the message templates are approved by 2 design partner teams. That approval has not happened: no design partner team has been recruited yet (EXC-051). Until it happens, every wording, layout, button label, limit and duration on this page is a proposal. Statements about the Telegram Bot API are written from existing knowledge and must be checked against the official documentation and in the spike of EXC-210.
 
 Sources: requirement B6 in the [system analysis](../../system-analysis.md); [ADR-0018](../adr/0018-chat-model-telegram-and-slack.md) (chat model); [ADR-0016](../adr/0016-expression-language-and-sandbox.md) (no user-written templates); [ADR-0030](../adr/0030-authentication-in-first-releases.md) (linked chat users); the [threat model](../threat-model.md); tasks EXC-211, EXC-214, EXC-215, EXC-216 and EXC-217 in the [backlog](../backlog.md). The behaviour behind each message is in the [escalation decision table](escalation-decision-table.md); its row codes (E01 to E36) are used below.
 
@@ -10,14 +10,14 @@ Sources: requirement B6 in the [system analysis](../../system-analysis.md); [ADR
 
 | Rule | Detail | Source |
 | --- | --- | --- |
-| Content is built in code | One function per channel builds each message from the normalized alert and the group state. Users choose fields through CEL mapping; they never write markup or a message template | EXC-216, ADR-0016 |
-| Alert data is untrusted | `title`, `labels` and every other value that comes from a payload is escaped for the channel before it is placed in a message | EXC-216, threat model |
+| Content is built in code | One function per channel builds each message from the normalized alert and the group state. Users choose fields through CEL mapping; they never write markup or a message template | EXC-216, [ADR-0017](../adr/0017-message-rendering-and-escaping.md) |
+| Alert data is untrusted | `title`, `labels` and every other value that comes from a payload is escaped for the channel before it is placed in a message. It stays on one line: line breaks become spaces, and characters that are invisible or change the direction of the text are dropped | EXC-216, threat model |
 | Length is cut | Every field has a maximum length, and so has the whole message. A cut field ends with ` [cut]` | EXC-216; the limits are Proposed |
 | A button carries no data | `callback_data` holds only an opaque 16-byte token that is looked up in the database | ADR-0018, EXC-215 |
 | A button press is not an identity | Every callback checks that `from.id` is linked in `chat_identity` and that the user has permission on the alert group | ADR-0018, EXC-215 |
 | Language | English only in M1a | Proposed. English and Vietnamese are a target for the UI in the system analysis; chat messages are not mentioned |
 | Times | Shown in the time zone of the recipient for a private chat and for email, and in the time zone of the team for a shared channel, always with the UTC offset | Proposed |
-| No link built from a payload | A message never turns payload text into a link, and link previews are turned off | EXC-216; the mechanism is Proposed |
+| No link built from a payload | A message never turns payload text into a link, and link previews are turned off | EXC-216, ADR-0017 |
 
 ## Where messages go
 
@@ -162,7 +162,7 @@ How it works (EXC-215): a change of the group marks its messages in the same tra
 - a message without buttons, because a later change is told in a new message;
 - a message in a private chat whose account has been unlinked since.
 
-Only the first line is replaced so far. The lines Returns to firing, Duration and Team below, and leaving out the line Escalation, follow with EXC-216.
+Only the first line is replaced so far. The lines Returns to firing, Duration and Team below, and leaving out the line Escalation, are still to be built.
 
 ### After an acknowledgement
 
@@ -322,12 +322,12 @@ Proposed email rules: the message has a plain text part and an HTML part with th
 | Channel | Rule | Status |
 | --- | --- | --- |
 | Telegram | Messages use the HTML parse mode. `&`, `<` and `>` in every field are escaped. The only tags in a message are the ones the function writes itself | "Telegram HTML" is in the threat model; the rest is EXC-216 |
-| Telegram | Values that come from a payload (`title`, label names and values) are placed inside a code element, so that Telegram does not turn `@name` into a mention or a URL into a link | Proposed, to be verified in EXC-216 with the 30 hostile payloads |
-| Telegram | Link previews are turned off on every message | Proposed |
+| Telegram | Values that come from a payload (`title`, label names and values) are placed inside a code element, so that Telegram does not turn `@name` into a mention or a URL into a link | EXC-216, tested with 30 hostile payloads against the fake Telegram. To be verified with a real client in EXC-210 |
+| Telegram | Link previews are turned off on every message | EXC-216 |
 | Email | The plain text part is not interpreted. In the HTML part every field is escaped and no field is placed in an attribute or a link | EXC-216 |
-| Email | Carriage returns and line feeds are removed from every value used in a header | Proposed |
+| Email | Carriage returns and line feeds are removed from every value used in a header | EXC-216 |
 
-Proposed length limits, counted in characters after escaping is accounted for:
+Proposed length limits. They are counted in characters of the text that people see, and the whole Telegram message in UTF-16 units, as Telegram does. If the message is still too long, labels are left out from the end, and then notes such as those of skipped steps:
 
 | Field | Limit |
 | --- | --- |
@@ -336,6 +336,7 @@ Proposed length limits, counted in characters after escaping is accounted for:
 | Label value | 120 |
 | Number of labels shown | 10, in alphabetical order of name, then `and <n> more` |
 | Service, team, schedule, policy and person names | 80 each |
+| A line of reasons, such as those of a skipped step | 500 |
 | Whole Telegram message | 3,500, under the platform limit of 4,096 that must be checked in EXC-210 |
 | Text of a button answer | 180, under the platform limit of 200 that must be checked in EXC-210 |
 | Email subject | 150 |

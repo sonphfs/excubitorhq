@@ -20,6 +20,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/app/ingest"
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/escalation"
+	"github.com/sonphfs/excubitorhq/internal/notify/notifytest"
 	"github.com/sonphfs/excubitorhq/internal/notify/telegram/faketelegram"
 	"github.com/sonphfs/excubitorhq/internal/platform/db/dbtest"
 	"github.com/sonphfs/excubitorhq/internal/store"
@@ -228,6 +229,29 @@ func TestRepeatedAlertsAreOneMessage(t *testing.T) {
 	for _, want := range []string{"FIRING critical", "RESOLVED critical", "The last one"} {
 		if len(got) != 3 || !strings.Contains(all, want) {
 			t.Errorf("%d messages, want 3 with %q:\n%s", len(got), want, all)
+		}
+	}
+}
+
+// AC-N17-01 on the real program, from the webhook to the chat.
+func TestHostilePayloadsReachTelegramAsText(t *testing.T) {
+	t.Parallel()
+	fake, telegramURL := startTelegram(t)
+	s := startServer(t, dbtest.New(t), telegramURL, "ingest,engine,notifier")
+	for _, text := range notifytest.Hostile {
+		payload, err := json.Marshal(map[string]any{"title": text, "labels": map[string]string{"text": text}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.sendAlert(t, string(payload))
+	}
+	for _, request := range waitForMessages(t, fake, len(notifytest.Hostile)) {
+		if request.Status != http.StatusOK || request.Shown == nil {
+			t.Errorf("Telegram refused %s", request.Body)
+			continue
+		}
+		if e := request.Shown.Entities; len(e) != 3 || e[0].Type != "bold" || e[1].Type != "code" || e[2].Type != "code" || strings.Count(request.Shown.Text, "\n") != 4 {
+			t.Errorf("people see %+v", *request.Shown)
 		}
 	}
 }

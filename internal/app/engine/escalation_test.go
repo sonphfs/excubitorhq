@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sonphfs/excubitorhq/internal/escalation"
+	"github.com/sonphfs/excubitorhq/internal/notify"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
@@ -36,8 +37,8 @@ func TestTheTextsOfAnEscalation(t *testing.T) {
 		{texts{}.Unclaimed(g, skipped), "UNCLAIMED critical\nDisk full\n\nNobody acknowledged. Policy Night ended in loop 2 of 2.\n" + reasons + about + "Alert group: g1"},
 		{texts{}.Unclaimed(deleted, nil), "UNCLAIMED critical\nDisk full\n\nNo escalation policy pages anybody for this alert.\n" + about + "Alert group: g1"},
 	} {
-		if tt.got != tt.want {
-			t.Errorf("text:\n%s\nwant\n%s", tt.got, tt.want)
+		if got := notify.Decode(tt.got).Text(); got != tt.want {
+			t.Errorf("text:\n%s\nwant\n%s", got, tt.want)
 		}
 	}
 }

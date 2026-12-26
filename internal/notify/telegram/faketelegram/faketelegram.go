@@ -28,6 +28,8 @@ type Request struct {
 	Method     string          `json:"method"` // for example sendMessage
 	Body       json.RawMessage `json:"body"`
 	Status     int             `json:"status"` // the answer; 0 if there was none
+	// Shown is what people see of a text that was sent.
+	Shown *Shown `json:"shown,omitempty"`
 }
 
 // Fault changes the answer to the next requests, except for getUpdates.
@@ -155,7 +157,7 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	fault := s.nextFault()
 
 	status, answer := s.answer(r.PathValue("method"), body, received, fault)
-	recorded := Request{ReceivedAt: received, Token: token, Method: r.PathValue("method"), Status: status}
+	recorded := Request{ReceivedAt: received, Token: token, Method: r.PathValue("method"), Status: status, Shown: shownIn(body)}
 	if json.Valid(body) {
 		recorded.Body = body
 	}
@@ -281,13 +283,15 @@ func (s *Server) answer(method string, body []byte, now time.Time, fault Fault) 
 		var m struct {
 			ChatID any    `json:"chat_id"`
 			Text   string `json:"text"`
+			Mode   string `json:"parse_mode"`
 			Markup markup `json:"reply_markup"`
 		}
 		if json.Unmarshal(body, &m) != nil || m.ChatID == nil {
 			return failure(http.StatusBadRequest, "Bad Request: chat_id is empty", 0)
 		}
-		if m.Text == "" {
-			return failure(http.StatusBadRequest, "Bad Request: message text is empty", 0)
+		shown, err := show(m.Text, m.Mode)
+		if err != nil {
+			return failure(http.StatusBadRequest, "Bad Request: "+err.Error(), 0)
 		}
 		if !m.Markup.valid() {
 			return failure(http.StatusBadRequest, "Bad Request: BUTTON_DATA_INVALID", 0)
@@ -297,7 +301,7 @@ func (s *Server) answer(method string, body []byte, now time.Time, fault Fault) 
 		id := s.lastID
 		s.mu.Unlock()
 		return success(map[string]any{
-			"message_id": id, "date": now.Unix(), "chat": map[string]any{"id": m.ChatID, "type": "private"}, "text": m.Text,
+			"message_id": id, "date": now.Unix(), "chat": map[string]any{"id": m.ChatID, "type": "private"}, "text": shown.Text,
 		})
 	case "answerCallbackQuery":
 		var m struct {
@@ -310,21 +314,42 @@ func (s *Server) answer(method string, body []byte, now time.Time, fault Fault) 
 		return success(true)
 	case "editMessageReplyMarkup", "editMessageText":
 		var m struct {
-			ChatID    any     `json:"chat_id"`
-			MessageID int     `json:"message_id"`
-			Text      *string `json:"text"`
-			Markup    markup  `json:"reply_markup"`
+			ChatID    any    `json:"chat_id"`
+			MessageID int    `json:"message_id"`
+			Text      string `json:"text"`
+			Mode      string `json:"parse_mode"`
+			Markup    markup `json:"reply_markup"`
 		}
 		s.mu.Lock()
 		last := s.lastID
 		s.mu.Unlock()
-		if json.Unmarshal(body, &m) != nil || m.ChatID == nil || method == "editMessageText" && (m.Text == nil || *m.Text == "") || m.MessageID < 1 || m.MessageID > last || !m.Markup.valid() {
+		if json.Unmarshal(body, &m) != nil || m.ChatID == nil || m.MessageID < 1 || m.MessageID > last || !m.Markup.valid() {
 			return failure(http.StatusBadRequest, "Bad Request: message to edit not found", 0)
+		}
+		if method == "editMessageText" {
+			if _, err := show(m.Text, m.Mode); err != nil {
+				return failure(http.StatusBadRequest, "Bad Request: "+err.Error(), 0)
+			}
 		}
 		return success(map[string]any{"message_id": m.MessageID})
 	default:
 		return failure(http.StatusNotFound, "Not Found", 0)
 	}
+}
+
+// shownIn returns nil for a request without a text that Telegram takes.
+func shownIn(body []byte) *Shown {
+	var m struct {
+		Text string `json:"text"`
+		Mode string `json:"parse_mode"`
+	}
+	if json.Unmarshal(body, &m) != nil {
+		return nil
+	}
+	if shown, err := show(m.Text, m.Mode); err == nil {
+		return &shown
+	}
+	return nil
 }
 
 type markup struct {

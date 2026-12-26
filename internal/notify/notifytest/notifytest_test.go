@@ -18,7 +18,7 @@ func TestChannel(t *testing.T) {
 	c := New(clock.NewFake(start))
 	broken := errors.New("broken")
 	c.FailNext(broken)
-	message := notify.Message{Recipient: "42", Text: "x"}
+	message := notify.Message{Recipient: "42", Content: notify.Plain("x")}
 
 	if _, err := c.Send(t.Context(), message); !errors.Is(err, broken) {
 		t.Errorf("first call: %v", err)
@@ -78,10 +78,10 @@ func TestTheFakeKeepsTheContract(t *testing.T) {
 				}
 				return id, err
 			}), Recipient: "42",
-			Delivered: func() (all []notify.Message) {
+			Delivered: func() (all []Delivered) {
 				for i, sent := range c.Sent() {
 					if !failed[i] {
-						all = append(all, sent.Message)
+						all = append(all, Delivered{sent.Recipient, sent.Content.Text()})
 					}
 				}
 				return all

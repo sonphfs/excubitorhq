@@ -173,8 +173,8 @@ func TestAnEscalationSurvivesAReplica(t *testing.T) {
 		for _, r := range c.Replicas {
 			for _, sent := range r.Channel.Sent() {
 				all = append(all, fmt.Sprint(sent.At.Sub(Start).Truncate(time.Minute).Minutes(), " ", sent.Recipient))
-				if !strings.HasPrefix(sent.Text, "FIRING critical\nthe disk is full\n\nStarted: 2027-01-04 09:00:00 UTC\nEvents: 1\nEscalation: step ") {
-					t.Errorf("text %q", sent.Text)
+				if !strings.HasPrefix(sent.Content.Text(), "FIRING critical\nthe disk is full\n\nStarted: 2027-01-04 09:00:00 UTC\nEvents: 1\nEscalation: step ") {
+					t.Errorf("text %q", sent.Content.Text())
 				}
 			}
 		}
@@ -195,7 +195,7 @@ func TestAnEscalationSurvivesAReplica(t *testing.T) {
 	var group string
 	for _, r := range c.Replicas {
 		for _, sent := range r.Channel.Sent() {
-			_, group, _ = strings.Cut(sent.Text, "Alert group: ")
+			_, group, _ = strings.Cut(sent.Content.Text(), "Alert group: ")
 		}
 	}
 	if done, err := c.Store.Acknowledge(t.Context(), store.Default.OrganizationID, group, users[1], c.Clock.Now()); err != nil || !done {
@@ -221,7 +221,7 @@ func TestAnAcknowledgementBeforeTheSend(t *testing.T) {
 	if len(sent) != 1 || c.Statuses(t) != "pending 1" {
 		t.Fatalf("%+v, %s", sent, c.Statuses(t))
 	}
-	_, group, _ := strings.Cut(sent[0].Text, "Alert group: ")
+	_, group, _ := strings.Cut(sent[0].Content.Text(), "Alert group: ")
 	if done, err := c.Store.Acknowledge(t.Context(), store.Default.OrganizationID, group, users[0], c.Clock.Now()); err != nil || !done {
 		t.Fatal(done, err)
 	}

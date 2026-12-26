@@ -10,10 +10,10 @@ import (
 	"time"
 )
 
-// Message is a finished text for one recipient of a channel.
+// Message is for one recipient of a channel.
 type Message struct {
 	Recipient string
-	Text      string
+	Content   Content
 	Buttons   [][]Button // rows below the text; a channel without buttons leaves them out
 	// Replaces is the identifier of a message that was sent before, and that
 	// becomes this one. Such a change makes no sound.

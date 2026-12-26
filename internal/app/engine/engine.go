@@ -15,6 +15,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/app"
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/expr"
+	"github.com/sonphfs/excubitorhq/internal/notify"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
@@ -147,12 +148,10 @@ func (e *Engine) read(ctx context.Context, event store.Event) (expr.Alert, error
 	return mapping.Read(ctx, event.Payload)
 }
 
-// message is a plain text. The layout of docs/specs/messages.md follows with
-// EXC-216.
+// message words the messages that belong to no escalation.
 func message(a expr.Alert, receivedAt time.Time) string {
-	var text strings.Builder
-	text.WriteString(strings.ToUpper(a.Status) + " " + a.Severity + "\n" + a.Title + "\n\n")
-	writeLabels(&text, a.Labels)
-	text.WriteString("Received: " + receivedAt.UTC().Format(timeFormat))
-	return text.String()
+	return notify.Content{
+		Head: strings.ToUpper(a.Status) + " " + a.Severity, Title: a.Title, Labels: notify.Labels(a.Labels),
+		More: []notify.Field{{Name: "Received", Value: receivedAt.UTC().Format(timeFormat)}},
+	}.Encode()
 }

@@ -274,7 +274,7 @@ func (s *scene) edits(t *testing.T) string {
 	all := s.Replicas[0].Channel.Edits()
 	var got []string
 	for _, e := range all[s.seen:] {
-		line, rest, _ := strings.Cut(e.Text, "\n")
+		line, rest, _ := strings.Cut(e.Content.Text(), "\n")
 		if !strings.HasPrefix(rest, "Disk is full\n\n") {
 			t.Errorf("the rest of the message has changed: %s", rest)
 		}

@@ -21,7 +21,7 @@ Numbers 0001 to 0028 follow the catalogue proposed by the architecture review, s
 
 ## Written ADRs
 
-Twenty-four decisions are written up. All are dated 2026-12-24 except ADR-0011, 2026-12-25.
+Twenty-five decisions are written up. All are dated 2026-12-24 except ADR-0011, 2026-12-25, and ADR-0017, 2026-12-26.
 
 | No. | Title | Decision in one line | Acceptance task | Milestone |
 | --- | --- | --- | --- | --- |
@@ -41,6 +41,7 @@ Twenty-four decisions are written up. All are dated 2026-12-24 except ADR-0011, 
 | [0014](0014-api-contract.md) | API contract | A subset of OpenAPI 3.1, RFC 9457 errors, cursor pagination, `Idempotency-Key` | EXC-115 | M0 |
 | [0015](0015-package-structure-and-dependency-rules.md) | Package structure and dependency rules | Modular monolith; pure core packages; import lint in CI | EXC-110 | M0 |
 | [0016](0016-expression-language-and-sandbox.md) | Expression language and sandbox | CEL with cost limits for mapping and routing; no user-written message templates | EXC-156 | M1a |
+| [0017](0017-message-rendering-and-escaping.md) | Message rendering and per-channel escaping | Messages stored without markup; one function per channel escapes them; payload text is marked as foreign | EXC-216 | M1a |
 | [0018](0018-chat-model-telegram-and-slack.md) | Chat model: Telegram and Slack | `go-telegram/bot`; long polling with a lease; Slack Socket Mode | EXC-210 | M1a |
 | [0020](0020-secret-and-token-management.md) | Secret and token management | Envelope encryption; tokens stored as hashes | EXC-100 | M0 |
 | [0025](0025-terraform-provider.md) | Terraform provider | Hand-written on `terraform-plugin-framework`; spec drift test | EXC-740 | M3 |
@@ -65,6 +66,7 @@ Some topics are part of a wider ADR. This table points to the right file.
 | Alert source integrations | [0032](0032-alert-source-integration-model.md) |
 | Minimum PostgreSQL version | [0001](0001-adr-process-and-baseline-versions.md) |
 | Template and expression language | [0016](0016-expression-language-and-sandbox.md) |
+| Message content and escaping | [0017](0017-message-rendering-and-escaping.md) |
 | Telegram library | [0018](0018-chat-model-telegram-and-slack.md) |
 | Terraform provider | [0025](0025-terraform-provider.md) |
 
@@ -74,7 +76,6 @@ These are listed in the catalogue but not written yet. The proposed decision is 
 
 | No. | Title | Proposed decision | Task | Milestone |
 | --- | --- | --- | --- | --- |
-| 0017 | Message rendering and per-channel escaping | Rendering functions in code; no raw markup from users | EXC-216 | M1a |
 | 0019 | Notification channel and provider interfaces | Channel and voice/SMS provider interfaces with a shared contract test | EXC-194, EXC-482 | M1a, M1c |
 | 0021 | Outbound call policy (SSRF protection) | One shared client; internal ranges blocked by default | EXC-665 | M2 |
 | 0022 | Self-monitoring and dead-man switch | Synthetic alert through the whole hot path every 30 seconds; heartbeat to an outside check | EXC-355 | M1b |

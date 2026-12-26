@@ -78,7 +78,7 @@ func (b *Bot) read(ctx context.Context, tx *store.Store, m telegram.Message) (fu
 	}
 	answer := func(text string) func(context.Context) error {
 		return func(ctx context.Context) error {
-			_, err := b.Telegram.Send(ctx, notify.Message{Recipient: account.ID, Text: text})
+			_, err := b.Telegram.Send(ctx, notify.Message{Recipient: account.ID, Content: notify.Plain(text)})
 			return err
 		}
 	}
