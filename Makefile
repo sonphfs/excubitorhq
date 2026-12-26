@@ -78,6 +78,7 @@ check:
 	python3 tools/check/quarantine.py
 	python3 tools/check/coverage_test.py
 	python3 tools/criticality/report_test.py
+	python3 tools/release/gates_test.py
 	python3 tools/release/trains_test.py
 	python3 tools/release/trains.py --check
 
