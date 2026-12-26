@@ -96,6 +96,14 @@ test:
 	$(GO) test -race -shuffle=on -coverprofile=coverage.out ./...
 	$(GO) tool cover -func=coverage.out
 
+# The state machine of an escalation: its scenarios and properties. It has to
+# stay fast enough to run after every change (EXC-384). Needs
+# EXCUBITOR_TEST_DATABASE_URL.
+.PHONY: test-escalation
+test-escalation:
+	$(GO) test -count=1 -timeout 5s ./internal/escalation
+	$(GO) test -count=1 -timeout 5s -run '^TestEscalation' ./internal/store
+
 # The development environment (docs/development.md). Needs Docker.
 dev-up dev-sample dev-logs dev-test dev-down dev-reset:
 	@./dev/dev.sh $(@:dev-%=%)

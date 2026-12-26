@@ -79,3 +79,7 @@ jobs:
           EXCUBITOR_TEST_PGBOUNCER_URL: postgres://postgres@localhost:6432/postgres?sslmode=disable
           EXCUBITOR_TEST_DATABASE_URL: postgres://postgres@localhost:5432/postgres?sslmode=disable
         run: make test
+      - name: Escalation scenarios in less than 5 seconds
+        env:
+          EXCUBITOR_TEST_DATABASE_URL: postgres://postgres@localhost:5432/postgres?sslmode=disable
+        run: make test-escalation
