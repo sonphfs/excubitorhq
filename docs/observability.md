@@ -2,7 +2,7 @@
 
 This page fixes how Excubitor (working name) names its metrics, which labels a metric may carry, which histogram buckets it uses and which fields every log line has. It is the conventions document of backlog task EXC-102. The hot path metrics listed here are the ones task EXC-267 implements on `/metrics` in milestone M1a.
 
-> **Status: Proposed, 2026-12-24. Design phase.** The log format, the health endpoints and the metrics of ingest, of the engine with its inbox and its timers, of the outbox, the notifier and its channels, of the chat and of the connection pools exist. The other metrics arrive in the next pull requests of EXC-267; the list `planned` in `internal/platform/obs/conventions_test.go` names them. Nothing is measured. Every bucket and threshold on this page is a proposal, and so is every metric that does not exist yet. The latency and throughput figures quoted from other documents are design targets, not results.
+> **Status: Proposed, 2026-12-24. Design phase.** The log format, the health endpoints and every metric of the section "Hot path metrics" exist (EXC-119, EXC-267). Nothing is measured. Every bucket and threshold on this page is a proposal. The latency and throughput figures quoted from other documents are design targets, not results.
 
 Related documents: the service level indicators come from [implementation-analysis.md](implementation-analysis.md) section 6.7 and the non-functional requirements of [system-analysis.md](../system-analysis.md#non-functional-requirements). The queues are described in [ADR-0003](adr/0003-hot-path-queue-on-domain-tables.md), [ADR-0005](adr/0005-leaderless-timers-and-periodic-work.md) and [ADR-0006](adr/0006-notification-delivery-semantics-and-idempotency-key.md); table, column and enumeration names follow [schema v0](design/schema-v0.md). Task codes such as EXC-102 refer to the [backlog](backlog.md).
 
@@ -154,7 +154,7 @@ Notes on the definitions:
 
 ## Hot path metrics
 
-This is the first table of hot path metrics. Task EXC-267 implements every row and has a test that compares the names and labels on `/metrics` with this table. Names, labels and bucket sets are proposals until that task is merged; a change found necessary during implementation is made on this page in the same pull request.
+This is the first table of hot path metrics. Task EXC-267 implemented every row, with a test that compares the names and labels on `/metrics` with this table. A change of a metric is made in the code and on this page in the same pull request.
 
 ### Ingest
 
@@ -217,7 +217,7 @@ This is the first table of hot path metrics. Task EXC-267 implements every row a
 | --- | --- | --- | --- | --- |
 | `excubitor_build_info` | gauge, always 1 | `version`, `go_version` | The running build | |
 | `excubitor_db_pool_connections` | gauge | `pool`, `state` | Connections of each role's pool (EXC-196) | |
-| `excubitor_db_pool_acquire_duration_seconds` | histogram | `pool` | Time waiting for a connection from the pool | `fast` |
+| `excubitor_db_pool_acquire_duration_seconds` | histogram | `pool` | Time a caller has waited for a connection from the pool, also if it got none | `fast` |
 
 ### Reserved for later tasks
 

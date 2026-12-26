@@ -29,20 +29,15 @@ var (
 	metricName = regexp.MustCompile(`^excubitor_(ingest|inbox|timer|outbox|notification|notifier|channel|chat|db|build)_[a-z0-9_]+$`)
 )
 
-// Metrics of the page that the server does not have yet (EXC-267). The list
-// only gets shorter.
-var planned = []string{
-	"excubitor_db_pool_acquire_duration_seconds",
-}
-
 // allRoles returns the metrics of a process with every role that has seen
 // each kind of event.
 func allRoles(t *testing.T) *Metrics {
 	t.Helper()
 	m := NewMetrics()
 	t.Cleanup(m.WatchPool("ingest", func() (int32, int32) { return 3, 2 }))
+	m.PoolAcquire("ingest")(time.Millisecond)
 	m.SetPartitions(true, 2)
-	m.ChatActionRefused("not_linked")
+	m.ChatRefusals()("not_linked")
 	m.Ingest().Answered(SourceGeneric, 202, time.Millisecond)
 	m.Ingest().Rejected(RejectedTooLarge)
 	m.Ingest().Committed(1)
@@ -70,12 +65,6 @@ type documented struct {
 
 func TestMetricsAreTheDocumentedOnes(t *testing.T) {
 	want := readPage(t)
-	for _, name := range planned {
-		if _, found := want[name]; !found {
-			t.Errorf("%s is planned, but not on the page", name)
-		}
-		delete(want, name)
-	}
 	kinds := map[dto.MetricType]string{dto.MetricType_COUNTER: "counter", dto.MetricType_GAUGE: "gauge", dto.MetricType_HISTOGRAM: "histogram"}
 	got := map[string]documented{}
 	for _, family := range gather(t, allRoles(t)) {
@@ -112,7 +101,7 @@ func TestMetricsAreTheDocumentedOnes(t *testing.T) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(got)) {
 		if _, found := want[name]; !found {
-			t.Errorf("%s is on /metrics, but not on the page, or it is still in the list of planned ones", name)
+			t.Errorf("%s is on /metrics, but not on the page", name)
 		}
 	}
 }
@@ -210,6 +199,10 @@ func TestAProcessReportsItsRolesOnly(t *testing.T) {
 	}
 	if !strings.Contains(scrape(m), `excubitor_db_pool_connections{pool="notifier",state="in_use"} 2`) {
 		t.Error("the pool is not reported")
+	}
+	m.PoolAcquire("notifier")(30 * time.Millisecond)
+	if !strings.Contains(scrape(m), `excubitor_db_pool_acquire_duration_seconds_bucket{pool="notifier",le="0.05"} 1`) {
+		t.Error("the wait for a connection is not reported")
 	}
 	stop()
 	if strings.Contains(scrape(m), "excubitor_db_pool_connections{") {

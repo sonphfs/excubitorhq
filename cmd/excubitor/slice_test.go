@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -350,6 +351,45 @@ func TestHealthAndMetricsAreInternal(t *testing.T) {
 			if status, body := get(t, "http://"+public+path); status != http.StatusNotFound && status != http.StatusUnauthorized || strings.Contains(body, "excubitor_") {
 				t.Errorf("%s on a public listener: status %d\n%s", path, status, body)
 			}
+		}
+	}
+}
+
+// AC-N10-01: one alert goes the whole way, and then every hot path metric of
+// the page is there. Package obs tests their types, labels and buckets.
+func TestEveryDocumentedMetricIsServed(t *testing.T) {
+	t.Parallel()
+	page, err := os.ReadFile("../../docs/observability.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, table, _ := strings.Cut(string(page), "\n## Hot path metrics\n")
+	table, _, _ = strings.Cut(table, "\n### Reserved for later tasks\n")
+	names := regexp.MustCompile("(?m)^\\| `(excubitor_[a-z_]+)` \\|").FindAllStringSubmatch(table, -1)
+	if len(names) < 20 {
+		t.Fatalf("only %d metrics found on the page", len(names))
+	}
+
+	fake, telegramURL := startTelegram(t)
+	s := startServer(t, dbtest.New(t), telegramURL, "ingest,engine,notifier,api")
+	s.sendAlert(t, `{"title":"Disk full"}`)
+	waitForMessages(t, fake, 1)
+	var body string
+	waitUntil(t, "the accepted message is counted", func() bool {
+		_, body = get(t, "http://"+s.internal+"/metrics")
+		return strings.Contains(body, `excubitor_channel_send_attempts_total{channel="telegram",result="accepted"} 1`+"\n")
+	})
+	for _, name := range names {
+		if !strings.Contains(body, "\n# TYPE "+name[1]+" ") {
+			t.Errorf("%s is on the page, but not on /metrics", name[1])
+		}
+	}
+	for _, sample := range []string{
+		`excubitor_ingest_requests_total{code="202",source="generic"} 1`,
+		`excubitor_db_pool_acquire_duration_seconds_count{pool="ingest"} `,
+	} {
+		if !strings.Contains(body, "\n"+sample) {
+			t.Errorf("/metrics has no %s", sample)
 		}
 	}
 }
