@@ -245,7 +245,7 @@ All three are off by default. The operator chooses the model, using an API key o
 | --- | --- |
 | N1 | A source that currently sends to PagerDuty only needs its URL and key changed to send to Excubitor, with no other changes to the configuration on the source side. |
 | N2 | A standalone Opsgenie capture tool ships in M0 (v0.1.0); the Grafana OnCall importer is a Must at beta; the importer for saved Opsgenie JSON is a Should at beta. |
-| N3 | A release passes only when every ChatOps action available in Slack is also available in Telegram. |
+| N3 | A release passes only when every row of the [table of ChatOps actions](docs/specs/chatops.md#actions-of-each-release) whose release has come works in Slack and in Telegram, or the table says what is different and why. |
 | N4 | Push to phones through self-hosted ntfy or Gotify, with no dependency on the project's relay. Grafana OnCall OSS users lost push when Grafana's relay was cut off. |
 | N5 | SMS and voice calls go through a provider interface, so that providers other than Twilio can be added in markets where Twilio's coverage is poor. |
 | N6 | A document in the repo commits that SSO, RBAC, the audit log, and Terraform will never move to a paid edition. |
