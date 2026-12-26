@@ -2,8 +2,8 @@
 #
 # Scans for known vulnerabilities, secrets and workflow mistakes on every
 # pull request, on main and daily (backlog tasks EXC-067 and EXC-063). Each
-# job calls the Makefile, which pins the version of the tool; osv-scanner is
-# pinned here.
+# job calls the Makefile, which pins the version of the tool; osv-scanner and
+# grype are pinned here.
 name: Security scan
 
 on:
@@ -73,3 +73,31 @@ jobs:
           chmod +x "$RUNNER_TEMP/osv-scanner"
       - name: Scan
         run: make osv-scan OSV_SCANNER="$RUNNER_TEMP/osv-scanner"
+
+  image:
+    name: Image (grype)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GRYPE_VERSION: 0.124.0
+      GRYPE_SHA256: eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install grype
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$RUNNER_TEMP/grype.tar.gz" \
+            "https://github.com/anchore/grype/releases/download/v${GRYPE_VERSION}/grype_${GRYPE_VERSION}_linux_amd64.tar.gz"
+          echo "${GRYPE_SHA256}  ${RUNNER_TEMP}/grype.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/grype.tar.gz" -C "$RUNNER_TEMP" grype
+      - name: Build the image
+        run: make image
+      - name: Scan
+        run: make image-scan GRYPE="$RUNNER_TEMP/grype"

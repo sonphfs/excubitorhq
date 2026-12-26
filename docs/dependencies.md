@@ -34,6 +34,7 @@ The list is in `tools/check/licenses.py`. The check recognizes a license by phra
 | Every license is on the list, and no module is replaced in `go.mod` | `make deps-check` | Go modules that the code or its tests import, on every released platform |
 | No known vulnerability in a changed dependency | Dependency review | What the pull request changes |
 | No known vulnerability, reachable or not | `make govulncheck`, `make osv-scan` | Everything, also once a day |
+| No known vulnerability of high severity in the container image of the server, with or without a fix | `make image image-scan` | The base image and the binary, also once a day. Not the PostgreSQL image, which the project does not build |
 
 The license check does not look at GitHub Actions, container images or tools that only run in CI. Nothing of them ends up in a release; their license is part of the review.
 

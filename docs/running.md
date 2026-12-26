@@ -18,6 +18,8 @@ docker compose up --detach --wait
 
 > There is no released image yet. `make image` builds one from the source as `excubitor:local`; use that name for the image, and add `-image excubitor:local` after `init`.
 
+The containers run without root rights, without Linux capabilities and with a read-only file system. The database has no published port and sits in a network of its own that only the server shares.
+
 Keep a copy of `EXCUBITOR_MASTER_KEY` apart from the backups of the database. The server may use 512 MB of memory and PostgreSQL 1 GB; both limits are a proposal that no load test has confirmed.
 
 ## Settings
