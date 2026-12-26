@@ -32,9 +32,11 @@ Every release, from the first one, has the same parts (EXC-080, EXC-081, EXC-084
 | An SBOM in SPDX format | GoReleaser | EXC-080 |
 | A signature of the checksum file, as `*.sigstore.json` | Keyless cosign in the release workflow | EXC-081 |
 | Build provenance, as `*.intoto.jsonl` | `actions/attest-build-provenance` in the release workflow | EXC-081 |
+| A container image for Linux amd64 and arm64 on `ghcr.io/sonphfs/excubitorhq`, with the binaries of the archives | GoReleaser | EXC-251 |
+| A signature and build provenance of that image, stored next to it | Keyless cosign and `actions/attest-build-provenance` in the release workflow | EXC-251 |
 | A GitHub Release with notes, the artifacts above and the right pre-release flag | The release workflow | EXC-081, EXC-083 |
 
-Container images join the release at milestone M1a (EXC-251) and are signed the same way. They are not part of this version of the runbook.
+The image has one tag, that of the release ([docs/versioning.md](docs/versioning.md#image-tags)). It has never been published: pushing, signing and attesting it on `ghcr.io` have not been tried.
 
 ## What the project claims
 
@@ -76,6 +78,10 @@ The owner does this once, when the first release is near:
 
 The next push to `main` opens the release pull request for v0.1.0.
 
+### Make the image public
+
+GitHub creates the image package as private, even for a public repository. After the first release workflow has run, the owner opens the package `excubitorhq` in the package list of the account, checks under "Package settings" that it is linked to this repository, and changes its visibility to public. This cannot be undone and is needed once. Until then nobody else can pull the image.
+
 ## Before you start: is there a release at all?
 
 1. **Is today a train day?** Trains run every two weeks on Tuesday from 2027-02-02; a train on a holiday moves to the next working day. The dates of 2027 are in [docs/versioning.md](docs/versioning.md#train-calendar-for-2027).
@@ -115,9 +121,10 @@ The workflow runs on the `v*` tag (EXC-081) and goes through these stages in ord
 
 1. GoReleaser builds the binaries for four platforms, the checksum file and the SPDX SBOM (EXC-080).
 2. Keyless cosign signs the checksum file and writes the bundle `*.sigstore.json`.
-3. `actions/attest-build-provenance` creates the build provenance for the artifacts; the workflow attaches it to the Release as `*.intoto.jsonl`.
+3. GoReleaser pushes the image to `ghcr.io`, and cosign signs its digest (EXC-251).
+4. `actions/attest-build-provenance` creates the build provenance for the artifacts, which the workflow attaches to the Release as `*.intoto.jsonl`, and the one for the image, which it stores next to the image.
 
-The result is a **draft** Release that only maintainers can see. Nothing is public until step 7.
+The result is a **draft** Release that only maintainers can see. It is not public until step 7. The image has no draft state: once its package is public, its tag can be pulled as soon as the workflow has pushed it. Nothing points to it before step 7.
 
 Wait for the workflow to finish green. If it fails, go to [When a step fails](#when-a-step-fails) before doing anything else.
 
@@ -131,7 +138,7 @@ Wait for the workflow to finish green. If it fails, go to [When a step fails](#w
 
 ### 6. Verify on a clean machine
 
-Follow [How to verify the artifacts](#how-to-verify-the-artifacts) from start to end on a clean machine. Both `cosign verify-blob` and `gh attestation verify` must pass. A release is not announced before this step passes.
+Follow [How to verify the artifacts](#how-to-verify-the-artifacts) from start to end on a clean machine. Both `cosign verify-blob` and `gh attestation verify` must pass, and `cosign verify` and `gh attestation verify` for the image. Pull and run the image once on each platform: `docker run --rm --pull always --platform linux/arm64 ghcr.io/sonphfs/excubitorhq:<version> version`, then the same with `linux/amd64`. A release is not announced before this step passes.
 
 ### 7. Publish and finish
 
@@ -159,7 +166,7 @@ Follow [How to verify the artifacts](#how-to-verify-the-artifacts) from start to
 
 The commands are in the guide for users, [docs/verify-release.md](docs/verify-release.md). Step 6 above follows the same guide, with one difference: a maintainer who checks a draft downloads the files with `gh release download <version>`.
 
-The backlog rows name the check `cosign verify`. For a file, the cosign command is `cosign verify-blob`; `cosign verify` is the form for container images and applies from M1a.
+The backlog rows name the check `cosign verify`. For a file, the cosign command is `cosign verify-blob`; `cosign verify` is the form for the container image.
 
 ## When a step fails
 
@@ -174,6 +181,7 @@ The sources do not describe failure handling. The table below is proposed and is
 | The release pull request proposes the wrong version or a wrong changelog (step 2) | Correct it in the pull request before merging. Do not merge and fix afterwards |
 | The release workflow fails for a passing reason, such as a network error or an outage of the signing service (step 4) | Rerun the failed workflow on the same tag. Nothing has been published, so the tag is still good. If the signing service stays down, wait; do not publish without the signature |
 | The release workflow fails because of the code or the release configuration (step 4) | Leave the tag as it is. Fix the cause through a normal pull request and release the next PATCH. Note in the changelog that the failed version was not published |
+| The image was pushed and a later step fails (step 4) | A rerun of the workflow on the same tag pushes the image again, with another digest if anything in it differs. That is allowed only while the draft is not published. Verify the digest that the tag names at the end |
 | The Release was published but a file is missing or the pre-release flag is wrong (step 5) | A wrong flag is corrected on the Release page at once. A missing file is not uploaded by hand: mark the Release as not for use in its notes and release the next PATCH |
 | `cosign verify-blob` or `gh attestation verify` fails on the clean machine (step 6) | Treat it as a release blocker. Do not announce. First check the command against the real file names and workflow path. If the artifacts really do not verify, mark the Release as not for use, open an issue, and release the next PATCH once the cause is fixed |
 | A defect is found after the announcement | Fix forward with the next PATCH. For a security defect follow [SECURITY.md](SECURITY.md); such a fix may ship outside the train |
@@ -188,7 +196,7 @@ Task EXC-083 requires one full rehearsal before the first real release. It is al
 1. Run the whole process on a test tag. Name it `v0.0.0-rehearsal.<n>`: it matches the pattern `v*` and is clearly not a real version.
 2. On a clean machine, follow [How to verify the artifacts](#how-to-verify-the-artifacts). Both `cosign verify-blob` and `gh attestation verify` pass.
 3. Correct this runbook wherever the real process differed: file names, workflow path, commands.
-4. Delete the test tag and its Release afterwards (EXC-083): `gh release delete <tag> --yes`, then `git push origin --delete refs/tags/<tag>`. The signature and the provenance stay in the public Sigstore log. This is the only case in which a tag is deleted, and it is why the test tag must not look like a real version.
+4. Delete the test tag and its Release afterwards (EXC-083): `gh release delete <tag> --yes`, then `git push origin --delete refs/tags/<tag>`, and on the package page the image version with that tag. The signature and the provenance stay in the public Sigstore log. This is the only case in which a tag is deleted, and it is why the test tag must not look like a real version.
 5. Record the result: the workflow run, the commands used and their output.
 
 ### Result of 2026-12-24

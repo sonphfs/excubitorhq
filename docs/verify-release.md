@@ -1,8 +1,8 @@
 # Verify a release
 
-This page shows how to check that a file you downloaded was built by the release workflow of this project and was not changed afterwards.
+This page shows how to check that a file or a container image you downloaded was built by the release workflow of this project and was not changed afterwards.
 
-> There is no release yet. The commands passed on a rehearsal release on 2026-12-24 ([record](../RELEASING.md#result-of-2026-12-24)).
+> There is no release yet. The commands passed on a rehearsal release on 2026-12-24 ([record](../RELEASING.md#result-of-2026-12-24)). Those for the [image](#verify-the-image) have not run against a real image yet.
 
 ## What you need
 
@@ -58,9 +58,38 @@ gh attestation verify excubitor_0.1.0_linux_amd64.tar.gz \
 
 Expected result: exit status 0. The provenance names this repository and its release workflow.
 
+## Verify the image
+
+You need the same `cosign` and `gh`, and no files. Replace the version with yours.
+
+**1. Check who signed the image.**
+
+```sh
+cosign verify \
+  --certificate-identity-regexp '^https://github\.com/sonphfs/excubitorhq/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  ghcr.io/sonphfs/excubitorhq:v0.2.0
+```
+
+Expected result: exit status 0. The output names the digest that was signed, as `docker-manifest-digest`.
+
+**2. Check where the image was built.**
+
+```sh
+gh attestation verify oci://ghcr.io/sonphfs/excubitorhq:v0.2.0 \
+  --repo sonphfs/excubitorhq \
+  --signer-workflow sonphfs/excubitorhq/.github/workflows/release.yml
+```
+
+Expected result: exit status 0.
+
+**3. Run what you checked.** Use the digest of step 1 from now on: `ghcr.io/sonphfs/excubitorhq:v0.2.0@sha256:<digest>`. The signature belongs to the digest, not to the tag.
+
+The image holds the same binary as the Linux archives. Its base is an image of the [distroless](https://github.com/GoogleContainerTools/distroless) project; the `Dockerfile` of the release names its digest.
+
 ## If a step fails
 
-Do not run the binary. Download the files again and repeat the steps. If an official release still fails, report it privately as described in [SECURITY.md](../SECURITY.md).
+Do not run the binary or the image. Download the files again and repeat the steps. If an official release still fails, report it privately as described in [SECURITY.md](../SECURITY.md).
 
 ## What a pass does not show
 

@@ -11,6 +11,7 @@ Task codes such as EXC-075 refer to the [backlog](backlog.md).
 - [Version numbers](#version-numbers)
 - [Maturity labels](#maturity-labels)
 - [Pre-release flag](#pre-release-flag)
+- [Image tags](#image-tags)
 - [Breaking changes and upgrades](#breaking-changes-and-upgrades)
 - [Release train](#release-train)
 - [Train calendar for 2027](#train-calendar-for-2027)
@@ -87,6 +88,20 @@ GitHub Releases have a pre-release flag. The rule:
 - The flag is set because it is the honest label. It does not change with the conclusion of EXC-112 about the criticality score; see [Pre-releases and the criticality score](#pre-releases-and-the-criticality-score).
 - The one exception in the other direction is v0.4.0 without the independent review, which keeps the flag (previous section).
 - The flag is set by the release configuration, not by hand after publishing. How is described in [RELEASING.md](../RELEASING.md).
+
+## Image tags
+
+The image `ghcr.io/sonphfs/excubitorhq` runs on Linux amd64 and arm64 (EXC-251). Each release gives it one tag.
+
+| Tag | Meaning |
+| --- | --- |
+| `v0.2.0` | The release with the same git tag. `excubitor version` prints the same name. It never moves |
+| `latest`, `v0.2`, `v0` | Do not exist. A tag that moves would upgrade the database schema when somebody only wanted to restart |
+| `edge` | Reserved for a build of `main` (EXC-413). Does not exist yet |
+
+- To be sure that you always run the same bytes, add the digest: `ghcr.io/sonphfs/excubitorhq:v0.2.0@sha256:...`. [verify-release.md](verify-release.md#verify-the-image) shows how to check the signature.
+- An image tag exists as soon as the release workflow has run, before the draft release is checked and published. A version without a published release is not a release.
+- A tag that went wrong is not reused. The next PATCH replaces it, as for every release.
 
 ## Breaking changes and upgrades
 
