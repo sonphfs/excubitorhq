@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/platform/db"
 	"github.com/sonphfs/excubitorhq/internal/platform/db/dbtest"
+	"github.com/sonphfs/excubitorhq/internal/platform/obs"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
@@ -36,19 +38,21 @@ func (i emptyInbox) ProcessInbox(ctx context.Context, _ string, _ time.Time, _ i
 }
 
 type replica struct {
-	engine engine.Engine
-	log    *bytes.Buffer // read it after stop
-	stop   func()
+	engine  engine.Engine
+	metrics *obs.Metrics
+	log     *bytes.Buffer // read it after stop
+	stop    func()
 }
 
 func startReplica(t *testing.T, fake *clock.Fake, s *store.Store, inbox engine.Inbox, handlers map[string]engine.TimerHandler) *replica {
 	t.Helper()
-	r := &replica{log: &bytes.Buffer{}}
+	r := &replica{log: &bytes.Buffer{}, metrics: obs.NewMetrics()}
 	r.engine = engine.Engine{
 		Inbox: inbox, Timers: s, Clock: fake, Logger: slog.New(slog.NewTextHandler(r.log, nil)), OrganizationID: org,
 		MaintainPartitions: func(context.Context, time.Time) error { return nil },
 		RecordShifts:       func(context.Context, string, time.Time) (bool, error) { return false, nil },
 		TimerHandlers:      handlers,
+		Metrics:            r.metrics.Engine(),
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	var running sync.WaitGroup
@@ -56,6 +60,12 @@ func startReplica(t *testing.T, fake *clock.Fake, s *store.Store, inbox engine.I
 	r.stop = func() { cancel(); running.Wait() }
 	t.Cleanup(r.stop)
 	return r
+}
+
+func (r *replica) scrape() string {
+	w := httptest.NewRecorder()
+	r.metrics.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil))
+	return w.Body.String()
 }
 
 // timers creates one group with a timer for each kind, due after a second
@@ -138,6 +148,16 @@ func TestAnotherReplicaTakesTheTimerOfADeadOne(t *testing.T) {
 	other.stop()
 	if !strings.Contains(other.log.String(), "timer executed") || !strings.Contains(other.log.String(), "late_seconds=1.001") {
 		t.Errorf("log: %s", other.log)
+	}
+	// Only the replica whose transaction succeeded counts the timer.
+	for r, want := range map[*replica]string{
+		doomed: `excubitor_timer_fired_total{kind="acknowledgement_expiry"} 0`,
+		other: `excubitor_timer_lateness_seconds_sum{kind="acknowledgement_expiry"} 1.001
+excubitor_timer_lateness_seconds_count{kind="acknowledgement_expiry"} 1`,
+	} {
+		if got := r.scrape(); !strings.Contains(got, want+"\n") || strings.Contains(got, "excubitor_timer_scan_duration_seconds_count 0\n") {
+			t.Errorf("no line %s in\n%s", want, got)
+		}
 	}
 }
 

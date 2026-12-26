@@ -3,6 +3,8 @@
 package obs
 
 import (
+	"context"
+	"errors"
 	"maps"
 	"net/http/httptest"
 	"os"
@@ -30,10 +32,6 @@ var (
 // Metrics of the page that the server does not have yet (EXC-267). The list
 // only gets shorter.
 var planned = []string{
-	"excubitor_inbox_pending_events", "excubitor_inbox_oldest_pending_age_seconds",
-	"excubitor_inbox_events_processed_total", "excubitor_inbox_processing_delay_seconds",
-	"excubitor_timer_scan_duration_seconds", "excubitor_timer_fired_total", "excubitor_timer_lateness_seconds",
-	"excubitor_timer_overdue_rows", "excubitor_timer_oldest_overdue_age_seconds",
 	"excubitor_outbox_notifications_created_total", "excubitor_outbox_rows", "excubitor_outbox_oldest_pending_age_seconds",
 	"excubitor_notification_first_attempt_delay_seconds", "excubitor_notification_accepted_delay_seconds",
 	"excubitor_notifier_lease_expired_total", "excubitor_notifier_skipped_total",
@@ -52,6 +50,12 @@ func allRoles(t *testing.T) *Metrics {
 	m.Ingest().Answered(SourceGeneric, 202, time.Millisecond)
 	m.Ingest().Rejected(RejectedTooLarge)
 	m.Ingest().Committed(1)
+	for _, q := range []Queue{Inbox, Timers} {
+		t.Cleanup(m.WatchQueue(q, func(context.Context) (Backlog, error) { return Backlog{Rows: 3, Oldest: time.Minute}, nil }))
+	}
+	m.Engine().EventProcessed(EventApplied, time.Second)
+	m.Engine().TimersScanned(time.Second)
+	m.Engine().TimerExecuted(TimerEscalationStep, time.Second)
 	return m
 }
 
@@ -199,7 +203,7 @@ func gather(t *testing.T, m *Metrics) []*dto.MetricFamily {
 func TestAProcessReportsItsRolesOnly(t *testing.T) {
 	m := NewMetrics()
 	stop := m.WatchPool("notifier", func() (int32, int32) { return 3, 2 })
-	if body := scrape(m); strings.Contains(body, "excubitor_inbox_") || strings.Contains(body, "excubitor_ingest_") {
+	if body := scrape(m); strings.Contains(body, "excubitor_inbox_") || strings.Contains(body, "excubitor_ingest_") || strings.Contains(body, "excubitor_timer_") {
 		t.Errorf("a process with the role notifier reports more:\n%s", body)
 	}
 	if !strings.Contains(scrape(m), `excubitor_db_pool_connections{pool="notifier",state="in_use"} 2`) {
@@ -242,6 +246,53 @@ func TestIngestMetrics(t *testing.T) {
 	none.Answered(SourceGeneric, 202, 0)
 	none.Rejected(RejectedTooDeep)
 	none.Committed(1)
+}
+
+func TestQueues(t *testing.T) {
+	m := NewMetrics()
+	stop := m.WatchQueue(Timers, func(context.Context) (Backlog, error) { return Backlog{Rows: 3, Oldest: 90 * time.Second}, nil })
+	m.WatchQueue(Inbox, func(ctx context.Context) (Backlog, error) {
+		if _, limited := ctx.Deadline(); !limited {
+			t.Error("a slow database holds up the scrape")
+		}
+		return Backlog{Rows: 9}, errors.New("the database is away")
+	})
+	body := scrape(m)
+	if !strings.Contains(body, "excubitor_timer_overdue_rows 3\n") || !strings.Contains(body, "excubitor_timer_oldest_overdue_age_seconds 90\n") {
+		t.Errorf("no timers in\n%s", body)
+	}
+	if strings.Contains(body, "excubitor_inbox_pending_events ") || !strings.Contains(body, "excubitor_build_info{") {
+		t.Errorf("a queue that nobody can read is reported, or the rest is missing:\n%s", body)
+	}
+	stop()
+	if strings.Contains(scrape(m), "excubitor_timer_overdue_rows ") {
+		t.Error("the queue of a role that has stopped is still reported")
+	}
+}
+
+func TestEngineMetrics(t *testing.T) {
+	m := NewMetrics()
+	m.Engine().EventProcessed(EventUnmappable, 1500*time.Millisecond)
+	m.Engine().TimersScanned(200 * time.Millisecond)
+	m.Engine().TimerExecuted(TimerSnoozeExpiry, 700*time.Millisecond)
+	body := scrape(m)
+	for _, want := range []string{
+		`excubitor_inbox_events_processed_total{result="applied"} 0`,
+		`excubitor_inbox_events_processed_total{result="unmappable"} 1`,
+		`excubitor_inbox_processing_delay_seconds_sum 1.5`,
+		`excubitor_timer_scan_duration_seconds_sum 0.2`,
+		`excubitor_timer_fired_total{kind="snooze_expiry"} 1`,
+		`excubitor_timer_fired_total{kind="escalation_step"} 0`,
+		`excubitor_timer_lateness_seconds_sum{kind="snooze_expiry"} 0.7`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("no line %s in\n%s", want, body)
+		}
+	}
+	var none *EngineMetrics
+	none.EventProcessed(EventApplied, 0)
+	none.TimersScanned(0)
+	none.TimerExecuted(TimerEscalationStep, 0)
 }
 
 func scrape(m *Metrics) string {

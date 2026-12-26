@@ -16,6 +16,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/expr"
 	"github.com/sonphfs/excubitorhq/internal/notify"
+	"github.com/sonphfs/excubitorhq/internal/platform/obs"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
@@ -42,7 +43,8 @@ type Engine struct {
 	Clock          clock.Clock
 	Logger         *slog.Logger
 	Status         *app.Status
-	Hints          <-chan struct{} // announces new events; nil to poll only
+	Metrics        *obs.EngineMetrics // may be nil
+	Hints          <-chan struct{}    // announces new events; nil to poll only
 	OrganizationID string
 	ChatID         string // the Telegram chat for alerts without a policy, and for notices of a team without a shared channel
 
@@ -78,12 +80,16 @@ func (e *Engine) runInbox(ctx context.Context, status *app.Status) error {
 	var nextPartitions, nextShifts time.Time
 	return app.Loop(ctx, e.Clock, pollInterval, e.Hints, e.Logger, status, func(ctx context.Context, now time.Time) error {
 		for {
+			var decided []processed // counts only if the transaction succeeds
 			count, err := e.Inbox.ProcessInbox(ctx, e.OrganizationID, now, batchSize, func(event store.Event) store.Decision {
-				return e.decide(ctx, event)
+				d := e.decide(ctx, event)
+				decided = append(decided, processed{event.ReceivedAt, d.MappingError == ""})
+				return d
 			})
 			if err != nil {
 				return err
 			}
+			e.count(decided)
 			if count == 0 {
 				break
 			}
@@ -106,6 +112,23 @@ func (e *Engine) runInbox(ctx context.Context, status *app.Status) error {
 		}
 		return nil
 	})
+}
+
+// processed is an event that the engine has decided about.
+type processed struct {
+	receivedAt time.Time
+	readable   bool
+}
+
+func (e *Engine) count(events []processed) {
+	now := e.Clock.Now()
+	for _, event := range events {
+		result := obs.EventApplied
+		if !event.readable {
+			result = obs.EventUnmappable
+		}
+		e.Metrics.EventProcessed(result, now.Sub(event.receivedAt))
+	}
 }
 
 func (e *Engine) recordShifts(ctx context.Context, now time.Time) error {

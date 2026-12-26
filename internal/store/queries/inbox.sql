@@ -81,3 +81,9 @@ LIMIT @max_rows;
 SELECT id, received_at, content_type, payload_size, mapping_error, raw_payload, body_event_id
 FROM alert_event
 WHERE organization_id = @organization_id AND integration_id = @integration_id AND outcome = 'unmappable' AND id = @id;
+
+-- What waits for an engine. $2 is the present time.
+-- name: InboxBacklog :one
+SELECT count(*) AS count, coalesce(min(received_at), $2)::timestamptz AS oldest
+FROM alert_event
+WHERE organization_id = $1 AND processed_at IS NULL;

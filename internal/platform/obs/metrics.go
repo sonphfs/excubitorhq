@@ -23,19 +23,24 @@ type Metrics struct {
 	partitionMissing, partitionsOverdue prometheus.Gauge
 	chatRefused                         *prometheus.CounterVec
 
+	queues     *queueCollector
 	ingestOnce sync.Once
 	ingest     *IngestMetrics
+	engineOnce sync.Once
+	engine     *EngineMetrics
 }
 
 // The bucket sets of docs/observability.md that are in use.
 var (
-	fastBuckets  = []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.2, 0.5, 1, 2.5, 5}
-	batchBuckets = []float64{1, 2, 5, 10, 25, 50, 100, 250, 500}
+	fastBuckets     = []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.2, 0.5, 1, 2.5, 5}
+	hotPathBuckets  = []float64{0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 90, 120, 300, 600}
+	latenessBuckets = []float64{0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 300}
+	batchBuckets    = []float64{1, 2, 5, 10, 25, 50, 100, 250, 500}
 )
 
 // NewMetrics returns the metrics of a process that has just started.
 func NewMetrics() *Metrics {
-	m := &Metrics{registry: prometheus.NewRegistry(), pools: &poolCollector{pools: map[string]PoolStat{}}}
+	m := &Metrics{registry: prometheus.NewRegistry(), pools: &poolCollector{pools: map[string]PoolStat{}}, queues: &queueCollector{reads: map[Queue]ReadBacklog{}}}
 	build := prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "excubitor_build_info",
 		Help: "Always 1; the labels name the running build.",
@@ -56,7 +61,7 @@ func NewMetrics() *Metrics {
 	m.registry.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
-		build, m.pools, m.chatRefused)
+		build, m.pools, m.queues, m.chatRefused)
 	return m
 }
 

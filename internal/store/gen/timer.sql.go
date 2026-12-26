@@ -168,3 +168,27 @@ func (q *Queries) MarkTimerExecuted(ctx context.Context, arg MarkTimerExecutedPa
 	_, err := q.db.Exec(ctx, markTimerExecuted, arg.OrganizationID, arg.ID, arg.ExecutedAt)
 	return err
 }
+
+const timerBacklog = `-- name: TimerBacklog :one
+SELECT count(*) AS count, coalesce(min(due_at), $2)::timestamptz AS oldest
+FROM alert_group_timer
+WHERE organization_id = $1 AND executed_at IS NULL AND due_at <= $2
+`
+
+type TimerBacklogParams struct {
+	OrganizationID string
+	Column2        time.Time
+}
+
+type TimerBacklogRow struct {
+	Count  int64
+	Oldest time.Time
+}
+
+// The timers that should have been executed. $2 is the present time.
+func (q *Queries) TimerBacklog(ctx context.Context, arg TimerBacklogParams) (TimerBacklogRow, error) {
+	row := q.db.QueryRow(ctx, timerBacklog, arg.OrganizationID, arg.Column2)
+	var i TimerBacklogRow
+	err := row.Scan(&i.Count, &i.Oldest)
+	return i, err
+}
