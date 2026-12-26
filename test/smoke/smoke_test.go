@@ -119,6 +119,7 @@ type message struct {
 	id     int
 	method string
 	status int
+	from   string // the address of the server
 	chat   string
 	text   string // as people see it, or the answer to a press
 	edits  int    // the ID of the message that it changes
@@ -136,6 +137,7 @@ func (f telegram) messages(t *testing.T, method string) (found []message) {
 	var requests []struct {
 		Method string
 		Status int
+		From   string
 		Shown  *struct{ Text string }
 		Body   struct {
 			ChatID    any    `json:"chat_id"`
@@ -154,7 +156,7 @@ func (f telegram) messages(t *testing.T, method string) (found []message) {
 		if r.Status != http.StatusOK {
 			continue
 		}
-		m := message{method: r.Method, status: r.Status, chat: fmt.Sprint(r.Body.ChatID), text: r.Body.Text, edits: r.Body.MessageID, rows: r.Body.Markup.Rows}
+		m := message{method: r.Method, status: r.Status, from: r.From, chat: fmt.Sprint(r.Body.ChatID), text: r.Body.Text, edits: r.Body.MessageID, rows: r.Body.Markup.Rows}
 		if r.Shown != nil {
 			m.text = r.Shown.Text
 		}
@@ -214,8 +216,40 @@ func (f telegram) waitForEdit(t *testing.T, m message, text string) message {
 	return last
 }
 
+// password runs an admin command that prints a password.
+func password(t *testing.T, args ...string) string {
+	t.Helper()
+	words := strings.Fields(docker(t, slices.Concat([]string{"run", "--rm", "--no-deps", "--no-TTY", "server", "admin"}, args)...))
+	if len(words) < 4 {
+		t.Fatalf("admin %s printed no password", args[0])
+	}
+	return words[3]
+}
+
+func client(t *testing.T, api string, headers ...string) *apiclient.ClientWithResponses {
+	t.Helper()
+	c, err := apiclient.NewClientWithResponses(api, apiclient.WithRequestEditorFn(func(_ context.Context, r *http.Request) error {
+		for i := 0; i < len(headers); i += 2 {
+			r.Header.Set(headers[i], headers[i+1])
+		}
+		return nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func signIn(t *testing.T, api, email, password string) (*apiclient.ClientWithResponses, apiclient.Session) {
+	t.Helper()
+	answer, err := client(t, api).CreateSessionWithResponse(t.Context(), apiclient.SessionCreate{Email: email, Password: password})
+	session := must[apiclient.Session](t)(answer, err)
+	cookie, _, _ := strings.Cut(answer.HTTPResponse.Header.Get("Set-Cookie"), ";")
+	return client(t, api, "Cookie", cookie, "X-CSRF-Token", session.CsrfToken), *session
+}
+
 func TestAnAlertFromAlertmanagerToTelegram(t *testing.T) {
-	if os.Getenv("EXCUBITOR_SMOKE") == "" {
+	if os.Getenv("EXCUBITOR_SMOKE") != "smoke" {
 		t.Skip("run it with: make smoke")
 	}
 	api := "http://" + docker(t, "port", "server", "8082") + "/v1"
@@ -223,35 +257,7 @@ func TestAnAlertFromAlertmanagerToTelegram(t *testing.T) {
 
 	// The setup of a new installation. AC-F1-08: after the sign-in, only an
 	// API token and the generated client.
-	password := func(args ...string) string {
-		t.Helper()
-		words := strings.Fields(docker(t, slices.Concat([]string{"run", "--rm", "--no-deps", "--no-TTY", "server", "admin"}, args)...))
-		if len(words) < 4 {
-			t.Fatalf("admin %s printed no password", args[0])
-		}
-		return words[3]
-	}
-	adminPassword := password("create", "-email", "ann@example.com", "-name", "Ann")
-	client := func(headers ...string) *apiclient.ClientWithResponses {
-		t.Helper()
-		c, err := apiclient.NewClientWithResponses(api, apiclient.WithRequestEditorFn(func(_ context.Context, r *http.Request) error {
-			for i := 0; i < len(headers); i += 2 {
-				r.Header.Set(headers[i], headers[i+1])
-			}
-			return nil
-		}))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return c
-	}
-	signIn := func(email, password string) (*apiclient.ClientWithResponses, apiclient.Session) {
-		t.Helper()
-		answer, err := client().CreateSessionWithResponse(t.Context(), apiclient.SessionCreate{Email: email, Password: password})
-		session := must[apiclient.Session](t)(answer, err)
-		cookie, _, _ := strings.Cut(answer.HTTPResponse.Header.Get("Set-Cookie"), ";")
-		return client("Cookie", cookie, "X-CSRF-Token", session.CsrfToken), *session
-	}
+	adminPassword := password(t, "create", "-email", "ann@example.com", "-name", "Ann")
 	link := func(c *apiclient.ClientWithResponses, account, name string) {
 		t.Helper()
 		code := must[apiclient.TelegramLinkCode](t)(c.CreateTelegramLinkCodeWithResponse(t.Context()))
@@ -262,12 +268,12 @@ func TestAnAlertFromAlertmanagerToTelegram(t *testing.T) {
 	}
 
 	ctx := t.Context()
-	browser, session := signIn("ann@example.com", adminPassword)
+	browser, session := signIn(t, api, "ann@example.com", adminPassword)
 	link(browser, annChat, "Ann")
 	token := must[apiclient.NewApiToken](t)(browser.CreateApiTokenWithResponse(ctx, apiclient.ApiTokenCreate{Name: "smoke"}))
-	c := client("Authorization", "Bearer "+token.Token)
+	c := client(t, api, "Authorization", "Bearer "+token.Token)
 	ben := must[apiclient.User](t)(c.CreateUserWithResponse(ctx, nil, apiclient.UserCreate{Email: "ben@example.com", Name: "Ben", Role: apiclient.UserCreateRoleUser, TimeZone: "UTC"}))
-	benBrowser, _ := signIn("ben@example.com", password("reset-password", "-email", "ben@example.com"))
+	benBrowser, _ := signIn(t, api, "ben@example.com", password(t, "reset-password", "-email", "ben@example.com"))
 	link(benBrowser, benChat, "Ben")
 
 	team := must[apiclient.Team](t)(c.CreateTeamWithResponse(ctx, nil, apiclient.TeamCreate{Name: "Core"}))

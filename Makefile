@@ -157,6 +157,13 @@ smoke: image
 	docker build --file cmd/fake-telegram/Dockerfile --tag excubitor-fake-telegram:local .
 	GO="$(GO)" IMAGE="$(IMAGE)" ./test/smoke/smoke.sh run
 
+# Two servers on one database page 1,000 people once (docs/testing.md). Needs
+# Go and Docker.
+.PHONY: replicas
+replicas: image
+	docker build --file cmd/fake-telegram/Dockerfile --tag excubitor-fake-telegram:local .
+	SUITE=replicas GO="$(GO)" IMAGE="$(IMAGE)" ./test/smoke/smoke.sh run
+
 actionlint:
 	$(GO) run $(ACTIONLINT)
 

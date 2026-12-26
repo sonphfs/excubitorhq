@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# What the test of two replicas changes in the installation (docs/testing.md).
+# Both servers have all roles, one database and one master key.
+services:
+  server:
+    deploy:
+      replicas: 2

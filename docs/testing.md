@@ -60,6 +60,7 @@ The CI workflow [ci.yml](../.github/workflows/ci.yml) (EXC-063) calls the same M
 | `make test-escalation` | The state machine of an escalation: more than 60 scenarios, and random sequences of events that check that nobody is paged after an acknowledgement and that no group is left without a next step. Fails after 5 seconds. Needs `EXCUBITOR_TEST_DATABASE_URL` | EXC-384 |
 | `make coverage` | Quality gate 3, after `make test`: the coverage of the [core packages](#flaky-test-policy) is at least 90% and no less than on `origin/main`, or on another commit with `BASE=v0.3.0`. Part of the `test` check. Needs Python 3 | EXC-396 |
 | `make smoke` | The [end-to-end smoke test](#end-to-end-smoke-test-exc-268). Needs Go and Docker, and takes about three minutes | EXC-268 |
+| `make replicas` | The [test of two replicas](#two-replicas-exc-410). Needs Go and Docker, and takes about two minutes | EXC-410 |
 | `go test -race -shuffle=on ./...` | What the `test` check runs: the race detector on, test order randomized, with a coverage report per package | EXC-063 |
 | `EXCUBITOR_TEST_MEASURE=1 go test -count=1 -v -run MeasureIngest ./cmd/excubitor` | Prints how long an alert waits for its 202. Proves nothing, so CI does not run it. Needs `EXCUBITOR_TEST_DATABASE_URL` with a database on a disk, not in memory. Without `-count=1`, Go repeats the last answer | EXC-152 |
 | `EXCUBITOR_TEST_MEASURE=1 go test -count=1 -v -run TestMeasure ./internal/expr` | Prints the time and the memory of ordinary and hostile mappings. CI does not run it | EXC-156 |
@@ -157,9 +158,17 @@ EXCUBITOR_TEST_MAILPIT_HOST=localhost go test -run Mailbox ./internal/notify/ema
 4. **Escalation.** Nobody acknowledges a second alert. The second step pages the next person after its wait. One minute is the shortest wait, so the test spends most of its time here.
 5. **Resolve.** Alertmanager resolves the second alert, and a press resolves the first one. The messages say so and lose their buttons, and the team hears of the resolve by the source.
 
-The 10 seconds start when Alertmanager gets the alert. It is set to send at once, because its own grouping is not a part of Excubitor. This is the only test that waits for real time to pass: how the parts work together is what it proves, and layer 1 proves the timing.
+The 10 seconds start when Alertmanager gets the alert. It is set to send at once, because its own grouping is not a part of Excubitor. Only this test and the ones that start the same installation wait for real time to pass: how the parts work together is what it proves, and layer 1 proves the timing.
 
 To look around in the installation, run `test/smoke/smoke.sh up`, then `test`, then `down`.
+
+### Two replicas (EXC-410)
+
+`make replicas` installs the server the same way, but starts it twice: [replicas.yaml](../test/smoke/replicas.yaml) is all that it changes in the Compose file of an installation. Both servers have all roles, one database and the fake Telegram. It runs on every pull request as the check "Two replicas".
+
+`test/smoke/replicas_test.go` sends 1,000 alerts, each to both servers at the same moment, as a pair of monitoring servers does. The 2,000 events have to become 1,000 groups of 2 events and exactly 1,000 messages: one for each alert, in its own chat. The test counts at the fake Telegram when the database has no event and no message left to work on. It also checks that both servers have sent some of the messages. The alerts go to 100 chats, because Telegram takes only about one message a second for a chat.
+
+`SUITE=replicas test/smoke/smoke.sh up` starts this installation to look around.
 
 ## Property tests for schedules
 
