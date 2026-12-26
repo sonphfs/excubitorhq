@@ -46,6 +46,114 @@ func (e ChatChannelCreateProvider) Valid() bool {
 	}
 }
 
+// Defines values for ConfigurationChatChannelProvider.
+const (
+	ConfigurationChatChannelProviderTelegram ConfigurationChatChannelProvider = "telegram"
+)
+
+// Valid indicates whether the value is a known member of the ConfigurationChatChannelProvider enum.
+func (e ConfigurationChatChannelProvider) Valid() bool {
+	switch e {
+	case ConfigurationChatChannelProviderTelegram:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ConfigurationMemberRole.
+const (
+	ConfigurationMemberRoleManager ConfigurationMemberRole = "manager"
+	ConfigurationMemberRoleMember  ConfigurationMemberRole = "member"
+)
+
+// Valid indicates whether the value is a known member of the ConfigurationMemberRole enum.
+func (e ConfigurationMemberRole) Valid() bool {
+	switch e {
+	case ConfigurationMemberRoleManager:
+		return true
+	case ConfigurationMemberRoleMember:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ConfigurationObjectAction.
+const (
+	Created   ConfigurationObjectAction = "created"
+	Kept      ConfigurationObjectAction = "kept"
+	Unchanged ConfigurationObjectAction = "unchanged"
+	Updated   ConfigurationObjectAction = "updated"
+)
+
+// Valid indicates whether the value is a known member of the ConfigurationObjectAction enum.
+func (e ConfigurationObjectAction) Valid() bool {
+	switch e {
+	case Created:
+		return true
+	case Kept:
+		return true
+	case Unchanged:
+		return true
+	case Updated:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ConfigurationObjectType.
+const (
+	ConfigurationObjectTypeChatChannel      ConfigurationObjectType = "chat_channel"
+	ConfigurationObjectTypeEscalationPolicy ConfigurationObjectType = "escalation_policy"
+	ConfigurationObjectTypeIntegration      ConfigurationObjectType = "integration"
+	ConfigurationObjectTypeSchedule         ConfigurationObjectType = "schedule"
+	ConfigurationObjectTypeService          ConfigurationObjectType = "service"
+	ConfigurationObjectTypeTeam             ConfigurationObjectType = "team"
+	ConfigurationObjectTypeUser             ConfigurationObjectType = "user"
+)
+
+// Valid indicates whether the value is a known member of the ConfigurationObjectType enum.
+func (e ConfigurationObjectType) Valid() bool {
+	switch e {
+	case ConfigurationObjectTypeChatChannel:
+		return true
+	case ConfigurationObjectTypeEscalationPolicy:
+		return true
+	case ConfigurationObjectTypeIntegration:
+		return true
+	case ConfigurationObjectTypeSchedule:
+		return true
+	case ConfigurationObjectTypeService:
+		return true
+	case ConfigurationObjectTypeTeam:
+		return true
+	case ConfigurationObjectTypeUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ConfigurationUserRole.
+const (
+	ConfigurationUserRoleAdmin ConfigurationUserRole = "admin"
+	ConfigurationUserRoleUser  ConfigurationUserRole = "user"
+)
+
+// Valid indicates whether the value is a known member of the ConfigurationUserRole enum.
+func (e ConfigurationUserRole) Valid() bool {
+	switch e {
+	case ConfigurationUserRoleAdmin:
+		return true
+	case ConfigurationUserRoleUser:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ContactMethodType.
 const (
 	ContactMethodTypeEmail    ContactMethodType = "email"
@@ -364,6 +472,243 @@ type ChatChannelList struct {
 type ChatChannelUpdate struct {
 	// Title The name that people see in the API and in messages.
 	Title *string `json:"title,omitempty"`
+}
+
+// Configuration A key that is left out stands for its default. A list or an object that is left out is not touched.
+type Configuration struct {
+	ChatChannels       *[]ConfigurationChatChannel `json:"chat_channels,omitempty"`
+	EscalationPolicies *[]ConfigurationPolicy      `json:"escalation_policies,omitempty"`
+	Integrations       *[]ConfigurationIntegration `json:"integrations,omitempty"`
+	Schedules          *[]ConfigurationSchedule    `json:"schedules,omitempty"`
+	Services           *[]ConfigurationService     `json:"services,omitempty"`
+	Teams              *[]ConfigurationTeam        `json:"teams,omitempty"`
+	Users              *[]ConfigurationUser        `json:"users,omitempty"`
+
+	// Version The version of this format. Always 1.
+	Version int32 `json:"version"`
+}
+
+// ConfigurationChange defines model for ConfigurationChange.
+type ConfigurationChange struct {
+	// Configuration A key that is left out stands for its default. A list or an object that is left out is not touched.
+	Configuration Configuration `json:"configuration"`
+
+	// Preview Do everything, check everything, and then undo it. The answer says what would change.
+	Preview *bool `json:"preview,omitempty"`
+}
+
+// ConfigurationChatChannel Recognized by the chat. Others refer to it by the title.
+type ConfigurationChatChannel struct {
+	// ChatId For Telegram digits, with a leading minus for a group.
+	ChatId   string                           `json:"chat_id"`
+	Provider ConfigurationChatChannelProvider `json:"provider"`
+	Title    string                           `json:"title"`
+}
+
+// ConfigurationChatChannelProvider defines model for ConfigurationChatChannel.Provider.
+type ConfigurationChatChannelProvider string
+
+// ConfigurationFieldChange defines model for ConfigurationFieldChange.
+type ConfigurationFieldChange struct {
+	// After In words. Empty if there is no value.
+	After string `json:"after"`
+
+	// Before In words. Empty if there was no value.
+	Before string `json:"before"`
+
+	// Field For example rotation.participants.
+	Field string `json:"field"`
+}
+
+// ConfigurationIntegration Recognized by the name. A new one gets a token.
+type ConfigurationIntegration struct {
+	// EscalationPolicy Name of the policy that every alert follows.
+	EscalationPolicy string `json:"escalation_policy"`
+
+	// MappingExpression A CEL expression that takes the place of the preset.
+	MappingExpression *string `json:"mapping_expression,omitempty"`
+	Name              string  `json:"name"`
+
+	// Service Name of the service that the alerts are about.
+	Service string `json:"service"`
+
+	// SourceType The preset that reads the payloads. It cannot be changed later.
+	SourceType string `json:"source_type"`
+}
+
+// ConfigurationMember defines model for ConfigurationMember.
+type ConfigurationMember struct {
+	Role ConfigurationMemberRole `json:"role"`
+
+	// User Email address of the user.
+	User string `json:"user"`
+}
+
+// ConfigurationMemberRole defines model for ConfigurationMember.Role.
+type ConfigurationMemberRole string
+
+// ConfigurationObject defines model for ConfigurationObject.
+type ConfigurationObject struct {
+	// Action What happened to it. The value kept means that it is not in the configuration.
+	Action ConfigurationObjectAction `json:"action"`
+
+	// Changes The fields that differ. Empty unless the object was updated.
+	Changes []ConfigurationFieldChange `json:"changes"`
+
+	// Name The name, the email address of a user, the title of a chat channel, or the name of a schedule with its team in brackets.
+	Name string                  `json:"name"`
+	Type ConfigurationObjectType `json:"type"`
+}
+
+// ConfigurationObjectAction What happened to it. The value kept means that it is not in the configuration.
+type ConfigurationObjectAction string
+
+// ConfigurationObjectType defines model for ConfigurationObject.Type.
+type ConfigurationObjectType string
+
+// ConfigurationPolicy An escalation policy. Recognized by the name.
+type ConfigurationPolicy struct {
+	// AckTimeoutMinutes From 5 to 1440. The default is 30.
+	AckTimeoutMinutes *int32 `json:"ack_timeout_minutes,omitempty"`
+	Name              string `json:"name"`
+
+	// RepeatCount From 0 to 5. The default is 0.
+	RepeatCount *int32 `json:"repeat_count,omitempty"`
+
+	// Steps 1 to 20 steps, in order.
+	Steps []ConfigurationStep `json:"steps"`
+
+	// Team Name of the team that owns the policy.
+	Team string `json:"team"`
+}
+
+// ConfigurationResult defines model for ConfigurationResult.
+type ConfigurationResult struct {
+	// Objects Every object of the configuration, and then the others that the server has.
+	Objects []ConfigurationObject `json:"objects"`
+
+	// Tokens One for each new integration. Empty for a preview.
+	Tokens   []ConfigurationToken   `json:"tokens"`
+	Warnings []ConfigurationWarning `json:"warnings"`
+}
+
+// ConfigurationRotation The same as a Rotation, with email addresses.
+type ConfigurationRotation struct {
+	// HandoverTime Local time in the form 09:30.
+	HandoverTime string `json:"handover_time"`
+
+	// HandoverWeekday A day from monday to sunday. Required for weekly, not allowed for daily.
+	HandoverWeekday *string `json:"handover_weekday,omitempty"`
+
+	// Participants Email addresses of 1 to 100 users, in order.
+	Participants []string `json:"participants"`
+
+	// StartDate Local date of the first handover in the form 2027-03-14.
+	StartDate string `json:"start_date"`
+
+	// Type Daily or weekly, in lower case.
+	Type string `json:"type"`
+}
+
+// ConfigurationSchedule Recognized by the team and the name together.
+type ConfigurationSchedule struct {
+	Name string `json:"name"`
+
+	// Rotation The same as a Rotation, with email addresses.
+	Rotation ConfigurationRotation `json:"rotation"`
+
+	// Team Name of the team that owns the schedule.
+	Team string `json:"team"`
+
+	// TimeZone IANA name, such as Europe/Berlin, or UTC. The rotation is local to it.
+	TimeZone string `json:"time_zone"`
+}
+
+// ConfigurationService Recognized by the name.
+type ConfigurationService struct {
+	Name string `json:"name"`
+
+	// RunbookUrl An https URL without a user name or password.
+	RunbookUrl *string `json:"runbook_url,omitempty"`
+
+	// Team Name of the team that owns the service.
+	Team string `json:"team"`
+
+	// Tier How important the service is, such as tier-1.
+	Tier *string `json:"tier,omitempty"`
+}
+
+// ConfigurationStep defines model for ConfigurationStep.
+type ConfigurationStep struct {
+	// Target Whom a step pages. It has exactly one member.
+	Target ConfigurationTarget `json:"target"`
+
+	// WaitMinutes From 1 to 60.
+	WaitMinutes int32 `json:"wait_minutes"`
+}
+
+// ConfigurationTarget Whom a step pages. It has exactly one member.
+type ConfigurationTarget struct {
+	// ChatChannel Title of a chat channel.
+	ChatChannel *string `json:"chat_channel,omitempty"`
+
+	// Schedule Name of a schedule. If several teams have one of this name, that of the team of the policy.
+	Schedule *string `json:"schedule,omitempty"`
+
+	// Team Name of a team.
+	Team *string `json:"team,omitempty"`
+
+	// User Email address of a user.
+	User *string `json:"user,omitempty"`
+}
+
+// ConfigurationTeam Recognized by the name.
+type ConfigurationTeam struct {
+	// Members All members. Anybody else is removed from the team.
+	Members []ConfigurationMember `json:"members"`
+	Name    string                `json:"name"`
+
+	// SharedChatChannel Title of the chat channel that is told when a step pages nobody.
+	SharedChatChannel *string `json:"shared_chat_channel,omitempty"`
+}
+
+// ConfigurationToken defines model for ConfigurationToken.
+type ConfigurationToken struct {
+	// Integration Name of the integration.
+	Integration   string             `json:"integration"`
+	IntegrationId openapi_types.UUID `json:"integration_id"`
+	SourceType    string             `json:"source_type"`
+
+	// Token The secret that the source sends. No other answer shows it again.
+	Token string `json:"token"`
+}
+
+// ConfigurationUser Recognized by the email address.
+type ConfigurationUser struct {
+	// Email Sign-in name.
+	Email string `json:"email"`
+
+	// Name The name that other people see.
+	Name string                `json:"name"`
+	Role ConfigurationUserRole `json:"role"`
+
+	// TimeZone IANA name, such as Europe/Berlin, or UTC.
+	TimeZone string `json:"time_zone"`
+}
+
+// ConfigurationUserRole defines model for ConfigurationUser.Role.
+type ConfigurationUserRole string
+
+// ConfigurationWarning defines model for ConfigurationWarning.
+type ConfigurationWarning struct {
+	// Code Always no_paging_channel. The configuration puts on call a person who has no verified paging channel. Email does not count.
+	Code string `json:"code"`
+
+	// Detail The warning in words.
+	Detail string `json:"detail"`
+
+	// Pointer JSON Pointer to the first place in the request body that puts the person on call.
+	Pointer string `json:"pointer"`
 }
 
 // ContactMethod A way to reach a user. Only the user and admins may see it (task
@@ -1469,6 +1814,9 @@ type CreateChatChannelJSONRequestBody = ChatChannelCreate
 // UpdateChatChannelJSONRequestBody defines body for UpdateChatChannel for application/json ContentType.
 type UpdateChatChannelJSONRequestBody = ChatChannelUpdate
 
+// ApplyConfigurationJSONRequestBody defines body for ApplyConfiguration for application/json ContentType.
+type ApplyConfigurationJSONRequestBody = ConfigurationChange
+
 // CreateEscalationPolicyJSONRequestBody defines body for CreateEscalationPolicy for application/json ContentType.
 type CreateEscalationPolicyJSONRequestBody = EscalationPolicyCreate
 
@@ -1552,6 +1900,9 @@ type ServerInterface interface {
 	// UpdateChatChannel Update a chat channel
 	// (PATCH /chat_channels/{chat_channel_id})
 	UpdateChatChannel(w http.ResponseWriter, r *http.Request, chatChannelId ChatChannelId, params UpdateChatChannelParams)
+	// ApplyConfiguration Create and change many objects at once
+	// (POST /configuration_changes)
+	ApplyConfiguration(w http.ResponseWriter, r *http.Request)
 	// ListEscalationPolicies List escalation policies
 	// (GET /escalation_policies)
 	ListEscalationPolicies(w http.ResponseWriter, r *http.Request, params ListEscalationPoliciesParams)
@@ -1755,6 +2106,12 @@ func (_ Unimplemented) GetChatChannel(w http.ResponseWriter, r *http.Request, ch
 // UpdateChatChannel Update a chat channel
 // (PATCH /chat_channels/{chat_channel_id})
 func (_ Unimplemented) UpdateChatChannel(w http.ResponseWriter, r *http.Request, chatChannelId ChatChannelId, params UpdateChatChannelParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ApplyConfiguration Create and change many objects at once
+// (POST /configuration_changes)
+func (_ Unimplemented) ApplyConfiguration(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2339,6 +2696,20 @@ func (siw *ServerInterfaceWrapper) UpdateChatChannel(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateChatChannel(w, r, chatChannelId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ApplyConfiguration operation middleware
+func (siw *ServerInterfaceWrapper) ApplyConfiguration(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ApplyConfiguration(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4510,6 +4881,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/mapping_tests", wrapper.TestMapping)
 	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/configuration_changes", wrapper.ApplyConfiguration)
+	})
 
 	return r
 }
@@ -5685,6 +6059,174 @@ type UpdateChatChannel503ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response UpdateChatChannel503ApplicationProblemPlusJSONResponse) VisitUpdateChatChannelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int32"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplyConfigurationRequestObject struct {
+	Body *ApplyConfigurationJSONRequestBody
+}
+
+type ApplyConfigurationResponseObject interface {
+	VisitApplyConfigurationResponse(w http.ResponseWriter) error
+}
+
+type ApplyConfiguration200JSONResponse ConfigurationResult
+
+func (response ApplyConfiguration200JSONResponse) VisitApplyConfigurationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplyConfiguration400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ApplyConfiguration400ApplicationProblemPlusJSONResponse) VisitApplyConfigurationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplyConfiguration401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ApplyConfiguration401ApplicationProblemPlusJSONResponse) VisitApplyConfigurationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplyConfiguration403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ApplyConfiguration403ApplicationProblemPlusJSONResponse) VisitApplyConfigurationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplyConfiguration409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response ApplyConfiguration409ApplicationProblemPlusJSONResponse) VisitApplyConfigurationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplyConfiguration413ApplicationProblemPlusJSONResponse struct {
+	ContentTooLargeApplicationProblemPlusJSONResponse
+}
+
+func (response ApplyConfiguration413ApplicationProblemPlusJSONResponse) VisitApplyConfigurationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ContentTooLargeApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplyConfiguration422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableContentApplicationProblemPlusJSONResponse
+}
+
+func (response ApplyConfiguration422ApplicationProblemPlusJSONResponse) VisitApplyConfigurationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableContentApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplyConfiguration429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response ApplyConfiguration429ApplicationProblemPlusJSONResponse) VisitApplyConfigurationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int32"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplyConfiguration503ApplicationProblemPlusJSONResponse struct {
+	ServiceUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response ApplyConfiguration503ApplicationProblemPlusJSONResponse) VisitApplyConfigurationResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -13242,6 +13784,9 @@ type StrictServerInterface interface {
 	// UpdateChatChannel Update a chat channel
 	// (PATCH /chat_channels/{chat_channel_id})
 	UpdateChatChannel(ctx context.Context, request UpdateChatChannelRequestObject) (UpdateChatChannelResponseObject, error)
+	// ApplyConfiguration Create and change many objects at once
+	// (POST /configuration_changes)
+	ApplyConfiguration(ctx context.Context, request ApplyConfigurationRequestObject) (ApplyConfigurationResponseObject, error)
 	// ListEscalationPolicies List escalation policies
 	// (GET /escalation_policies)
 	ListEscalationPolicies(ctx context.Context, request ListEscalationPoliciesRequestObject) (ListEscalationPoliciesResponseObject, error)
@@ -13660,6 +14205,37 @@ func (sh *strictHandler) UpdateChatChannel(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateChatChannelResponseObject); ok {
 		if err := validResponse.VisitUpdateChatChannelResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ApplyConfiguration operation middleware
+func (sh *strictHandler) ApplyConfiguration(w http.ResponseWriter, r *http.Request) {
+	var request ApplyConfigurationRequestObject
+
+	var body ApplyConfigurationJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ApplyConfiguration(ctx, request.(ApplyConfigurationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ApplyConfiguration")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ApplyConfigurationResponseObject); ok {
+		if err := validResponse.VisitApplyConfigurationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -94,7 +94,7 @@ func (s *Store) Resolve(ctx context.Context, organizationID, groupID, userID str
 func (s *Store) respond(ctx context.Context, organizationID, groupID, userID, to string, now time.Time,
 	change func(tx *Store) (string, error), then func(tx *Store) error,
 ) (bool, error) {
-	err := s.within(ctx, func(tx *Store) error {
+	err := s.InTx(ctx, func(tx *Store) error {
 		from, err := change(tx)
 		if err != nil {
 			return err

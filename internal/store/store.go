@@ -44,12 +44,13 @@ func (s *Store) ReportCreated(report func(channel string, count int)) { s.report
 // back when do returns an error or panics. Do must use only the queries it
 // receives: those of the store run outside of the transaction.
 func (s *Store) inTx(ctx context.Context, do func(*gen.Queries) error) error {
-	return s.within(ctx, func(tx *Store) error { return do(tx.queries) })
+	return s.InTx(ctx, func(tx *Store) error { return do(tx.queries) })
 }
 
-// within is inTx for a function that calls methods of the store. Those of tx
-// run inside the transaction.
-func (s *Store) within(ctx context.Context, do func(tx *Store) error) error {
+// InTx is inTx for a function that calls methods of the store. Those of tx
+// run inside the transaction, each in a savepoint if it writes several rows.
+// After an error of one, do must return: PostgreSQL refuses to go on.
+func (s *Store) InTx(ctx context.Context, do func(tx *Store) error) error {
 	created := map[string]int{}
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		return do(&Store{db: tx, queries: s.queries.WithTx(tx), bodies: s.bodies, created: created})
@@ -147,6 +148,16 @@ func orEmpty(text *string) string {
 		return ""
 	}
 	return *text
+}
+
+// LockConfiguration waits until no other transaction holds this lock, and
+// keeps it until the end of its own. It lets no two configurations of an
+// organization be applied at the same time. Other requests do not wait.
+func (s *Store) LockConfiguration(ctx context.Context, organizationID string) error {
+	if err := s.queries.LockConfiguration(ctx, organizationID); err != nil {
+		return translate(err)
+	}
+	return nil
 }
 
 // newID returns a random UUID (version 4).

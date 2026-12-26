@@ -39,6 +39,7 @@ type fixture struct {
 	store *store.Store
 	close func() // closes the connections to the database
 	exec  func(sql string, args ...any) error
+	dump  func() string            // every row of every table
 	serve func(clock.Clock) string // starts another server and returns its URL
 }
 
@@ -56,6 +57,14 @@ func newFixture(t *testing.T) *fixture {
 	f.exec = func(sql string, args ...any) error {
 		_, err := pool.Exec(t.Context(), sql, args...)
 		return err
+	}
+	f.dump = func() (text string) {
+		err := pool.QueryRow(t.Context(), `SELECT string_agg(table_name || query_to_xml(format('SELECT * FROM %I AS t ORDER BY t::text', table_name), true, false, '')::text, E'\n' ORDER BY table_name)
+			FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`).Scan(&text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return text
 	}
 	f.serve = func(c clock.Clock) string {
 		server := httptest.NewServer(httpapi.New(httpapi.Config{

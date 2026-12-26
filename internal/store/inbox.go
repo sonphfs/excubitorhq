@@ -115,7 +115,7 @@ type Decision struct {
 // nothing to do.
 func (s *Store) ProcessInbox(ctx context.Context, organizationID string, now time.Time, limit int32, decide func(Event) Decision) (int, error) {
 	count := 0
-	err := s.within(ctx, func(tx *Store) error {
+	err := s.InTx(ctx, func(tx *Store) error {
 		q := tx.queries
 		integration, err := q.LockIntegrationWithEvents(ctx, organizationID)
 		if errors.Is(err, pgx.ErrNoRows) {

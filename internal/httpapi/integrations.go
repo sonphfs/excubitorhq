@@ -61,6 +61,12 @@ func tokenError(ctx context.Context, err error) error {
 	return err
 }
 
+func (f *fields) sourceType(pointer, name string) {
+	if _, found := expr.Preset(name); !found {
+		f.add(pointer, "must be one of: "+strings.Join(expr.Presets(), ", "))
+	}
+}
+
 // mapping compiles an expression. It is nil if the expression is not valid.
 func (f *fields) mapping(pointer, expression string) (*expr.Mapping, error) {
 	if utf8.RuneCountInString(expression) > expr.MaxExpression {
@@ -121,9 +127,7 @@ func (a *api) ListIntegrations(ctx context.Context, r gen.ListIntegrationsReques
 func (a *api) CreateIntegration(ctx context.Context, r gen.CreateIntegrationRequestObject) (gen.CreateIntegrationResponseObject, error) {
 	var f fields
 	f.text("/name", r.Body.Name, maxIntegrationName)
-	if _, found := expr.Preset(r.Body.SourceType); !found {
-		f.add("/source_type", "must be one of: "+strings.Join(expr.Presets(), ", "))
-	}
+	f.sourceType("/source_type", r.Body.SourceType)
 	if err := f.optionalMapping("/mapping_expression", r.Body.MappingExpression); err != nil {
 		return nil, err
 	}
