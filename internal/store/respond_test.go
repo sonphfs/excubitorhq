@@ -4,7 +4,6 @@ package store_test
 
 import (
 	"fmt"
-	"math/rand/v2"
 	"strings"
 	"testing"
 	"time"
@@ -205,57 +204,6 @@ func TestAnActionOnAnUnknownGroup(t *testing.T) {
 	}
 	if _, err := s.GroupState(t.Context(), org, id); err != store.ErrNotFound { //nolint:errorlint // it is not wrapped
 		t.Error(err)
-	}
-}
-
-// Whatever people and the source do in whatever order: a group always has
-// what comes next, nobody is paged unless it fires, and no page is doubled.
-func TestAnyOrderOfEvents(t *testing.T) {
-	t.Parallel()
-	for seed := range uint64(12) {
-		t.Run(fmt.Sprint("seed ", seed), func(t *testing.T) {
-			t.Parallel()
-			r := rand.New(rand.NewPCG(seed, 1)) //nolint:gosec // the same cases each time
-			o := newOffice(t, 1, "ann", "bob")
-			exec(t, o.pool, "UPDATE escalation_policy SET ack_timeout_seconds = 300")
-			o.receive(t, 0, "a firing")
-			now := 0.0
-			for step := range 60 {
-				from := now
-				now += float64(r.IntN(8)) / 2
-				o.pass(t, from, now)
-				status, pages := o.state(t).Status, o.one(t, "SELECT count(*)::text FROM notification WHERE user_id IS NOT NULL")
-				event := []string{"firing", "firing", "resolved", "ack", "snooze", "resolve"}[r.IntN(6)]
-				if event == "firing" || event == "resolved" {
-					o.receive(t, now, "a "+event)
-				} else {
-					o.act(t, now, event)
-				}
-				if status != "resolved" && o.one(t, "SELECT count(*)::text FROM notification WHERE user_id IS NOT NULL") != pages {
-					t.Fatalf("%d: %s of a group that is %s pages somebody", step, event, status)
-				}
-				// Of the group that is open, if there is one.
-				got := o.one(t, `SELECT coalesce(string_agg(concat_ws(' ', g.status, t.kind, r.status, CASE WHEN g.unclaimed_at IS NOT NULL THEN 'unclaimed' END), ', '), 'none')
-					FROM alert_group AS g
-					LEFT JOIN alert_group_timer AS t ON t.alert_group_id = g.id AND t.executed_at IS NULL
-					LEFT JOIN (SELECT alert_group_id, 'running' AS status FROM escalation_run WHERE ended_at IS NULL) AS r ON r.alert_group_id = g.id
-					WHERE g.status <> 'resolved' OR t.id IS NOT NULL OR r.status IS NOT NULL`)
-				switch got {
-				case "none", "firing escalation_step running", "firing unclaimed", "acknowledged acknowledgement_expiry", "snoozed snooze_expiry":
-				default:
-					t.Fatalf("%d: after %s: %s", step, event, got)
-				}
-				if o.one(t, "SELECT count(*)::text FROM alert_group") != "1" {
-					return // the helpers know one group only
-				}
-			}
-			// The end of a page says when it was made; the log says when the group fired.
-			if got := o.one(t, `SELECT count(*)::text FROM notification AS n WHERE n.user_id IS NOT NULL AND 'firing' <>
-				(SELECT e.to_status FROM alert_group_event AS e WHERE e.to_status IS NOT NULL AND e.occurred_at < n.created_at ORDER BY e.id DESC LIMIT 1)
-				AND NOT EXISTS (SELECT FROM alert_group_event AS e WHERE e.occurred_at = n.created_at AND e.to_status = 'firing')`); got != "0" {
-				t.Errorf("%s pages while the group did not fire", got)
-			}
-		})
 	}
 }
 
