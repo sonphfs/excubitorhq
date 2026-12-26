@@ -8,9 +8,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/sonphfs/excubitorhq/internal/clock"
-	"github.com/sonphfs/excubitorhq/internal/platform/db/dbtest"
 )
 
 // The tests in this file run whole escalations with the injected clock on a
@@ -53,24 +50,17 @@ func (c *Cluster) pass(t *testing.T, d time.Duration) {
 }
 
 // The first criterion of EXC-385: a quarter of an hour takes less than 10
-// seconds.
+// seconds. "make test-escalation" runs this test alone with that limit.
 //
 // Requirement B4.
 func TestAPolicyOfFifteenMinutes(t *testing.T) {
 	c := New(t, 1)
 	c.StepWait = 5 * time.Minute
 	c.Escalate(t, 0, "ann", "bob", "dan")
-	wall := clock.NewSystem()
-	began := wall.Now()
 	c.Alert(t, "the disk is full")
 	c.pass(t, 16*time.Minute)
-	took := wall.Now().Sub(began)
 	if got, want := c.timeline(), "ann 0s, bob 5m0s, dan 10m0s, "+ChatID+" 15m0s"; got != want { // the chat hears that nobody has acknowledged
 		t.Errorf("messages %s\nwant %s", got, want)
-	}
-	t.Logf("16 minutes took %v", took)
-	if took > 10*time.Second && !dbtest.AllThroughPgBouncer() { // the limit is for a direct connection
-		t.Errorf("it took %v, want less than 10 seconds", took)
 	}
 }
 
