@@ -19,6 +19,7 @@ GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.11.0
 # osv-scanner takes too long to build from source, so its released binary has
 # to be installed. The security scan workflow pins the version and checksum.
 OSV_SCANNER ?= osv-scanner
+GRYPE ?= grype
 # The same holds for golangci-lint, whose authors advise against building it
 # this way. The CI workflow pins the version and checksum.
 GOLANGCI_LINT ?= golangci-lint
@@ -34,7 +35,7 @@ LDFLAGS := -s -w \
 	-X $(PKG)/internal/version.Commit=$(COMMIT) \
 	-X $(PKG)/internal/version.Date=$(DATE)
 
-.PHONY: all generate generate-check lint lint-test check deps-check third-party-licenses dev-up dev-sample dev-logs dev-test dev-down dev-reset test build image image-check compose-test actionlint govulncheck osv-scan secret-scan release-snapshot
+.PHONY: all generate generate-check lint lint-test check deps-check third-party-licenses dev-up dev-sample dev-logs dev-test dev-down dev-reset test build image image-check image-scan compose-test actionlint govulncheck osv-scan secret-scan release-snapshot
 
 all: lint test build
 
@@ -112,6 +113,11 @@ image: third-party-licenses
 
 image-check:
 	./tools/image/check.sh $(IMAGE)
+
+# Known vulnerabilities of high severity or above in that image, with or
+# without a fix. Needs grype.
+image-scan:
+	$(GRYPE) --fail-on high docker:$(IMAGE)
 
 # Install that image with "init" and Docker Compose, and send an alert.
 compose-test:

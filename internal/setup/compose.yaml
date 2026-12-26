@@ -6,9 +6,22 @@
 #   Guide:            https://github.com/sonphfs/excubitorhq/blob/main/docs/running.md
 name: excubitor
 
+# What a break-in through one of the programs could use, and what they do not
+# need: a writable file system, rights of root and ways to get them.
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 200
+
 services:
   postgres:
+    <<: *hardening
     image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
+    user: postgres
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql:uid=70,gid=70,mode=0775
     environment:
       POSTGRES_USER: excubitor
       POSTGRES_DB: excubitor
@@ -37,6 +50,7 @@ services:
         max-file: "5"
 
   migrate:
+    <<: *hardening
     image: &server ghcr.io/sonphfs/excubitorhq:v0.0.0
     command: ["migrate"]
     environment:
@@ -51,6 +65,7 @@ services:
     logging: *logging
 
   server:
+    <<: *hardening
     image: *server
     command: ["serve"]
     # Every setting of the server can be added to .env.
