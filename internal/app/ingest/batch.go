@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sonphfs/excubitorhq/internal/platform/obs"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
@@ -32,6 +33,8 @@ type EventStore interface {
 // never waits for a batch to fill: an event that comes alone is written at
 // once, and batches grow by themselves when the database is the slow part.
 type Batcher struct {
+	Metrics *obs.IngestMetrics // may be nil
+
 	store EventStore
 	queue chan *waiting
 }
@@ -116,6 +119,9 @@ func (b *Batcher) write(ctx context.Context, batch []*waiting) {
 			events[i] = w.event
 		}
 		ids, err := b.store.InsertEvents(ctx, organizationID, events)
+		if err == nil {
+			b.Metrics.Committed(len(events))
+		}
 		for i, w := range group {
 			if err != nil {
 				w.done <- result{err: err}

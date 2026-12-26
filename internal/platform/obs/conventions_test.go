@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package obs
+
+import (
+	"maps"
+	"net/http/httptest"
+	"os"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	dto "github.com/prometheus/client_model/go"
+)
+
+// The labels of docs/observability.md with their values. Extend them there
+// first. The tables of metrics and buckets are read from that page.
+var (
+	labels = map[string]string{ // label: allowed values, "" for build values
+		"source": "generic|alertmanager|grafana", "code": `\d{3}`, "reason": `[a-z_]+`, "result": `[a-z_]+`, "kind": `[a-z_]+`,
+		"state": "pending|sending|idle|in_use", "channel": "telegram|email", "pool": "ingest|engine|notifier|api",
+		"version": "", "go_version": "",
+	}
+	metricName = regexp.MustCompile(`^excubitor_(ingest|inbox|timer|outbox|notification|notifier|channel|chat|db|build)_[a-z0-9_]+$`)
+)
+
+// Metrics of the page that the server does not have yet (EXC-267). The list
+// only gets shorter.
+var planned = []string{
+	"excubitor_inbox_pending_events", "excubitor_inbox_oldest_pending_age_seconds",
+	"excubitor_inbox_events_processed_total", "excubitor_inbox_processing_delay_seconds",
+	"excubitor_timer_scan_duration_seconds", "excubitor_timer_fired_total", "excubitor_timer_lateness_seconds",
+	"excubitor_timer_overdue_rows", "excubitor_timer_oldest_overdue_age_seconds",
+	"excubitor_outbox_notifications_created_total", "excubitor_outbox_rows", "excubitor_outbox_oldest_pending_age_seconds",
+	"excubitor_notification_first_attempt_delay_seconds", "excubitor_notification_accepted_delay_seconds",
+	"excubitor_notifier_lease_expired_total", "excubitor_notifier_skipped_total",
+	"excubitor_channel_send_attempts_total", "excubitor_channel_send_duration_seconds", "excubitor_channel_fallback_total",
+	"excubitor_db_pool_acquire_duration_seconds",
+}
+
+// allRoles returns the metrics of a process with every role that has seen
+// each kind of event.
+func allRoles(t *testing.T) *Metrics {
+	t.Helper()
+	m := NewMetrics()
+	t.Cleanup(m.WatchPool("ingest", func() (int32, int32) { return 3, 2 }))
+	m.SetPartitions(true, 2)
+	m.ChatActionRefused("not_linked")
+	m.Ingest().Answered(SourceGeneric, 202, time.Millisecond)
+	m.Ingest().Rejected(RejectedTooLarge)
+	m.Ingest().Committed(1)
+	return m
+}
+
+// documented is a row of a table of metrics.
+type documented struct {
+	kind    string
+	labels  []string
+	buckets []float64
+}
+
+func TestMetricsAreTheDocumentedOnes(t *testing.T) {
+	want := readPage(t)
+	for _, name := range planned {
+		if _, found := want[name]; !found {
+			t.Errorf("%s is planned, but not on the page", name)
+		}
+		delete(want, name)
+	}
+	kinds := map[dto.MetricType]string{dto.MetricType_COUNTER: "counter", dto.MetricType_GAUGE: "gauge", dto.MetricType_HISTOGRAM: "histogram"}
+	got := map[string]documented{}
+	for _, family := range gather(t, allRoles(t)) {
+		name := family.GetName()
+		if !metricName.MatchString(name) || family.GetHelp() == "" {
+			t.Errorf("%s: bad name or no help text", name)
+		}
+		if (family.GetType() == dto.MetricType_COUNTER) != strings.HasSuffix(name, "_total") {
+			t.Errorf("%s: _total is for counters, and only for them", name)
+		}
+		for _, metric := range family.GetMetric() {
+			d := documented{kind: kinds[family.GetType()]}
+			for _, label := range metric.GetLabel() {
+				d.labels = append(d.labels, label.GetName())
+				values, known := labels[label.GetName()]
+				if !known || values != "" && !regexp.MustCompile("^("+values+")$").MatchString(label.GetValue()) {
+					t.Errorf("%s: label %s=%q is not on the list", name, label.GetName(), label.GetValue())
+				}
+			}
+			slices.Sort(d.labels)
+			for _, bucket := range metric.GetHistogram().GetBucket() {
+				d.buckets = append(d.buckets, bucket.GetUpperBound())
+			}
+			got[name] = d
+			if w, found := want[name]; found && (d.kind != w.kind || !slices.Equal(d.labels, w.labels) || !slices.Equal(d.buckets, w.buckets)) {
+				t.Errorf("%s is %+v, and on the page %+v", name, d, w)
+			}
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(want)) {
+		if _, found := got[name]; !found {
+			t.Errorf("%s is on the page, but not on /metrics", name)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(got)) {
+		if _, found := want[name]; !found {
+			t.Errorf("%s is on /metrics, but not on the page, or it is still in the list of planned ones", name)
+		}
+	}
+}
+
+// readPage returns the metrics of the tables below "Hot path metrics".
+func readPage(t *testing.T) map[string]documented {
+	t.Helper()
+	page, err := os.ReadFile("../../../docs/observability.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(page)
+	section := func(from, to string) string {
+		_, after, found := strings.Cut(text, "\n"+from+"\n")
+		inside, _, ended := strings.Cut(after, "\n"+to+"\n")
+		if !found || !ended {
+			t.Fatalf("the page has no section between %q and %q", from, to)
+		}
+		return inside
+	}
+	code := regexp.MustCompile("`([^`]+)`")
+	sets := map[string][]float64{"": nil}
+	for _, cells := range rows(section("## Histogram buckets", "## Service level indicators")) {
+		name := code.FindStringSubmatch(cells[0])
+		bounds := code.FindStringSubmatch(cells[1])
+		if name == nil || bounds == nil {
+			continue // the head of the table
+		}
+		for bound := range strings.SplitSeq(bounds[1], ", ") {
+			value, err := strconv.ParseFloat(bound, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sets[name[1]] = append(sets[name[1]], value)
+		}
+	}
+	all := map[string]documented{}
+	for _, cells := range rows(section("## Hot path metrics", "### Reserved for later tasks")) {
+		name := code.FindStringSubmatch(cells[0])
+		if name == nil {
+			continue
+		}
+		kind, _, _ := strings.Cut(cells[1], ",")
+		d := documented{kind: kind}
+		for _, label := range code.FindAllStringSubmatch(cells[2], -1) {
+			d.labels = append(d.labels, label[1])
+		}
+		slices.Sort(d.labels)
+		set := strings.Trim(cells[4], "`")
+		buckets, known := sets[set]
+		if !known || (set != "") != (kind == "histogram") {
+			t.Errorf("%s: the bucket set %q does not fit", name[1], set)
+		}
+		d.buckets = buckets
+		all[name[1]] = d
+	}
+	if len(all) < 20 {
+		t.Fatalf("only %d metrics found on the page", len(all))
+	}
+	return all
+}
+
+// rows returns the cells of each line of a Markdown table.
+func rows(text string) (all [][]string) {
+	for line := range strings.SplitSeq(text, "\n") {
+		if !strings.HasPrefix(line, "| ") {
+			continue
+		}
+		cells := strings.Split(strings.Trim(line, "|"), "|")
+		for i := range cells {
+			cells[i] = strings.TrimSpace(cells[i])
+		}
+		all = append(all, cells)
+	}
+	return all
+}
+
+// gather returns the metrics of the project.
+func gather(t *testing.T, m *Metrics) []*dto.MetricFamily {
+	t.Helper()
+	families, err := m.registry.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slices.DeleteFunc(families, func(f *dto.MetricFamily) bool {
+		return strings.HasPrefix(f.GetName(), "go_") || strings.HasPrefix(f.GetName(), "process_")
+	})
+}
+
+func TestAProcessReportsItsRolesOnly(t *testing.T) {
+	m := NewMetrics()
+	stop := m.WatchPool("notifier", func() (int32, int32) { return 3, 2 })
+	if body := scrape(m); strings.Contains(body, "excubitor_inbox_") || strings.Contains(body, "excubitor_ingest_") {
+		t.Errorf("a process with the role notifier reports more:\n%s", body)
+	}
+	if !strings.Contains(scrape(m), `excubitor_db_pool_connections{pool="notifier",state="in_use"} 2`) {
+		t.Error("the pool is not reported")
+	}
+	stop()
+	if strings.Contains(scrape(m), "excubitor_db_pool_connections{") {
+		t.Error("a closed pool is still reported")
+	}
+	m.SetPartitions(false, 0)
+	m.SetPartitions(true, 2)
+	if body := scrape(m); !strings.Contains(body, "excubitor_inbox_partition_missing 1\n") || !strings.Contains(body, "excubitor_inbox_overdue_partitions 2\n") {
+		t.Errorf("no partitions in\n%s", body)
+	}
+}
+
+// A role that starts again keeps its counters, and code without metrics
+// works.
+func TestIngestMetrics(t *testing.T) {
+	m := NewMetrics()
+	m.Ingest().Answered(SourceGrafana, 202, 150*time.Millisecond)
+	m.Ingest().Answered(SourceGrafana, 202, -time.Second) // the clock was set back
+	m.Ingest().Rejected(RejectedTooDeep)
+	m.Ingest().Committed(7)
+	body := scrape(m)
+	for _, want := range []string{
+		`excubitor_ingest_requests_total{code="202",source="grafana"} 2`,
+		`excubitor_ingest_requests_total{code="503",source="generic"} 0`,
+		`excubitor_ingest_request_duration_seconds_bucket{source="grafana",le="0.1"} 1`,
+		`excubitor_ingest_request_duration_seconds_sum{source="grafana"} 0.15`,
+		`excubitor_ingest_rejected_total{reason="nested_too_deep"} 1`,
+		`excubitor_ingest_rejected_total{reason="body_too_large"} 0`,
+		`excubitor_ingest_commit_batch_events_sum 7`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("no line %s in\n%s", want, body)
+		}
+	}
+	var none *IngestMetrics
+	none.Answered(SourceGeneric, 202, 0)
+	none.Rejected(RejectedTooDeep)
+	none.Committed(1)
+}
+
+func scrape(m *Metrics) string {
+	w := httptest.NewRecorder()
+	m.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil))
+	return w.Body.String()
+}

@@ -338,12 +338,15 @@ func TestHealthAndMetricsAreInternal(t *testing.T) {
 		t.Errorf("/healthz: status %d", status)
 	}
 	if status, body := get(t, "http://"+s.internal+"/metrics"); status != http.StatusOK ||
-		!strings.Contains(body, "excubitor_build_info{") || !strings.Contains(body, `pool="notifier"`) {
+		!strings.Contains(body, "excubitor_build_info{") || !strings.Contains(body, `pool="notifier"`) || !strings.Contains(body, "excubitor_ingest_requests_total{") {
 		t.Errorf("/metrics: status %d\n%s", status, body)
 	}
 	for _, path := range []string{"/metrics", "/healthz", "/readyz"} {
-		if status, _ := get(t, "http://"+s.address+path); status != http.StatusNotFound {
-			t.Errorf("%s on the public listener: status %d, want 404", path, status)
+		for _, public := range []string{s.address, s.api} {
+			// The API asks who is there before it says that it has no such path.
+			if status, body := get(t, "http://"+public+path); status != http.StatusNotFound && status != http.StatusUnauthorized || strings.Contains(body, "excubitor_") {
+				t.Errorf("%s on a public listener: status %d\n%s", path, status, body)
+			}
 		}
 	}
 }
