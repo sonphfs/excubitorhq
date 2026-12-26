@@ -1,0 +1,45 @@
+$ excubitor apply -file small-team.yaml -preview
++ user user-2@example.com
++ user user-3@example.com
++ user user-4@example.com
++ user user-5@example.com
++ chat channel Example Team alerts
++ team Example Team
++ schedule Primary on-call (Example Team)
++ escalation policy Default policy
++ service Example Service
++ integration Alertmanager
+small-team.yaml:58:11: warning: schedules[0].rotation.participants[0]: User One (user-1@example.com) is on call, but has no verified paging channel. Email does not count.
+small-team.yaml:59:11: warning: schedules[0].rotation.participants[1]: User Two (user-2@example.com) is on call, but has no verified paging channel. Email does not count.
+small-team.yaml:60:11: warning: schedules[0].rotation.participants[2]: User Three (user-3@example.com) is on call, but has no verified paging channel. Email does not count.
+small-team.yaml:61:11: warning: schedules[0].rotation.participants[3]: User Four (user-4@example.com) is on call, but has no verified paging channel. Email does not count.
+small-team.yaml:62:11: warning: schedules[0].rotation.participants[4]: User Five (user-5@example.com) is on call, but has no verified paging channel. Email does not count.
+Preview: 10 to create, 0 to change, 1 unchanged, 0 not in the file, 5 warnings. Nothing was applied.
+
+$ excubitor apply -file small-team.yaml
++ user user-2@example.com
++ user user-3@example.com
++ user user-4@example.com
++ user user-5@example.com
++ chat channel Example Team alerts
++ team Example Team
++ schedule Primary on-call (Example Team)
++ escalation policy Default policy
++ service Example Service
++ integration Alertmanager
+small-team.yaml:58:11: warning: schedules[0].rotation.participants[0]: User One (user-1@example.com) is on call, but has no verified paging channel. Email does not count.
+small-team.yaml:59:11: warning: schedules[0].rotation.participants[1]: User Two (user-2@example.com) is on call, but has no verified paging channel. Email does not count.
+small-team.yaml:60:11: warning: schedules[0].rotation.participants[2]: User Three (user-3@example.com) is on call, but has no verified paging channel. Email does not count.
+small-team.yaml:61:11: warning: schedules[0].rotation.participants[3]: User Four (user-4@example.com) is on call, but has no verified paging channel. Email does not count.
+small-team.yaml:62:11: warning: schedules[0].rotation.participants[4]: User Five (user-5@example.com) is on call, but has no verified paging channel. Email does not count.
+Token of the integration Alertmanager, for /v1/ingest/alertmanager. It is not shown again:
+    exc_int_...
+Applied: 10 created, 0 changed, 1 unchanged, 0 not in the file, 5 warnings.
+
+$ excubitor apply -file small-team.yaml
+small-team.yaml:58:11: warning: schedules[0].rotation.participants[0]: User One (user-1@example.com) is on call, but has no verified paging channel. Email does not count.
+small-team.yaml:59:11: warning: schedules[0].rotation.participants[1]: User Two (user-2@example.com) is on call, but has no verified paging channel. Email does not count.
+small-team.yaml:60:11: warning: schedules[0].rotation.participants[2]: User Three (user-3@example.com) is on call, but has no verified paging channel. Email does not count.
+small-team.yaml:61:11: warning: schedules[0].rotation.participants[3]: User Four (user-4@example.com) is on call, but has no verified paging channel. Email does not count.
+small-team.yaml:62:11: warning: schedules[0].rotation.participants[4]: User Five (user-5@example.com) is on call, but has no verified paging channel. Email does not count.
+Applied: 0 created, 0 changed, 11 unchanged, 0 not in the file, 5 warnings.

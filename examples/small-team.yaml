@@ -1,0 +1,90 @@
+# SPDX-License-Identifier: Apache-2.0
+# Example configuration: one team of 5 people, 1 schedule, 1 escalation
+# policy and 1 Alertmanager integration. All values are placeholders.
+version: 1
+
+users:
+  - email: user-1@example.com
+    name: User One
+    role: admin
+    time_zone: Asia/Ho_Chi_Minh
+  - email: user-2@example.com
+    name: User Two
+    role: user
+    time_zone: Asia/Ho_Chi_Minh
+  - email: user-3@example.com
+    name: User Three
+    role: user
+    time_zone: Asia/Ho_Chi_Minh
+  - email: user-4@example.com
+    name: User Four
+    role: user
+    time_zone: Europe/Berlin
+  - email: user-5@example.com
+    name: User Five
+    role: user
+    time_zone: Europe/Berlin
+
+chat_channels:
+  - provider: telegram
+    chat_id: "-1000000000001"
+    title: Example Team alerts
+
+teams:
+  - name: Example Team
+    shared_chat_channel: Example Team alerts
+    members:
+      - user: user-1@example.com
+        role: manager
+      - user: user-2@example.com
+        role: member
+      - user: user-3@example.com
+        role: member
+      - user: user-4@example.com
+        role: member
+      - user: user-5@example.com
+        role: member
+
+schedules:
+  - name: Primary on-call
+    team: Example Team
+    time_zone: Asia/Ho_Chi_Minh
+    rotation:
+      type: weekly
+      handover_weekday: monday
+      handover_time: "09:00"
+      start_date: "2026-01-05"
+      participants:
+        - user-1@example.com
+        - user-2@example.com
+        - user-3@example.com
+        - user-4@example.com
+        - user-5@example.com
+
+escalation_policies:
+  - name: Default policy
+    team: Example Team
+    repeat_count: 2
+    ack_timeout_minutes: 30
+    steps:
+      - wait_minutes: 5
+        target:
+          schedule: Primary on-call
+      - wait_minutes: 10
+        target:
+          user: user-1@example.com
+      - wait_minutes: 15
+        target:
+          team: Example Team
+
+services:
+  - name: Example Service
+    team: Example Team
+    tier: tier-1
+    runbook_url: https://example.com/runbooks/example-service
+
+integrations:
+  - name: Alertmanager
+    service: Example Service
+    escalation_policy: Default policy
+    source_type: alertmanager

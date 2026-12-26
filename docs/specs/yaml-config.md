@@ -265,9 +265,9 @@ Nothing was applied: 1 error.
 ```
 
 ```text
-config.yaml:54:22: error: schedules[0].rotation.handover_time: must be a time like 09:30
-config.yaml:69:23: error: escalation_policies[0].steps[0].wait_minutes: must be from 1 to 60
-config.yaml:74:17: error: escalation_policies[0].steps[1].target.user: no user has the email address "user-9@example.com"
+config.yaml:55:22: error: schedules[0].rotation.handover_time: must be a time like 09:30
+config.yaml:70:23: error: escalation_policies[0].steps[0].wait_minutes: must be from 1 to 60
+config.yaml:75:17: error: escalation_policies[0].steps[1].target.user: no user has the email address "user-9@example.com"
 Nothing was applied: 3 errors.
 ```
 
@@ -289,9 +289,10 @@ A new installation shows this warning for every person on the first run, because
 
 ## Complete example
 
-One team of 5 people, 1 weekly schedule, 1 escalation policy with 3 steps, 1 service and 1 Alertmanager integration. The names, addresses and the chat identifier are placeholders. EXC-242 places this file in the `examples/` directory and CI applies it; neither exists yet.
+One team of 5 people, 1 weekly schedule, 1 escalation policy with 3 steps, 1 service and 1 Alertmanager integration. The names, addresses and the chat identifier are placeholders. The file is [examples/small-team.yaml](../../examples/small-team.yaml). CI applies it to a new installation, and checks that an alert from Alertmanager then pages the person on call (EXC-242).
 
 ```yaml
+# SPDX-License-Identifier: Apache-2.0
 # Example configuration: one team of 5 people, 1 schedule, 1 escalation
 # policy and 1 Alertmanager integration. All values are placeholders.
 version: 1

@@ -83,7 +83,7 @@ Before another machine reaches the API, put a proxy with TLS in front of it. The
 
 ## Apply a configuration file
 
-One YAML file can hold the users, teams, schedules, escalation policies, services and integrations ([format](specs/yaml-config.md)). `excubitor apply` sends it to the REST API, with a token of an admin:
+One YAML file can hold the users, teams, schedules, escalation policies, services and integrations ([format](specs/yaml-config.md), [example for a team of five](../examples/small-team.yaml)). `excubitor apply` sends it to the REST API, with a token of an admin:
 
 ```sh
 export EXCUBITOR_API_TOKEN=...
