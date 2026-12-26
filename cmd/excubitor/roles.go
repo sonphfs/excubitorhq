@@ -104,18 +104,19 @@ func role(name app.Role, c config.Config, upgrade *autoMigrate, status *app.Stat
 			}
 			channel := telegram.New(c.TelegramAPI, c.TelegramBotToken, c.Outbound)
 			api.Telegram = channel
-			bot := &chat.Bot{OrganizationID: store.Default.OrganizationID, Clock: dbClock, Logger: logger.With("component", "chat"), Telegram: channel, Refused: metrics.ChatRefusals()}
+			chatLogger := logger.With("component", "chat")
+			handle := chat.ForTelegram(chat.Bot{OrganizationID: store.Default.OrganizationID, Clock: dbClock, Logger: chatLogger, Refused: metrics.ChatRefusals()}, channel)
 			handler, updates := httpapi.New(api), app.RunFunc(nil)
 			if c.WebhookURL == "" {
 				updates = (&chat.Poller{
-					Source: channel, Store: s, Clock: dbClock, Logger: bot.Logger,
-					OrganizationID: store.Default.OrganizationID, BotID: telegram.BotID(c.TelegramBotToken), Handle: bot.Handle,
+					Source: channel, Store: s, Clock: dbClock, Logger: chatLogger,
+					OrganizationID: store.Default.OrganizationID, BotID: telegram.BotID(c.TelegramBotToken), Handle: handle,
 					Held: metrics.ChatLease(),
 				}).Run
 			} else {
 				webhook := &chat.Webhook{
-					Bot: channel, Address: c.WebhookURL, Secret: c.WebhookSecret, Store: s, Clock: dbClock, Logger: bot.Logger,
-					OrganizationID: store.Default.OrganizationID, BotID: telegram.BotID(c.TelegramBotToken), Handle: bot.Handle,
+					Bot: channel, Address: c.WebhookURL, Secret: c.WebhookSecret, Store: s, Clock: dbClock, Logger: chatLogger,
+					OrganizationID: store.Default.OrganizationID, BotID: telegram.BotID(c.TelegramBotToken), Handle: handle,
 				}
 				updates = webhook.Run
 				mux := http.NewServeMux()

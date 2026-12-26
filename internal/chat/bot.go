@@ -7,13 +7,10 @@ import (
 	"errors"
 	"log/slog"
 	"regexp"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/notify"
-	"github.com/sonphfs/excubitorhq/internal/notify/telegram"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
@@ -23,66 +20,76 @@ import (
 const strangerPause = time.Second
 
 // The texts are those of docs/specs/messages.md.
-const (
-	askForCode  = "Send the one-time code from your Excubitor account to link this Telegram account."
-	codeInvalid = "This code is not valid. Request a new one and try again."
-	unlinked    = "Unlinked. You will no longer be paged in this chat."
-)
+const codeInvalid = "This code is not valid. Request a new one and try again."
 
 // The username is stored only for people to read, so a strange one is left
 // out.
 var usernames = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}$`)
 
-// Telegram is what the bot does in Telegram, as telegram.Channel does it.
-type Telegram interface {
-	notify.Channel
-	Answer(ctx context.Context, pressID, text string, alert bool) error
-	SetButtons(ctx context.Context, chatID, messageID int64, buttons [][]notify.Button) error
-}
-
-// Bot answers what people write to the bot in private, which links Telegram
+// Bot answers what people write to the bot in private, which links chat
 // accounts to users (backlog task EXC-214), and the buttons that they press
-// below alerts (EXC-215).
+// below alerts (EXC-215). What it does is the same on every platform.
 type Bot struct {
 	OrganizationID string
 	Clock          clock.Clock
 	Logger         *slog.Logger
-	Telegram       Telegram
 	Refused        func(reason string) // counts the presses that change nothing; may be nil
 
+	platform  platform
 	strangers time.Time // the last answer to one of them
 }
 
-// Handle is for Poller, which calls it for one update at a time.
-func (b *Bot) Handle(ctx context.Context, tx *store.Store, u telegram.Update) (func(context.Context) error, error) {
-	switch {
-	case u.Press != nil:
-		return b.press(ctx, tx, *u.Press)
-	case u.Message != nil:
-		return b.read(ctx, tx, *u.Message)
-	default:
-		return nil, nil
-	}
+// platform is a chat service, with the texts that depend on it.
+type platform struct {
+	provider   string // in the database
+	name       string // for people
+	askForCode string
+	notLinked  string // to somebody who presses a button
+	linked     string // where pages arrive from now on
+	unlinked   string
 }
 
-func accountID(from int64) string { return strconv.FormatInt(from, 10) }
+// after tells people what has happened, once the changes are stored. It can
+// be lost. Nil means that there is nothing to tell.
+type after = func(context.Context) error
 
-func (b *Bot) read(ctx context.Context, tx *store.Store, m telegram.Message) (func(context.Context) error, error) {
-	if !m.Private {
-		return nil, nil // everybody in the group would see the code
-	}
+// The commands that people can give, on every platform.
+const (
+	doLink   = "link"
+	doUnlink = "unlink"
+)
+
+// said is what somebody has written to the bot where nobody else reads it.
+type said struct {
+	account  string // what identifies the person
+	username string // for display only
+	command  string // one of those above, or anything
+	rest     string // of the text
+	reply    func(ctx context.Context, text string) error
+}
+
+// press is somebody pressing a button.
+type press struct {
+	account string // what identifies the person
+	data    string // of the button
+	// answer tells only this person what has happened. An alert has to be
+	// noticed.
+	answer func(ctx context.Context, text string, alert bool) error
+	// setButtons changes only the buttons below the message. Nil if it
+	// cannot be changed any more.
+	setButtons func(ctx context.Context, buttons [][]notify.Button) error
+}
+
+func (b *Bot) read(ctx context.Context, tx *store.Store, m said) (after, error) {
 	now := b.Clock.Now()
-	account := store.ChatAccount{Provider: "telegram", ID: accountID(m.From)}
-	if usernames.MatchString(m.Username) {
-		account.Username = m.Username
+	account := store.ChatAccount{Provider: b.platform.provider, ID: m.account}
+	if usernames.MatchString(m.username) {
+		account.Username = m.username
 	}
-	answer := func(text string) func(context.Context) error {
-		return func(ctx context.Context) error {
-			_, err := b.Telegram.Send(ctx, notify.Message{Recipient: account.ID, Content: notify.Plain(text)})
-			return err
-		}
+	answer := func(text string) after {
+		return func(ctx context.Context) error { return m.reply(ctx, text) }
 	}
-	stranger := func(text string) func(context.Context) error {
+	stranger := func(text string) after {
 		if now.Sub(b.strangers) < strangerPause {
 			return nil
 		}
@@ -90,31 +97,28 @@ func (b *Bot) read(ctx context.Context, tx *store.Store, m telegram.Message) (fu
 		return answer(text)
 	}
 
-	text := strings.TrimSpace(m.Text)
 	user, err := tx.UserOfChatAccount(ctx, b.OrganizationID, account.Provider, account.ID)
 	switch {
-	case err == nil && text == "/unlink":
+	case err == nil && m.command == doUnlink:
 		if err := tx.UnlinkChatAccount(ctx, b.OrganizationID, account.Provider, account.ID, now); err != nil {
 			return nil, err
 		}
-		return answer(unlinked), nil
+		return answer(b.platform.unlinked), nil
 	case err == nil:
-		return answer("This Telegram account is already linked to " + user.Name + "."), nil
+		return answer("This " + b.platform.name + " account is already linked to " + user.Name + "."), nil
 	case !errors.Is(err, store.ErrNotFound):
 		return nil, err
 	}
 
-	// A deep link sends "/start <code>".
-	code := strings.TrimSpace(strings.TrimPrefix(text, "/start"))
-	if code == "" || strings.HasPrefix(code, "/") {
-		return stranger(askForCode), nil
+	if m.command != doLink || m.rest == "" {
+		return stranger(b.platform.askForCode), nil
 	}
-	user, err = tx.LinkChatAccount(ctx, b.OrganizationID, code, account, now)
+	user, err = tx.LinkChatAccount(ctx, b.OrganizationID, m.rest, account, now)
 	if errors.Is(err, store.ErrNotFound) {
 		return stranger(codeInvalid), nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return answer("Linked to " + user.Name + ". Pages for you will arrive in this chat."), nil
+	return answer("Linked to " + user.Name + ". " + b.platform.linked), nil
 }

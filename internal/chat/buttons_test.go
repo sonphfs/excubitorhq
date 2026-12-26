@@ -66,7 +66,7 @@ func labels(buttons [][]notify.Button) string {
 type scene struct {
 	*apptest.Cluster
 	phone   *phone
-	bot     *chat.Bot
+	handle  func(context.Context, *store.Store, telegram.Update) (func(context.Context) error, error)
 	refused []string
 	buttons map[string]string // data by label
 	users   []string
@@ -78,10 +78,10 @@ func newScene(t *testing.T) *scene {
 	t.Helper()
 	s := &scene{Cluster: apptest.New(t, 1), buttons: map[string]string{}}
 	s.phone = &phone{Channel: notifytest.New(s.Clock)}
-	s.bot = &chat.Bot{
-		OrganizationID: org, Clock: s.Clock, Logger: slog.New(slog.NewTextHandler(t.Output(), nil)), Telegram: s.phone,
+	s.handle = chat.ForTelegram(chat.Bot{
+		OrganizationID: org, Clock: s.Clock, Logger: slog.New(slog.NewTextHandler(t.Output(), nil)),
 		Refused: func(reason string) { s.refused = append(s.refused, reason) },
-	}
+	}, s.phone)
 	s.users = s.Escalate(t, 0, "5", "6")
 	s.Alert(t, "Disk is full")
 	for range 3 {
@@ -112,7 +112,7 @@ func (s *scene) press(t *testing.T, from int64, label string) (answer, buttons s
 		data = label
 	}
 	s.phone.answer, s.phone.edited = "", ""
-	after, err := s.bot.Handle(t.Context(), s.Store, telegram.Update{Press: &telegram.Press{ID: "1", From: from, Data: data, ChatID: 77, MessageID: 8}})
+	after, err := s.handle(t.Context(), s.Store, telegram.Update{Press: &telegram.Press{ID: "1", From: from, Data: data, ChatID: 77, MessageID: 8}})
 	if err != nil {
 		t.Fatal(err)
 	}
