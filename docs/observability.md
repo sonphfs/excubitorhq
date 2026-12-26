@@ -74,6 +74,7 @@ Names follow the Prometheus naming practices, with these rules.
 | `notifier` | Claiming rows, leases, skipped sends | `notifier` |
 | `channel` | Calls to channel providers | `notifier` |
 | `chat` | What people press and write in a chat | `api` |
+| `break_glass` | The channel that reports an outage of PostgreSQL (EXC-356) | every process |
 | `db` | Connection pools, one per role (EXC-196) | every role |
 | `build` | Version information | every role |
 
@@ -218,6 +219,7 @@ This is the first table of hot path metrics. Task EXC-267 implemented every row,
 | Metric | Type | Labels | What it measures | Bucket set |
 | --- | --- | --- | --- | --- |
 | `excubitor_build_info` | gauge, always 1 | `version`, `go_version` | The running build | |
+| `excubitor_break_glass_configured` | gauge, 0 or 1 | none | 1 if the process can tell somebody that paging is down because PostgreSQL cannot be used (EXC-356) | |
 | `excubitor_db_pool_connections` | gauge | `pool`, `state` | Connections of each role's pool (EXC-196) | |
 | `excubitor_db_pool_acquire_duration_seconds` | histogram | `pool` | Time a caller has waited for a connection from the pool, also if it got none | `fast` |
 

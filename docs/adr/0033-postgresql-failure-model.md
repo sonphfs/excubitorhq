@@ -67,7 +67,7 @@ The project does not promise more than this. An alert that never received 202 wa
 | 5 | The database is lost between a provider call and the write of the result | The `sending` lease expires and the row is sent again after recovery. Duplicates do not exceed the requests in flight (ADR-0006) | Break-glass message as in row 1 |
 | 6 | PostgreSQL is slow | Each role has its own `statement_timeout`. A write in `ingest` that exceeds it is rolled back and answered with 503. A slow `api` query cannot use up `ingest` connections ([ADR-0002](0002-process-topology-four-roles.md)) | The latency and escalation lateness SLIs; break-glass only when no statement succeeds for 60 seconds |
 | 7 | The connection pool of one role is exhausted | Only that role degrades. `ingest` answers 503 instead of queueing without limit; other roles keep working | Pool metrics per role |
-| 8 | Writes fail while reads work (disk full, read-only node) | Same as row 1 for every write path. `ingest` answers 503. Read-only API calls may still succeed | Break-glass message (proposed: the health check includes a write); the disk alert rule (EXC-362) |
+| 8 | Writes fail while reads work (disk full, read-only node) | Same as row 1 for every write path. `ingest` answers 503. Read-only API calls may still succeed | Break-glass message (proposed and built: the health check creates a temporary table and writes to it, which needs a new page on the disk); the disk alert rule (EXC-362) |
 | 9 | A connection hangs without an error | TCP keepalive and `statement_timeout` end it. If a proxy or a pooler keeps the connection alive, the server gives up 5 seconds after the limit of the statement (EXC-356). Transaction-level advisory locks and row locks are released with the session, and another replica takes the work (see [ADR-0005](0005-leaderless-timers-and-periodic-work.md)) | A lease holder metric (EXC-361) |
 | 10 | Failover to a synchronous standby | Rows 1 and 2 for the length of the failover. No alert that received 202 is lost. Proposed target from ADR-0005: timer error p99 under 15 seconds after a failover | Break-glass message if the failover takes more than 60 seconds |
 | 11 | Failover to an asynchronous standby | Rows 1 and 2, and the commitment does not hold: the last committed transactions can be missing. A lost alert is not paged; a lost acknowledgement leads to a repeated page; a lost `sent` mark leads to a duplicate send | The installation guide states this for the setup; no automatic detection |
@@ -98,7 +98,7 @@ stateDiagram-v2
 
 **Open points.**
 
-- Which kinds of channel can serve as break-glass, and whether the warning repeats while the outage lasts.
+- Which kinds of channel can serve as break-glass, and whether the warning repeats while the outage lasts. Proposed and built in EXC-356: a Telegram chat, with a bot of its own if wanted, and one warning for each outage.
 - Whether a restore can be detected when the operator forgets `--after-restore`.
 - The value of `Retry-After` on `api` responses. The sources fix 5 seconds for ingest only. Proposed and built: 5 seconds too.
 

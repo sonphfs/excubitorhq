@@ -6,8 +6,11 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/sonphfs/excubitorhq/internal/app/config"
 	"github.com/sonphfs/excubitorhq/internal/app/ingest"
+	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/platform/db/dbtest"
 	"github.com/sonphfs/excubitorhq/internal/platform/token"
 )
@@ -69,4 +72,34 @@ func TestTheServerAnswersWithoutADatabase(t *testing.T) {
 	if _, body := get(t, "http://"+s.internal+"/metrics"); !strings.Contains(body, `excubitor_ingest_requests_total{code="503",source="generic"}`) {
 		t.Error("/metrics has no 503 of ingest")
 	}
+}
+
+// AC-N13-01 and AC-N13-02 in real time, which is most of what this test takes.
+// Package breakglass tests every case with a clock of its own.
+func TestPeopleHearThatPagingIsDown(t *testing.T) {
+	t.Parallel()
+	link, databaseURL := dbtest.NewLink(t, dbtest.New(t))
+	fake, telegramURL := startTelegram(t)
+	startServer(t, databaseURL, telegramURL, "ingest", config.BreakGlassChatID+"=77", config.BreakGlassToken+"=2:another")
+	wall := clock.NewSystem()
+	link.Cut()
+	cut := wall.Now()
+	arrives := func(count int, text string) {
+		t.Helper()
+		for len(requestsOf(fake, "sendMessage")) < count {
+			if wall.Now().Sub(cut) > 90*time.Second {
+				t.Fatalf("90 seconds without the message %q", text)
+			}
+			_ = wall.Sleep(t.Context(), 100*time.Millisecond)
+		}
+		m := requestsOf(fake, "sendMessage")[count-1]
+		if m.Token != "2:another" || !strings.Contains(string(m.Body), `"77"`) || !strings.Contains(m.Shown.Text, text) {
+			t.Errorf("message %d = %s, want %q in the chat 77 from the other bot", count, m.Body, text)
+		}
+	}
+	arrives(1, "Paging is down")
+	t.Logf("the message has arrived after %v", wall.Now().Sub(cut))
+	link.Restore()
+	cut = wall.Now()
+	arrives(2, "Paging works again")
 }

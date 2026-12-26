@@ -78,7 +78,7 @@ func runServe(ctx context.Context, args []string, getenv func(string) string, st
 	}
 
 	upgrade := &autoMigrate{url: settings.DatabaseURL, files: migrations.FS, logger: mainLog}
-	roles := make(map[app.Role]app.RunFunc, len(names))
+	roles := map[app.Role]app.RunFunc{mainRole: watchDatabase(settings, metrics, logger.With("role", string(mainRole)))}
 	for _, name := range names {
 		roles[name] = role(name, settings, upgrade, health.Role(name), metrics, logger.With("role", string(name)), audit)
 	}

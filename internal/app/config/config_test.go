@@ -31,11 +31,11 @@ func TestLoad(t *testing.T) {
 	}
 
 	// Every problem is named at once, and no value is shown.
-	_, err = Load(from(map[string]string{MasterKey: "short-secret", IngestToken: "short-secret", TelegramAPI: "ftp://x", LogLevel: "loud", LogFormat: "xml", DatabasePollOnly: "1", AutoMigrate: "yes", IngestMaxBody: "1023", IngestRate: "0", TrustedProxies: "proxy.example.com", EventRetention: "0", IngestSourceType: "nagios", OutboundPrivate: "127.0.0.1"}), app.AllRoles())
+	_, err = Load(from(map[string]string{MasterKey: "short-secret", IngestToken: "short-secret", TelegramAPI: "ftp://x", LogLevel: "loud", LogFormat: "xml", DatabasePollOnly: "1", AutoMigrate: "yes", IngestMaxBody: "1023", IngestRate: "0", TrustedProxies: "proxy.example.com", EventRetention: "0", IngestSourceType: "nagios", OutboundPrivate: "127.0.0.1", BreakGlassChatID: "42"}), app.AllRoles())
 	if err == nil {
 		t.Fatal("wrong settings were accepted")
 	}
-	for _, name := range []string{DatabaseURL, MasterKey, IngestToken, TelegramBotToken, TelegramChatID, TelegramAPI, LogLevel, LogFormat, DatabasePollOnly, AutoMigrate, IngestMaxBody, IngestRate, TrustedProxies, IngestSourceType, EventRetention, OutboundPrivate} {
+	for _, name := range []string{DatabaseURL, MasterKey, IngestToken, TelegramBotToken, TelegramChatID, TelegramAPI, LogLevel, LogFormat, DatabasePollOnly, AutoMigrate, IngestMaxBody, IngestRate, TrustedProxies, IngestSourceType, EventRetention, OutboundPrivate, BreakGlassChatID} {
 		if !strings.Contains(err.Error(), name) {
 			t.Errorf("the error does not name %s: %v", name, err)
 		}
@@ -48,6 +48,20 @@ func TestLoad(t *testing.T) {
 	if c, err := Load(from(complete), app.AllRoles()); err != nil || c.LogLevel != slog.LevelDebug || !c.LogText || !c.DatabasePollOnly || c.IngestSourceType != "grafana" {
 		t.Errorf("settings = %+v, %v", c, err)
 	}
+
+	complete[BreakGlassChatID] = "-7"
+	if c, err := Load(from(complete), app.AllRoles()); err != nil || c.BreakGlassChatID != "-7" || c.BreakGlassToken != "1:x" {
+		t.Errorf("a break-glass chat of the same bot: %+v, %v", c, err)
+	}
+	complete[BreakGlassToken] = "2:y"
+	if c, err := Load(from(complete), app.AllRoles()); err != nil || c.BreakGlassToken != "2:y" {
+		t.Errorf("a break-glass chat of another bot: %+v, %v", c, err)
+	}
+	delete(complete, BreakGlassChatID)
+	if _, err := Load(from(complete), app.AllRoles()); err == nil || !strings.Contains(err.Error(), BreakGlassChatID) {
+		t.Errorf("a break-glass bot without a chat: %v", err)
+	}
+	delete(complete, BreakGlassToken)
 
 	complete[AutoMigrate] = "true"
 	if _, err := Load(from(complete), app.AllRoles()); err == nil || !strings.Contains(err.Error(), "PgBouncer") {

@@ -23,7 +23,7 @@ type Metrics struct {
 
 	partitionMissing, partitionsOverdue prometheus.Gauge
 	chatRefused                         *prometheus.CounterVec
-	chatLease                           prometheus.Gauge
+	chatLease, breakGlass               prometheus.Gauge
 	poolAcquire                         *prometheus.HistogramVec
 
 	queues       *queueCollector
@@ -67,6 +67,10 @@ func NewMetrics() *Metrics {
 	m.chatLease = prometheus.NewGauge(prometheus.GaugeOpts{
 		Name: "excubitor_chat_lease_held",
 		Help: "1 while this process is the one that asks Telegram for updates, otherwise 0.",
+	})
+	m.breakGlass = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: "excubitor_break_glass_configured",
+		Help: "1 if this process can tell somebody that paging is down because the database cannot be used, otherwise 0.",
 	})
 	m.poolAcquire = prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "excubitor_db_pool_acquire_duration_seconds",
@@ -113,6 +117,15 @@ func (m *Metrics) ChatLease() func(held bool) {
 		} else {
 			m.chatLease.Set(0)
 		}
+	}
+}
+
+// SetBreakGlass reports whether somebody hears of an outage of the database.
+func (m *Metrics) SetBreakGlass(configured bool) {
+	_ = m.registry.Register(m.breakGlass) // an error means that it is there
+	m.breakGlass.Set(0)
+	if configured {
+		m.breakGlass.Set(1)
 	}
 }
 

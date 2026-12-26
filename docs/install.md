@@ -161,6 +161,7 @@ Settings are environment variables: lines in `.env` with Compose, lines in `/etc
 
 - In `.env`, put a value that has a `$` or a `#` into single quotes.
 - With Compose, `compose.yaml` sets the address of the database and the addresses inside the container. Change where this machine listens with `PUBLISH_INGEST` and `PUBLISH_API`.
+- Set `EXCUBITOR_BREAK_GLASS_CHAT_ID` too, for example to the same chat. It hears of it [when paging is down](running.md#hear-of-it-when-paging-is-down) because the database is.
 - `POSTGRES_PASSWORD` counts only when the database is created. Changing the line later locks the server out.
 
 ## Let other machines reach it

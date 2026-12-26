@@ -18,7 +18,7 @@ The hot path uses tables of PostgreSQL as queues ([ADR-0003](0003-hot-path-queue
 
 **Poll-only mode.** `EXCUBITOR_DATABASE_POLL_ONLY=true` turns off `LISTEN`, named prepared statements and the parameter `statement_timeout`. Locks belong to a transaction, never to a session, so they work in both modes.
 
-**Budget.** Each role has its own pool. A process with all roles takes up to 24 connections:
+**Budget.** Each role has its own pool. A process with all roles takes up to 25 connections:
 
 | Role | Pool | For `LISTEN` | Limit for a statement | Why |
 | --- | ---: | ---: | --- | --- |
@@ -26,6 +26,7 @@ The hot path uses tables of PostgreSQL as queues ([ADR-0003](0003-hot-path-queue
 | `engine` | 5 | 1 | 10 s | A few loops. Dropping a partition can take longer |
 | `notifier` | 3 | 1 | 5 s | Up to 10 sends at once, but no connection is held while a provider answers |
 | `api` | 6 | 0 | 10 s | Queries of people, the least predictable ones |
+| `main` | 1 | 0 | 4 s | In every process: the check of the break-glass channel ([ADR-0033](0033-postgresql-failure-model.md)), which must not wait for a pool that is used up |
 
 - The numbers are constants in `cmd/excubitor/pools.go`, not settings. A test compares them with the table for operators in [running](../running.md).
 - A role that runs in a process of its own takes only its own part.

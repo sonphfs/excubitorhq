@@ -45,6 +45,8 @@ const (
 	TelegramBotToken = "EXCUBITOR_TELEGRAM_BOT_TOKEN" //nolint:gosec // the name of the variable, not a token
 	TelegramChatID   = "EXCUBITOR_TELEGRAM_CHAT_ID"
 	TelegramAPI      = "EXCUBITOR_TELEGRAM_API_URL"
+	BreakGlassChatID = "EXCUBITOR_BREAK_GLASS_CHAT_ID"
+	BreakGlassToken  = "EXCUBITOR_BREAK_GLASS_BOT_TOKEN" //nolint:gosec // a name, not a token
 	OutboundPrivate  = "EXCUBITOR_OUTBOUND_PRIVATE_NETWORKS"
 	WebhookURL       = "EXCUBITOR_TELEGRAM_WEBHOOK_URL"
 	WebhookSecret    = "EXCUBITOR_TELEGRAM_WEBHOOK_SECRET" //nolint:gosec // the name of the variable, not a secret
@@ -86,6 +88,8 @@ var Help = "  " + DatabaseURL + "\n    \tPostgreSQL, for example postgres://user
 	"  " + APIAddress + "\n    \taddress of the REST API (role api, default \"127.0.0.1:8082\").\n    \tPut a proxy with TLS in front of it: a browser sends the session over HTTPS only\n" +
 	"  " + InternalAddress + "\n    \taddress of /healthz, /readyz and /metrics (default \"127.0.0.1:9464\").\n    \tIt has no password: keep it on a private network\n" +
 	"  " + TelegramAPI + "\n    \taddress of the Bot API (default \"" + telegram.DefaultAPI + "\")\n" +
+	"  " + BreakGlassChatID + "\n    \tTelegram chat that hears of it when paging is down because PostgreSQL cannot be\n    \tused. Without it only the log does\n" +
+	"  " + BreakGlassToken + "\n    \ttoken of another bot for that chat (default: the bot of the server)\n" +
 	"  " + OutboundPrivate + "\n    \tprivate networks that the server may send requests to, separated by commas,\n    \tfor example 10.1.0.0/16,192.168.7.9 (default: none)\n" +
 	"  " + LogLevel + "\n    \tdebug, info, warn or error (default \"info\")\n" +
 	"  " + LogFormat + "\n    \tjson or text (default \"json\")\n"
@@ -124,6 +128,8 @@ type Config struct {
 	TelegramBotToken string
 	TelegramChatID   string
 	TelegramAPI      string
+	BreakGlassChatID string // empty without a break-glass channel
+	BreakGlassToken  string // set if the chat is
 	WebhookURL       string // empty for long polling
 	WebhookSecret    string
 	Outbound         outbound.Policy
@@ -147,6 +153,8 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 		EventRetention:   defaultRetention,
 		TelegramBotToken: getenv(TelegramBotToken),
 		TelegramChatID:   getenv(TelegramChatID),
+		BreakGlassChatID: getenv(BreakGlassChatID),
+		BreakGlassToken:  getenv(BreakGlassToken),
 		TelegramAPI:      getenv(TelegramAPI),
 		WebhookURL:       getenv(WebhookURL),
 		WebhookSecret:    getenv(WebhookSecret),
@@ -215,6 +223,15 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 	}
 	if u, err := url.Parse(c.TelegramAPI); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
 		problems = append(problems, fmt.Errorf("%s is not an http or https URL", TelegramAPI))
+	}
+	if c.BreakGlassToken == "" {
+		c.BreakGlassToken = c.TelegramBotToken
+	}
+	if c.BreakGlassChatID != "" && c.BreakGlassToken == "" {
+		problems = append(problems, fmt.Errorf("%s needs %s or %s", BreakGlassChatID, BreakGlassToken, TelegramBotToken))
+	}
+	if c.BreakGlassChatID == "" && getenv(BreakGlassToken) != "" {
+		problems = append(problems, fmt.Errorf("%s has no effect without %s", BreakGlassToken, BreakGlassChatID))
 	}
 	if c.Outbound.Private, err = outbound.ParsePrivate(getenv(OutboundPrivate)); err != nil {
 		problems = append(problems, fmt.Errorf("%s: %w", OutboundPrivate, err))
