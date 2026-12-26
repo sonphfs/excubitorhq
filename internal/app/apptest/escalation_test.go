@@ -11,6 +11,7 @@ import (
 
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/platform/db/dbtest"
+	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
 // The tests in this file run whole escalations with the injected clock on a
@@ -112,5 +113,60 @@ func TestTimersSurviveARestart(t *testing.T) {
 				t.Errorf("notifications: %s, want sent 3", got)
 			}
 		})
+	}
+}
+
+// E38, EXC-360: PostgreSQL stops for 10 minutes. Each group that still fires
+// pages each person once afterwards, although three steps have fallen due.
+func TestOnePageForEachPersonAfterAnOutage(t *testing.T) {
+	t.Parallel()
+	c := NewConnected(t, 2, ThroughLink)
+	c.StepWait = 3 * time.Minute
+	users := c.Escalate(t, 0, "ann", "bob", "ann", "dan")
+	for _, title := range []string{"disk", "memory", "acknowledged"} {
+		c.Alert(t, title)
+	}
+	c.pass(t, time.Minute)
+	group := c.text(t, "SELECT id::text FROM alert_group WHERE title = 'acknowledged'")
+	if _, err := c.Store.Acknowledge(t.Context(), store.Default.OrganizationID, group, users[0], c.Clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	c.Alert(t, "accepted just before")
+	sent := func() string {
+		count := map[string]int{}
+		for _, r := range c.Replicas {
+			for _, sent := range r.Channel.Sent() {
+				count[sent.Recipient+" "+sent.Content.Title]++
+			}
+		}
+		return fmt.Sprint(count)
+	}
+	if got, want := sent(), "map[ann acknowledged:1 ann disk:1 ann memory:1]"; got != want {
+		t.Fatalf("before the outage %s, want %s", got, want)
+	}
+
+	c.Link.Cut()
+	c.Clock.Advance(10 * time.Minute)
+	c.Link.Restore()
+	c.Settle(t)
+	c.pass(t, 10*time.Second)
+	want := "map[ann accepted just before:1 ann acknowledged:1 ann disk:2 ann memory:2 bob disk:1 bob memory:1 dan disk:1 dan memory:1]"
+	if got := sent(); got != want {
+		t.Errorf("after the outage %s\nwant %s", got, want)
+	}
+	if got, want := c.text(t, `SELECT string_agg(g.title || ' ' || e.kind || ' ' || e.step_position, ', ' ORDER BY g.title, e.id)
+		FROM alert_group_event AS e JOIN alert_group AS g ON g.id = e.alert_group_id WHERE e.kind = 'step_merged'`),
+		"disk step_merged 2, disk step_merged 3, memory step_merged 2, memory step_merged 3"; got != want {
+		t.Errorf("event log %s, want %s", got, want)
+	}
+
+	// The last step gets its whole time, and then the run is over.
+	c.pass(t, 2*time.Minute)
+	if got := sent(); got != want {
+		t.Errorf("two minutes later %s\nwant %s", got, want)
+	}
+	c.pass(t, time.Minute)
+	if got := c.text(t, "SELECT string_agg(title, ', ' ORDER BY title) FROM alert_group WHERE unclaimed_at IS NOT NULL"); got != "disk, memory" {
+		t.Errorf("unclaimed groups: %s", got)
 	}
 }

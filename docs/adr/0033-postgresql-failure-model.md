@@ -48,7 +48,7 @@ The project does not promise more than this. An alert that never received 202 wa
 - After an outage, many timers are overdue at once. The engine does not replay each missed escalation step.
 - Overdue steps of one alert group are merged. Each group that is still firing produces exactly one notification per person (EXC-360, tested with a 10-minute outage).
 - A group that was acknowledged or resolved before the outage produces nothing. The notifier still checks that the group is firing just before it sends (see [ADR-0006](0006-notification-delivery-semantics-and-idempotency-key.md)).
-- Proposed mechanism, to be fixed in EXC-360: the engine handles all overdue timers of a group in one transaction, continues from the latest overdue step, and creates notifications for the union of the targets of the merged steps.
+- Proposed mechanism, built in EXC-360: the engine handles all overdue steps of a group in one transaction, continues from the latest one, and creates notifications for the union of their targets. That step gets its whole wait. The event log names the steps that were merged. A page of an earlier step that still waits is replaced, and one that the notifier has sent in the meantime counts, so it does not matter which role is back first (rows E38 and E39 of the [decision table](../specs/escalation-decision-table.md)).
 
 **Start after a restore.**
 

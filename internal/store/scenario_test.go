@@ -34,6 +34,7 @@ import (
 //	link eve, unlink ann    the account for pages
 //	override dan    dan takes the schedule over
 //	policy ann bob x1    the policy changes
+//	back    no timer has run since the event before it: PostgreSQL was down
 type scenario struct{ name, policy, script, messages, groups string }
 
 var scenarios = []scenario{
@@ -66,6 +67,18 @@ var scenarios = []scenario{
 	{"E34: one step less, with a repeat", "ann bob x1", "0 firing a, 0.5 policy dan x1, 5", "0 ann page 1.1; 1 dan page 2.1; 2 shared unclaimed", "a firing unclaimed"},
 	{"E34: one repeat more", "ann", "0 firing a, 0.5 policy ann x1, 5", "0 ann page 1.1; 1 ann page 2.1; 2 shared unclaimed", "a firing unclaimed"},
 	{"E34: one repeat less", "ann x1", "0 firing a, 0.5 policy ann, 5", "0 ann page 1.1; 1 shared unclaimed", "a firing unclaimed"},
+
+	// Steps that fall due while nothing runs. They are merged into the last one.
+	{"E38: one step is late", "ann bob dan", "0 firing a, 2.5 back, 9", "0 ann page 1.1; 2.5 bob page 1.2; 4.5 dan page 1.3; 7.5 shared unclaimed", "a firing unclaimed"},
+	{"E38: two steps are late", "ann bob dan", "0 firing a, 4 back, 9", "0 ann page 1.1; 4 bob page 1.3; 4 dan page 1.3; 7 shared unclaimed", "a firing unclaimed"},
+	{"E38: a person of two steps", "ann bob bob", "0 firing a, 4 back, 9", "0 ann page 1.1; 4 bob page 1.3; 7 shared unclaimed", "a firing unclaimed"},
+	{"E38: the end is late", "ann bob", "0 firing a, 30 back, 33", "0 ann page 1.1; 30 bob page 1.2; 32 shared unclaimed", "a firing unclaimed"},
+	{"E38: only the end is late", "ann", "0 firing a, 30 back, 33", "0 ann page 1.1; 30 shared unclaimed", "a firing unclaimed"},
+	{"E38, E11: two loops", "ann bob x2", "0 firing a, 5 back, 7", "0 ann page 1.1; 5 ann page 2.2; 5 bob page 2.2; 7 ann page 3.1", "a firing"},
+	{"E38, E03: a step that pages nobody", "ann bob eve dan", "0 firing a, 4 back, 8", "0 ann page 1.1; 4 bob page 1.4; 4 dan page 1.4; 4 shared skipped 1.3 eve[eve]; 8 shared unclaimed", "a firing unclaimed"},
+	{"E38, E07: a chat channel", "ann chat bob", "0 firing a, 4 back, 4", "0 ann page 1.1; 4 bob page 1.3; 4 chat page 1.3", "a firing"},
+	{"E38, E14: an ack before the outage", "ann bob", "0 firing a, 0.5 ack a, 20 back, 21", "0 ann page 1.1", "a acknowledged"},
+	{"E38, E25: the ack ends during the outage", "ann bob", "0 firing a, 0 ack a, 40 back, 41", "0 ann page 1.1; 40 ann page 1.1; 41 bob page 1.2", "a firing"},
 
 	// Actions of a responder. dan is not in the policy.
 	{"E14: an ack at once", "ann bob x1", "0 firing a, 0 ack a, 25", "0 ann page 1.1", "a acknowledged"},
@@ -120,6 +133,7 @@ var scenarios = []scenario{
 	{"E14, E19, E21: three alerts, three answers", "ann bob", "0 firing a, 0 firing b, 0 firing c, 0.5 ack a, 0.5 snooze b, 0.5 resolve c, 25", "0 ann page 1.1; 0 ann page 1.1; 0 ann page 1.1", "a acknowledged, b snoozed, c resolved"},
 }
 
+// Each scenario names its row of the decision table, for example E38.
 func TestEscalationScenarios(t *testing.T) {
 	t.Parallel()
 	if len(scenarios) < 60 {
@@ -253,6 +267,12 @@ func (o *office) play(t *testing.T, s scenario) {
 		minute, err := strconv.ParseFloat(strings.TrimSuffix(at, "-"), 64)
 		if err != nil {
 			t.Fatalf("%q: %v", item, err)
+		}
+		if event == "back" {
+			o.pass(t, minute, minute)
+			before = o.check(t, before, item)
+			from = minute
+			continue
 		}
 		until := minute
 		if early {

@@ -126,6 +126,35 @@ WITH added AS (
 )
 SELECT pg_notify('excubitor_outbox', '')::text AS hint FROM added;
 
+-- Drops the pages of a run that still wait to be sent, if a later step pages
+-- the same recipients now. A lease that has expired means that the sender is
+-- gone.
+-- name: CancelWaitingPages :exec
+UPDATE notification
+SET status = 'cancelled', lease_owner = NULL, lease_expires_at = NULL
+WHERE organization_id = @organization_id AND alert_group_id = @alert_group_id AND escalation_run_id = @escalation_run_id
+  AND (user_id = ANY (@user_ids::uuid[]) OR chat_channel_id = ANY (@chat_channel_ids::uuid[]))
+  AND (loop_number, step_position) <> (@loop_number, @step_position)
+  AND (status = 'pending' OR status = 'sending' AND lease_expires_at <= @now);
+
+-- Counts the pages of earlier steps for a step, if they are being sent or
+-- were sent after it fell due. Their recipients have heard already, and get
+-- no other page.
+-- name: TakeOverPages :exec
+WITH latest AS (
+    SELECT DISTINCT ON (p.user_id, p.chat_channel_id, p.channel, p.rule_position) p.id
+    FROM notification AS p
+    WHERE p.organization_id = @organization_id AND p.alert_group_id = @alert_group_id AND p.escalation_run_id = @escalation_run_id
+      AND (p.user_id = ANY (@user_ids::uuid[]) OR p.chat_channel_id = ANY (@chat_channel_ids::uuid[]))
+      AND (p.status IN ('pending', 'sending') OR p.status = 'sent' AND p.sent_at > @due_at)
+    ORDER BY p.user_id, p.chat_channel_id, p.channel, p.rule_position,
+        ((p.loop_number, p.step_position) = (@loop_number, @step_position)) DESC, p.created_at DESC
+)
+UPDATE notification AS n
+SET loop_number = @loop_number, step_position = @step_position
+FROM latest
+WHERE n.organization_id = @organization_id AND n.id = latest.id;
+
 -- Takes a group that is firing. No row means that it is not.
 -- name: AcknowledgeGroup :one
 UPDATE alert_group

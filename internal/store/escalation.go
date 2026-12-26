@@ -296,7 +296,7 @@ func (s *Store) startRun(ctx context.Context, organizationID, groupID string, po
 	if err != nil {
 		return err
 	}
-	return s.advance(ctx, organizationID, groupID, id, policyID, escalation.First, now, now, v, receivedAt, returned)
+	return s.advance(ctx, organizationID, groupID, id, policyID, escalation.First, now, now, now, v, receivedAt, returned)
 }
 
 // Fire does the work of a timer: it runs the next step, or it ends a snooze,
@@ -325,7 +325,7 @@ func (s *Store) runStep(ctx context.Context, organizationID string, t Timer, now
 	if err != nil {
 		return err
 	}
-	return s.advance(ctx, organizationID, run.AlertGroupID, run.ID, run.EscalationPolicyID, t.At, run.StartedAt, now, v, nil, nil)
+	return s.advance(ctx, organizationID, run.AlertGroupID, run.ID, run.EscalationPolicyID, t.At, t.DueAt, run.StartedAt, now, v, nil, nil)
 }
 
 // endRun stops the escalation of a group, if there is one. The caller has
@@ -340,7 +340,7 @@ func (s *Store) endRun(ctx context.Context, organizationID, groupID, reason stri
 
 // advance runs the steps that fall due now and schedules the next one. The
 // run began at the time began.
-func (s *Store) advance(ctx context.Context, organizationID, groupID, runID string, policyID *string, at escalation.Position, began, now time.Time, v Voice, receivedAt *time.Time, returned *Return) error {
+func (s *Store) advance(ctx context.Context, organizationID, groupID, runID string, policyID *string, at escalation.Position, due, began, now time.Time, v Voice, receivedAt *time.Time, returned *Return) error {
 	group, err := s.queries.GetGroupToTell(ctx, gen.GetGroupToTellParams{OrganizationID: organizationID, ID: groupID})
 	if err != nil {
 		return err
@@ -368,7 +368,7 @@ func (s *Store) advance(ctx context.Context, organizationID, groupID, runID stri
 		return err
 	}
 	people := &directory{people: map[string]person{}}
-	plan, err := escalation.Advance(policy.Policy, at, paged, func(step escalation.Step) (escalation.Reach, error) {
+	plan, err := escalation.Advance(policy.Policy, at, paged, now.Sub(due), func(step escalation.Step) (escalation.Reach, error) {
 		return s.reach(ctx, organizationID, step, now, people)
 	})
 	if err != nil {
@@ -392,8 +392,31 @@ func (s *Store) advance(ctx context.Context, organizationID, groupID, runID stri
 		}
 		details.At = plan.At
 		page.AlertGroupID, page.LoopNumber, page.StepPosition = &groupID, number(plan.At.Loop), number(plan.At.Step)
+		// After an outage a page of an earlier step can still wait, and the
+		// notifier can be quicker than the engine.
+		err := s.queries.CancelWaitingPages(ctx, gen.CancelWaitingPagesParams{
+			OrganizationID: organizationID, AlertGroupID: &groupID, EscalationRunID: &runID, UserIds: plan.UserIDs, ChatChannelIds: plan.ChatChannels,
+			LoopNumber: page.LoopNumber, StepPosition: page.StepPosition, Now: &now,
+		})
+		if err != nil {
+			return err
+		}
+		err = s.queries.TakeOverPages(ctx, gen.TakeOverPagesParams{
+			OrganizationID: organizationID, AlertGroupID: &groupID, EscalationRunID: &runID, UserIds: plan.UserIDs, ChatChannelIds: plan.ChatChannels,
+			LoopNumber: page.LoopNumber, StepPosition: page.StepPosition, DueAt: &due,
+		})
+		if err != nil {
+			return err
+		}
 		if err := s.insertPages(ctx, page, plan, people, details, v.Texts); err != nil {
 			return err
+		}
+		for _, step := range plan.Merged {
+			event := systemEvent(organizationID, groupID, "step_merged", now)
+			event.LoopNumber, event.StepPosition = number(step.Loop), number(step.Step)
+			if err := s.queries.LogAlertGroupEvent(ctx, event); err != nil {
+				return err
+			}
 		}
 		if plan.At != escalation.First {
 			if err := s.queries.LogAlertGroupEvent(ctx, systemEvent(organizationID, groupID, "escalated", now)); err != nil {
@@ -528,15 +551,18 @@ func skips(policy Policy, plan escalation.Plan, d *directory) []Skip {
 }
 
 func (s *Store) insertPages(ctx context.Context, page gen.InsertPageParams, plan escalation.Plan, d *directory, g GroupDetails, texts Texts) error {
-	if plan.ChatChannel != "" {
-		chat, err := s.queries.GetChatChannel(ctx, gen.GetChatChannelParams{OrganizationID: page.OrganizationID, ID: plan.ChatChannel})
+	for _, id := range plan.ChatChannels {
+		chat, err := s.queries.GetChatChannel(ctx, gen.GetChatChannelParams{OrganizationID: page.OrganizationID, ID: id})
 		if err != nil {
 			return err
 		}
 		page.ID, page.ChatChannelID, page.Channel, page.Recipient = newID(), &chat.ID, chat.Provider, chat.ExternalChatID
 		page.Message = texts.Page(g)
-		return s.insertPage(ctx, page)
+		if err := s.insertPage(ctx, page); err != nil {
+			return err
+		}
 	}
+	page.ChatChannelID = nil
 	receivedAt := page.AlertEventReceivedAt
 	for _, userID := range plan.UserIDs {
 		g.TimeZone = d.people[userID].timeZone

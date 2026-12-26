@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -46,11 +47,15 @@ type Cluster struct {
 	// StepWait is the wait of each step of Escalate, a minute at first.
 	StepWait time.Duration
 
+	// Link is between the replicas and the database, if they are ThroughLink.
+	Link *dbtest.Link
+
 	begin    func(t testing.TB, name string) *Replica
 	pace     atomic.Pointer[notify.Pace]
 	channels map[string]notify.Channel
 	statuses func(ctx context.Context) (string, error)
 	count    func(t testing.TB, sql string) int
+	text     func(t testing.TB, sql string) string
 	exec     func(t testing.TB, sql string, args ...any)
 }
 
@@ -101,11 +106,12 @@ func newEvent(title string, at time.Time) store.NewEvent {
 // Connection says how the replicas of a cluster reach the database.
 type Connection int
 
-// The three ways to reach it.
+// The ways to reach it.
 const (
 	Polling          Connection = iota // directly, but without hints: only Tick starts work
 	WithHints                          // directly, as the server does by default
 	ThroughPgBouncer                   // with PollOnly; needs dbtest.PgBouncerVariable
+	ThroughLink                        // as Polling, over Cluster.Link, which can be cut
 )
 
 // NewWithChannels starts one replica that sends through these channels, by
@@ -138,21 +144,26 @@ func start(t testing.TB, count int, connection Connection, channels map[string]n
 	if connection == ThroughPgBouncer {
 		replicaURL = dbtest.ThroughPgBouncer(t, databaseURL)
 	}
+	var link *dbtest.Link
+	if connection == ThroughLink {
+		link, replicaURL = dbtest.NewLink(t, databaseURL)
+	}
 	pool := dbtest.Open(t, databaseURL)
-	c := &Cluster{Clock: clock.NewFake(Start), Store: store.New(pool), StepWait: time.Minute, channels: channels}
+	c := &Cluster{Clock: clock.NewFake(Start), Store: store.New(pool), StepWait: time.Minute, Link: link, channels: channels}
 	c.begin = func(t testing.TB, name string) *Replica { return c.start(t, name, replicaURL, connection) }
 	c.statuses = func(ctx context.Context) (counts string, err error) {
 		err = pool.QueryRow(ctx, `SELECT coalesce(string_agg(status || ' ' || n, ', ' ORDER BY status), '')
 			FROM (SELECT status, count(*) AS n FROM notification GROUP BY status) AS s`).Scan(&counts)
 		return counts, err
 	}
-	c.count = func(t testing.TB, sql string) (n int) {
+	read := func(t testing.TB, sql string, value any) {
 		t.Helper()
-		if err := pool.QueryRow(t.Context(), sql).Scan(&n); err != nil {
+		if err := pool.QueryRow(t.Context(), sql).Scan(value); err != nil {
 			t.Fatal(err)
 		}
-		return n
 	}
+	c.count = func(t testing.TB, sql string) (n int) { t.Helper(); read(t, sql, &n); return n }
+	c.text = func(t testing.TB, sql string) (s string) { t.Helper(); read(t, sql, &s); return s }
 	c.exec = func(t testing.TB, sql string, args ...any) {
 		t.Helper()
 		if _, err := pool.Exec(t.Context(), sql, args...); err != nil {
@@ -235,7 +246,7 @@ func (c *Cluster) start(t testing.TB, name, databaseURL string, connection Conne
 }
 
 // Escalate sends every alert through a policy with one step for each Telegram
-// account, and returns the users in the same order.
+// account, and returns the users in the same order. An account can come twice.
 func (c *Cluster) Escalate(t testing.TB, repeat int, accounts ...string) []string {
 	t.Helper()
 	return c.EscalateOn(t, "telegram", repeat, accounts...)
@@ -251,14 +262,20 @@ func (c *Cluster) EscalateOn(t testing.TB, provider string, repeat int, accounts
 	}
 	policy := store.Policy{TeamID: team.ID, Name: "Default", Policy: escalation.Policy{Repeat: repeat}}
 	var users []string
-	for _, account := range accounts {
+	for i, account := range accounts {
+		if earlier := slices.Index(accounts, account); earlier < i {
+			users = append(users, users[earlier])
+			continue
+		}
 		user, err := c.Store.CreateUser(t.Context(), org, store.User{Email: account, Name: account, Role: "user", TimeZone: "UTC"}, Start)
 		if err != nil {
 			t.Fatal(err)
 		}
 		c.addAccount(t, provider, user.ID, account)
 		users = append(users, user.ID)
-		policy.Steps = append(policy.Steps, escalation.Step{Kind: escalation.User, TargetID: user.ID, Wait: c.StepWait})
+	}
+	for _, user := range users {
+		policy.Steps = append(policy.Steps, escalation.Step{Kind: escalation.User, TargetID: user, Wait: c.StepWait})
 	}
 	if policy, err = c.Store.CreatePolicy(t.Context(), org, policy, Start); err != nil {
 		t.Fatal(err)

@@ -46,7 +46,7 @@ func simulate(t *testing.T, p Policy) string {
 	var log []string
 	minute := 0
 	for at, paged := First, false; ; {
-		plan, err := Advance(p, at, paged, find)
+		plan, err := Advance(p, at, paged, 0, find)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -55,7 +55,7 @@ func simulate(t *testing.T, p Policy) string {
 			line += fmt.Sprintf(" skip%d.%d%v", n.At.Loop, n.At.Step, n.UserIDs)
 		}
 		if plan.At != (Position{}) {
-			line += fmt.Sprintf(" page%d.%d %s", plan.At.Loop, plan.At.Step, strings.Join(plan.UserIDs, "+")+plan.ChatChannel)
+			line += fmt.Sprintf(" page%d.%d %s", plan.At.Loop, plan.At.Step, strings.Join(append(plan.UserIDs, plan.ChatChannels...), "+"))
 		}
 		if plan.Exhausted {
 			return strings.Join(append(log, line+" end"), "\n")
@@ -105,7 +105,7 @@ func TestAPolicyThatBecameShorter(t *testing.T) {
 		{Position{2, 3}, true, Plan{Exhausted: true}},
 		{Position{6, 1}, false, Plan{At: Position{6, 1}, UserIDs: []string{"a"}, Next: Position{6, 2}, Wait: time.Minute}}, // fewer repeats
 	} {
-		got, err := Advance(policy(1, "a"), tt.at, tt.paged, find)
+		got, err := Advance(policy(1, "a"), tt.at, tt.paged, 0, find)
 		if err != nil || fmt.Sprint(got) != fmt.Sprint(tt.want) {
 			t.Errorf("from %v: %+v, %v; want %+v", tt.at, got, err, tt.want)
 		}
@@ -114,7 +114,7 @@ func TestAPolicyThatBecameShorter(t *testing.T) {
 
 func TestAnErrorPagesNobody(t *testing.T) {
 	broken := errors.New("broken")
-	got, err := Advance(policy(0, "nobody a"), First, false, func(s Step) (Reach, error) {
+	got, err := Advance(policy(0, "nobody a"), First, false, 0, func(s Step) (Reach, error) {
 		if s.TargetID == "a" {
 			return Reach{UserIDs: []string{"a"}}, broken
 		}
@@ -122,6 +122,38 @@ func TestAnErrorPagesNobody(t *testing.T) {
 	})
 	if !errors.Is(err, broken) || len(got.UserIDs)+len(got.Notices) != 0 {
 		t.Errorf("%+v, %v", got, err)
+	}
+}
+
+// E38: nothing ran for a while, and the step 1.2 is late. Step n waits n
+// minutes.
+func TestStepsThatFellDueTogether(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		repeat int
+		steps  string
+		late   time.Duration
+		want   string // who is paged, the last step, the merged ones, and what is next
+	}{
+		{"one step", 0, "a b c d", 2*time.Minute - 1, "[b] {1 2} [] 2m0s {1 3} []"},
+		{"two steps", 0, "a b c d", 2 * time.Minute, "[b c] {1 3} [{1 2}] 3m0s {1 4} []"},
+		{"three steps, a person twice", 0, "a b c b+d", 5 * time.Minute, "[b c d] {1 4} [{1 2} {1 3}] 4m0s {1 5} []"},
+		{"all steps: the last one still waits", 0, "a b c", time.Hour, "[b c] {1 3} [{1 2}] 3m0s {1 4} []"},
+		{"another loop", 1, "a b", 2 * time.Minute, "[b a] {2 1} [{1 2}] 1m0s {2 2} []"},
+		{"all loops", 5, "a b", 24 * time.Hour, "[b a] {6 2} [{1 2} {2 1} {2 2} {3 1} {3 2} {4 1} {4 2} {5 1} {5 2} {6 1}] 2m0s {6 3} []"},
+		{"a step without people has no wait", 0, "a b nobody d", 2 * time.Minute, "[b d] {1 4} [{1 2}] 4m0s {1 5} [{{1 3} []}]"},
+		{"nobody is left after it", 0, "a b nobody", 2 * time.Minute, "[b] {1 2} [] 2m0s {1 4} [{{1 3} []}]"},
+		{"a chat channel", 0, "a #ops c #ops", time.Hour, "[c #ops] {1 4} [{1 2} {1 3}] 4m0s {1 5} []"},
+	} {
+		plan, err := Advance(policy(tt.repeat, tt.steps), Position{1, 2}, true, tt.late, find)
+		got := fmt.Sprint(append(plan.UserIDs, plan.ChatChannels...), " ", plan.At, " ", plan.Merged, " ", plan.Wait, " ", plan.Next, " ", plan.Notices)
+		if err != nil || plan.Exhausted || got != tt.want {
+			t.Errorf("%s: %s, %v, exhausted %t; want %s", tt.name, got, err, plan.Exhausted, tt.want)
+		}
+	}
+	// The end of the run is late: there is nobody left to page.
+	if plan, err := Advance(policy(0, "a b"), Position{1, 3}, true, time.Hour, find); err != nil || !plan.Exhausted || plan.At != (Position{}) {
+		t.Errorf("the end: %+v, %v", plan, err)
 	}
 }
 
