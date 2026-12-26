@@ -681,6 +681,12 @@ type ConfigurationTeam struct {
 
 	// SharedChatChannel Title of the chat channel that is told when a step pages nobody.
 	SharedChatChannel *string `json:"shared_chat_channel,omitempty"`
+
+	// WorkingHours When a team works. An alert of the severity `info` that comes outside
+	// of these hours pages nobody until they begin. Any other alert pages
+	// at once. An update of a team replaces all of it, and an empty list of
+	// windows removes it.
+	WorkingHours *WorkingHours `json:"working_hours,omitempty"`
 }
 
 // ConfigurationToken defines model for ConfigurationToken.
@@ -1308,6 +1314,12 @@ type Team struct {
 	// Absent if the team has none; the chat in the settings of the server is told then.
 	SharedChatChannelId *openapi_types.UUID `json:"shared_chat_channel_id,omitempty"`
 	UpdatedAt           time.Time           `json:"updated_at"`
+
+	// WorkingHours When a team works. An alert of the severity `info` that comes outside
+	// of these hours pages nobody until they begin. Any other alert pages
+	// at once. An update of a team replaces all of it, and an empty list of
+	// windows removes it.
+	WorkingHours *WorkingHours `json:"working_hours,omitempty"`
 }
 
 // TeamCreate defines model for TeamCreate.
@@ -1356,6 +1368,12 @@ type TeamUpdate struct {
 
 	// SharedChatChannelId Identifier of the chat channel that is told when a step pages nobody. An empty text removes it.
 	SharedChatChannelId *string `json:"shared_chat_channel_id,omitempty"`
+
+	// WorkingHours When a team works. An alert of the severity `info` that comes outside
+	// of these hours pages nobody until they begin. Any other alert pages
+	// at once. An update of a team replaces all of it, and an empty list of
+	// windows removes it.
+	WorkingHours *WorkingHours `json:"working_hours,omitempty"`
 }
 
 // TelegramLinkCode defines model for TelegramLinkCode.
@@ -1481,6 +1499,18 @@ type UserUpdate struct {
 
 // UserUpdateRole defines model for UserUpdate.Role.
 type UserUpdateRole string
+
+// WorkingHours When a team works. An alert of the severity `info` that comes outside
+// of these hours pages nobody until they begin. Any other alert pages
+// at once. An update of a team replaces all of it, and an empty list of
+// windows removes it.
+type WorkingHours struct {
+	// TimeWindows 1 to 50 windows. They can overlap.
+	TimeWindows []TimeWindow `json:"time_windows"`
+
+	// TimeZone IANA name, such as Europe/Berlin, or UTC. The windows are local to it.
+	TimeZone string `json:"time_zone"`
+}
 
 // ApiTokenId defines model for ApiTokenId.
 type ApiTokenId = openapi_types.UUID

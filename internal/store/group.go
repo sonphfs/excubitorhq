@@ -25,6 +25,10 @@ const (
 	snoozed      = "snoozed"
 )
 
+// lowSeverity is the severity of an alert that waits for the working hours of
+// its team.
+const lowSeverity = "info"
+
 // Alert is what the mapping of an integration makes of a payload.
 type Alert struct {
 	Title       string            `json:"title"`
@@ -85,7 +89,11 @@ func applyAlert(ctx context.Context, q *gen.Queries, organizationID, integration
 		return nil, false, err
 	}
 	if group.EventCount > 1 {
-		return &group.ID, false, nil // nothing new
+		if group.HeldUntil == nil || a.Severity == lowSeverity {
+			return &group.ID, false, nil // nothing new
+		}
+		// It became too severe to wait any longer.
+		return &group.ID, !group.Suppressed, q.HoldGroup(ctx, gen.HoldGroupParams{OrganizationID: organizationID, ID: group.ID, UpdatedAt: now})
 	}
 	return &group.ID, !group.Suppressed, log(group.ID, "created", nil, firing)
 }

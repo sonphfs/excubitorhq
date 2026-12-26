@@ -157,20 +157,24 @@ func toRotation(l schedule.Layer) gen.Rotation {
 		r.Participants = append(r.Participants, uuid.MustParse(id))
 	}
 	if len(l.Windows) > 0 {
-		windows := make([]gen.TimeWindow, len(l.Windows))
-		for i, w := range l.Windows {
-			windows[i] = gen.TimeWindow{StartTime: w.Start.String(), EndTime: w.End.String()}
-			if len(w.ByDay) > 0 {
-				days := make([]string, len(w.ByDay))
-				for j, day := range w.ByDay {
-					days[j] = dayName(day)
-				}
-				windows[i].Weekdays = &days
-			}
-		}
-		r.TimeWindows = &windows
+		r.TimeWindows = new(toWindows(l.Windows))
 	}
 	return r
+}
+
+func toWindows(list []schedule.Window) []gen.TimeWindow {
+	windows := make([]gen.TimeWindow, len(list))
+	for i, w := range list {
+		windows[i] = gen.TimeWindow{StartTime: w.Start.String(), EndTime: w.End.String()}
+		if len(w.ByDay) > 0 {
+			days := make([]string, len(w.ByDay))
+			for j, day := range w.ByDay {
+				days[j] = dayName(day)
+			}
+			windows[i].Weekdays = &days
+		}
+	}
+	return windows
 }
 
 func toOverride(o store.Override) gen.Override {

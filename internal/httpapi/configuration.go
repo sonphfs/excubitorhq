@@ -228,6 +228,9 @@ func (c *configurator) checkValues(in gen.Configuration) error {
 				f.add(fmt.Sprintf("/members/%d/role", j), "must be manager or member")
 			}
 		}
+		if v.WorkingHours != nil {
+			f.workingHours("/working_hours", *v.WorkingHours)
+		}
 		c.fields.under(at("teams", i), f)
 		merge(c, teams, c.teams, v.Name, at("teams", i)+"/name", func(w *store.Team) { w.Name = v.Name })
 	}
@@ -569,11 +572,19 @@ func (c *configurator) writeTeams(in gen.Configuration) error {
 		return c.tx.UpdateTeam(ctx, organizationID, created.ID, now, channel)
 	}
 	k := kind[store.Team]{gen.ConfigurationObjectTypeTeam, create, c.tx.UpdateTeam, func(v store.Team) string { return v.ID }, func(v store.Team) []attribute {
-		return []attribute{{"shared_chat_channel", c.names[v.SharedChannel]}}
+		hours := ""
+		if v.Hours != nil {
+			hours = describeWindows(v.Hours.Windows) + " " + v.Hours.TimeZone
+		}
+		return []attribute{{"shared_chat_channel", c.names[v.SharedChannel]}, {"working_hours", hours}}
 	}}
 	for _, v := range items(in.Teams) {
 		channel = func(w *store.Team) {
-			w.Name, w.SharedChannel = v.Name, ""
+			w.Name, w.SharedChannel, w.Hours = v.Name, "", nil
+			if v.WorkingHours != nil {
+				var f fields // checked before
+				w.Hours = f.workingHours("", *v.WorkingHours)
+			}
 			if v.SharedChatChannel != nil {
 				w.SharedChannel = c.id(escalation.ChatChannel, *v.SharedChatChannel, "")
 			}
@@ -644,22 +655,26 @@ func (c *configurator) describeLayer(l schedule.Layer) []attribute {
 	if l.Frequency == schedule.Weekly {
 		day = string(weekday(l.StartsOn))
 	}
-	windows := make([]string, len(l.Windows))
-	for i, w := range l.Windows {
-		for _, day := range w.ByDay {
-			windows[i] += dayName(day) + " "
-		}
-		windows[i] += w.Start.String() + "-" + w.End.String()
-	}
 	return []attribute{
 		{"type", string(l.Frequency)},
 		{"interval", strconv.Itoa(l.Interval)},
 		{"handover_time", l.HandoverTime.String()},
 		{"handover_weekday", day},
 		{"start_date", l.StartsOn.String()},
-		{"time_windows", strings.Join(windows, ", ")},
+		{"time_windows", describeWindows(l.Windows)},
 		{"participants", strings.Join(people, ", ")},
 	}
+}
+
+func describeWindows(windows []schedule.Window) string {
+	words := make([]string, len(windows))
+	for i, w := range windows {
+		for _, day := range w.ByDay {
+			words[i] += dayName(day) + " "
+		}
+		words[i] += w.Start.String() + "-" + w.End.String()
+	}
+	return strings.Join(words, ", ")
 }
 
 func (c *configurator) writeSchedules(in gen.Configuration) error {

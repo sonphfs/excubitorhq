@@ -30,8 +30,8 @@ func toAlert(e store.Event) store.Decision {
 	d := toChat(e)
 	fingerprint, status, _ := strings.Cut(string(e.Payload), " ")
 	severity := "critical"
-	if status == "warning" {
-		status, severity = "firing", "warning"
+	if status == "warning" || status == "info" {
+		status, severity = "firing", status
 	}
 	d.Alert = &store.Alert{Title: "alert " + fingerprint, Severity: severity, Status: status, Fingerprint: fingerprint}
 	return d

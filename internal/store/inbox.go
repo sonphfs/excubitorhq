@@ -219,7 +219,7 @@ func (s *Store) saveDecision(ctx context.Context, organizationID, integrationID 
 	switch {
 	case !tell:
 	case isPage && policyID != nil:
-		if err := s.startRun(ctx, organizationID, *groupID, policyID, now, d.Voice, &e.ReceivedAt, nil); err != nil {
+		if err := s.page(ctx, organizationID, *groupID, policyID, now, d.Voice, &e.ReceivedAt, nil); err != nil {
 			return err
 		}
 	default:

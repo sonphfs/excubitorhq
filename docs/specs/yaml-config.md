@@ -75,6 +75,7 @@ A chat that receives the notices of a team or the page of an escalation step.
 | --- | --- | --- |
 | `name` | Yes | 1 to 100 characters |
 | `shared_chat_channel` | No | Title of a chat channel. It is told when a step pages nobody and when a policy ends without an acknowledgement (EXC-191, EXC-192). Without it, the chat in the settings of the server is told |
+| `working_hours` | No | The `time_zone` and the `time_windows` in which the team works, with the same rules as for a schedule. An alert of the severity `info` waits for them ([routing](routing.md)). Left out: nothing waits |
 | `members` | Yes | List of entries with `user` (an email address) and `role` (`manager` or `member`). It may be empty. It is required so that nobody empties a team by leaving it out |
 
 ### `schedules`

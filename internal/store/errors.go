@@ -59,7 +59,10 @@ func all[Row, T any](rows []Row, err error, convert func(Row, error) (T, error))
 	}
 	items := make([]T, len(rows))
 	for i, row := range rows {
-		items[i], _ = convert(row, nil)
+		var err error
+		if items[i], err = convert(row, nil); err != nil {
+			return nil, err
+		}
 	}
 	return items, nil
 }

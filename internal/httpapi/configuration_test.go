@@ -166,6 +166,11 @@ func TestApplyAChangedConfiguration(t *testing.T) {
 		{"members", []string{"{user: bob@example.com, role: member}", "{user: CID@example.com, role: member}", "ann@example.com, role: manager", "ann@example.com, role: member"}, []string{
 			"updated team Core", "  members: ann@example.com (manager), bob@example.com (member) -> ann@example.com (member), cid@example.com (member)",
 		}},
+		{"working hours", []string{"    shared_chat_channel: Core alerts\n", `    shared_chat_channel: Core alerts
+    working_hours: {time_zone: Europe/Berlin, time_windows: [{weekdays: [monday, friday], start_time: "09:00", end_time: "17:00"}]}
+`}, []string{
+			"updated team Core", "  working_hours:  -> monday friday 09:00-17:00 Europe/Berlin",
+		}},
 		{"a rotation", []string{`type: weekly, handover_time: "09:00", handover_weekday: monday`, `type: daily, handover_time: "10:30"`, "[bob@example.com, ann@example.com]", "[cid@example.com]"}, []string{
 			"updated schedule Primary (Core)", "  rotation.type: weekly -> daily", "  rotation.handover_time: 09:00 -> 10:30", "  rotation.handover_weekday: monday -> ",
 			"  rotation.participants: bob@example.com, ann@example.com -> cid@example.com",
@@ -264,6 +269,7 @@ func TestAConfigurationWithMistakes(t *testing.T) {
 		{`"-100"`, "core", "chat_channels/0/chat_id"},
 		{"title: Core alerts", "title: ''", "chat_channels/0/title teams/0/shared_chat_channel escalation_policies/0/steps/3/target/chat_channel"},
 		{"    members: [{user: ann@example.com, role: manager}, {user: bob@example.com, role: member}]\n", "", "teams/0/members"},
+		{"    shared_chat_channel: Core alerts\n", "    working_hours: {time_zone: Mars, time_windows: []}\n", "teams/0/working_hours/time_zone teams/0/working_hours/time_windows"},
 		{"role: manager", "role: boss", "teams/0/members/0/role"},
 		{"{user: bob@example.com, role: member}", "{user: Ann@example.com, role: member}", "teams/0/members/1/user"},
 		{"weekly", "daily", "schedules/0/rotation/handover_weekday"},

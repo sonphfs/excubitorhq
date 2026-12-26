@@ -2619,6 +2619,8 @@ components:
             The chat channel that is told when a step pages nobody and when a policy ends without an acknowledgement.
             Absent if the team has none; the chat in the settings of the server is told then.
           format: uuid
+        working_hours:
+          $ref: '#/components/schemas/WorkingHours'
         created_at:
           type: string
           format: date-time
@@ -2646,6 +2648,8 @@ components:
         shared_chat_channel_id:
           type: string
           description: Identifier of the chat channel that is told when a step pages nobody. An empty text removes it.
+        working_hours:
+          $ref: '#/components/schemas/WorkingHours'
 
     TeamList:
       type: object
@@ -3130,6 +3134,24 @@ components:
             1 to 50 windows. Outside of them the rotation has nobody on call,
             and the layer below it decides. Handovers happen outside of them
             too. Without windows, the rotation is in force all the time.
+          items:
+            $ref: '#/components/schemas/TimeWindow'
+
+    WorkingHours:
+      type: object
+      description: |
+        When a team works. An alert of the severity `info` that comes outside
+        of these hours pages nobody until they begin. Any other alert pages
+        at once. An update of a team replaces all of it, and an empty list of
+        windows removes it.
+      required: [time_zone, time_windows]
+      properties:
+        time_zone:
+          type: string
+          description: IANA name, such as Europe/Berlin, or UTC. The windows are local to it.
+        time_windows:
+          type: array
+          description: 1 to 50 windows. They can overlap.
           items:
             $ref: '#/components/schemas/TimeWindow'
 
@@ -3720,6 +3742,8 @@ components:
         shared_chat_channel:
           type: string
           description: Title of the chat channel that is told when a step pages nobody.
+        working_hours:
+          $ref: '#/components/schemas/WorkingHours'
         members:
           type: array
           description: All members. Anybody else is removed from the team.

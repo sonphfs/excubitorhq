@@ -20,6 +20,7 @@ const (
 	EscalationStep        = "escalation_step"
 	SnoozeExpiry          = "snooze_expiry"
 	AcknowledgementExpiry = "acknowledgement_expiry"
+	HoldEnd               = "hold_end"
 )
 
 // Policy is an escalation policy of a team.
@@ -234,6 +235,55 @@ type Voice struct {
 	EmailCopies bool
 }
 
+// page begins an escalation, or puts it off until the next working hours of
+// the team if the severity is low.
+func (s *Store) page(ctx context.Context, organizationID, groupID string, policyID *string, now time.Time, v Voice, receivedAt *time.Time, returned *Return) error {
+	until, err := s.waitsUntil(ctx, organizationID, groupID, now)
+	if err != nil {
+		return err
+	}
+	if !until.After(now) {
+		return s.startRun(ctx, organizationID, groupID, policyID, now, v, receivedAt, returned)
+	}
+	if err := s.queries.HoldGroup(ctx, gen.HoldGroupParams{OrganizationID: organizationID, ID: groupID, HeldUntil: &until, UpdatedAt: now}); err != nil {
+		return err
+	}
+	if err := s.queries.LogAlertGroupEvent(ctx, systemEvent(organizationID, groupID, "held", now)); err != nil {
+		return err
+	}
+	return s.ScheduleTimer(ctx, organizationID, Timer{AlertGroupID: groupID, Kind: HoldEnd, DueAt: until}, now)
+}
+
+// waitsUntil returns when the escalation of a group may begin. It is zero if
+// nothing holds it back.
+func (s *Store) waitsUntil(ctx context.Context, organizationID, groupID string, now time.Time) (time.Time, error) {
+	stored, err := s.queries.GetHoursToWaitFor(ctx, gen.GetHoursToWaitForParams{OrganizationID: organizationID, ID: groupID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	hours, err := toHours(stored)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return hours.Next(now)
+}
+
+// endHold begins the escalation that has waited for the working hours. It
+// does not wait again, even if this timer runs so late that they are over.
+func (s *Store) endHold(ctx context.Context, organizationID, groupID string, now time.Time, v Voice) error {
+	policyID, err := s.queries.ReleaseGroup(ctx, gen.ReleaseGroupParams{OrganizationID: organizationID, ID: groupID, UpdatedAt: now})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return s.startRun(ctx, organizationID, groupID, policyID, now, v, nil, nil)
+}
+
 // startRun begins an escalation. The first step runs at once. Without a
 // policy the run is over at once, and the chat of the server hears it.
 // receivedAt belongs to the alert that caused the run, and is nil if a timer
@@ -249,8 +299,8 @@ func (s *Store) startRun(ctx context.Context, organizationID, groupID string, po
 	return s.advance(ctx, organizationID, groupID, id, policyID, escalation.First, now, now, v, receivedAt, returned)
 }
 
-// Fire does the work of a timer: it runs the next step, or it ends a snooze
-// or an acknowledgement. Call it in ExecuteTimer, which locks the group. It
+// Fire does the work of a timer: it runs the next step, or it ends a snooze,
+// an acknowledgement or the wait for working hours. Call it in ExecuteTimer, which locks the group. It
 // changes nothing if the group is not in the state of the timer (E26).
 func (s *Store) Fire(ctx context.Context, organizationID string, t Timer, now time.Time, v Voice) error {
 	switch t.Kind {
@@ -260,6 +310,8 @@ func (s *Store) Fire(ctx context.Context, organizationID string, t Timer, now ti
 		return s.returnToFiring(ctx, organizationID, t.AlertGroupID, snoozed, "snooze_expired", now, v)
 	case AcknowledgementExpiry:
 		return s.returnToFiring(ctx, organizationID, t.AlertGroupID, acknowledged, "acknowledgement_expired", now, v)
+	case HoldEnd:
+		return s.endHold(ctx, organizationID, t.AlertGroupID, now, v)
 	default:
 		return errors.New("no work for a timer of the kind " + t.Kind)
 	}

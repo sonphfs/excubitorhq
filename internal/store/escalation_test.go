@@ -40,7 +40,7 @@ func (t shortTexts) Unclaimed(g store.GroupDetails, skipped []store.Skip) string
 	return strings.Replace(t.Skipped(g, skipped), "skipped", "unclaimed", 1)
 }
 
-var allTimers = []string{store.EscalationStep, store.SnoozeExpiry, store.AcknowledgementExpiry}
+var allTimers = []string{store.EscalationStep, store.SnoozeExpiry, store.AcknowledgementExpiry, store.HoldEnd}
 
 var voice = store.Voice{Channel: "telegram", Recipient: "server", Texts: shortTexts{}}
 

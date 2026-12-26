@@ -147,6 +147,7 @@ type Team struct {
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
 	SharedChatChannelID *string
+	WorkingHours        []byte
 }
 
 type TeamMember struct {

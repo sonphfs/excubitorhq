@@ -150,6 +150,26 @@ func TestTeamFromCreationToDeletion(t *testing.T) {
 	wantCode(t, "update after delete", must(ann.UpdateTeamWithResponse(ctx, team.Id, nil, apiclient.TeamUpdate{Name: ptr("x")})).ApplicationproblemJSON404, "not_found")
 }
 
+func TestWorkingHoursOfATeam(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ann, ctx := f.client(t, "ann"), t.Context()
+	team := *create(t, ann, "Core", nil).JSON201
+	update := func(body apiclient.TeamUpdate) *apiclient.UpdateTeamResponse {
+		return must(ann.UpdateTeamWithResponse(ctx, team.Id, nil, body))
+	}
+	hours := apiclient.WorkingHours{TimeZone: "Europe/Berlin", TimeWindows: []apiclient.TimeWindow{
+		{Weekdays: &[]string{"monday", "tuesday"}, StartTime: "09:00", EndTime: "17:30"}, {StartTime: "22:00", EndTime: "06:00"},
+	}}
+	same(t, "set", update(apiclient.TeamUpdate{WorkingHours: &hours}).JSON200.WorkingHours, &hours)
+	same(t, "a new name keeps them", update(apiclient.TeamUpdate{Name: ptr("Edge")}).JSON200.WorkingHours, &hours)
+	same(t, "get", must(ann.GetTeamWithResponse(ctx, team.Id)).JSON200.WorkingHours, &hours)
+	bad := apiclient.WorkingHours{TimeZone: "CET", TimeWindows: []apiclient.TimeWindow{{Weekdays: &[]string{"Monday"}, StartTime: "9:00", EndTime: "24:00"}}}
+	same(t, "mistakes", pointers(update(apiclient.TeamUpdate{WorkingHours: &bad}).ApplicationproblemJSON422),
+		"/working_hours/time_windows/0/end_time /working_hours/time_windows/0/start_time /working_hours/time_windows/0/weekdays/0 /working_hours/time_zone")
+	same(t, "remove", update(apiclient.TeamUpdate{WorkingHours: &apiclient.WorkingHours{}}).JSON200.WorkingHours == nil, true)
+}
+
 func TestOrganizationsDoNotSeeEachOther(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
