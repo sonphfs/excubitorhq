@@ -29,6 +29,8 @@ Commands:
   import       Import the configuration of another on-call system
   healthcheck  Ask the server on this machine whether it works
   opsgenie     Save and convert the configuration of an Opsgenie account
+  grafana-oncall
+               Save the configuration of a Grafana OnCall installation
   version      Print the version of this binary
   help         Print this help
 `
@@ -74,6 +76,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		return runImport(ctx, args[1:], getenv, clock.NewSystem(), stdout, stderr)
 	case "healthcheck":
 		return runHealthcheck(ctx, args[1:], getenv, stdout, stderr)
+	case "grafana-oncall":
+		return runGrafanaOnCall(ctx, args[1:], getenv, stdout, stderr)
 	case "opsgenie":
 		return runOpsgenie(ctx, args[1:], getenv, stdout, stderr)
 	case "version", "--version", "-v":

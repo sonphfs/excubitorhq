@@ -142,6 +142,35 @@ func randomSchedule(r *rand.Rand) importer.Schedule {
 	return s
 }
 
+// A rotation can take over some time after another has ended, if none of the
+// two would have anybody on call in between.
+func TestARotationThatTakesOverLater(t *testing.T) {
+	t.Parallel()
+	taken := 0
+	for seed := range uint64(1500) {
+		r := rand.New(rand.NewPCG(seed, 344)) //nolint:gosec // the same cases each time
+		window := importer.Window{Weekdays: []time.Weekday{time.Weekday(r.IntN(7)), time.Weekday(r.IntN(7))}, Start: r.IntN(24) * 60, End: r.IntN(24) * 60}
+		end := now.Add(time.Duration(r.IntN(200)) * time.Hour)
+		s := importer.Schedule{ID: "s", Name: "Primary", TimeZone: "Asia/Tokyo", Layers: []importer.Layer{
+			{ID: "l1", Interval: 1, Start: now.AddDate(0, 0, -9), End: end, Turns: alone("a", "b"), Windows: []importer.Window{window}},
+			{ID: "l2", Interval: 1, Start: end.Add(time.Duration(r.IntN(180)) * time.Hour), Turns: alone("c", "d"), Windows: []importer.Window{window}},
+		}}
+		result := convert(s)
+		if len(result.Change.Configuration.Schedules) == 0 {
+			continue
+		}
+		if s.Layers[1].Start.After(end) {
+			taken++
+		}
+		if compare(t, s, result, 20, time.Hour) > 0 {
+			t.Fatalf("seed %d: %+v", seed, s)
+		}
+	}
+	if taken < 300 {
+		t.Errorf("only %d cases with a rotation that takes over later", taken)
+	}
+}
+
 func TestSchedulesInALocalTime(t *testing.T) {
 	t.Parallel()
 	berlin, err := time.LoadLocation("Europe/Berlin")
