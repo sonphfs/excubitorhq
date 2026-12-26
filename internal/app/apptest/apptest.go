@@ -255,7 +255,9 @@ func (c *Cluster) Tick(t testing.TB, d time.Duration) {
 // the test holds.
 func (c *Cluster) Settle(t testing.TB) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	// This catches a loop that hangs. It says nothing about speed: on a busy
+	// machine 200 sends through PgBouncer have taken more than 20 seconds.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	for {
 		running, resting := 0, 0
