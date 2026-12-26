@@ -27,8 +27,8 @@ const codeInvalid = "This code is not valid. Request a new one and try again."
 var usernames = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}$`)
 
 // Bot answers what people write to the bot in private, which links chat
-// accounts to users (backlog task EXC-214), and the buttons that they press
-// below alerts (EXC-215). What it does is the same on every platform.
+// accounts to users (backlog task EXC-214) and takes over on-call duty, and
+// the buttons that they press below alerts (EXC-215). What it does is the same on every platform.
 type Bot struct {
 	OrganizationID string
 	Clock          clock.Clock
@@ -43,6 +43,7 @@ type Bot struct {
 type platform struct {
 	provider   string // in the database
 	name       string // for people
+	prefix     string // of a command
 	askForCode string
 	notLinked  string // to somebody who presses a button
 	linked     string // where pages arrive from now on
@@ -55,8 +56,9 @@ type after = func(context.Context) error
 
 // The commands that people can give, on every platform.
 const (
-	doLink   = "link"
-	doUnlink = "unlink"
+	doLink     = "link"
+	doUnlink   = "unlink"
+	doOverride = "override"
 )
 
 // said is what somebody has written to the bot where nobody else reads it.
@@ -104,6 +106,15 @@ func (b *Bot) read(ctx context.Context, tx *store.Store, m said) (after, error) 
 			return nil, err
 		}
 		return answer(b.platform.unlinked), nil
+	case err == nil && m.command == doOverride:
+		text, err := b.override(ctx, tx, m.rest, user, now)
+		if err != nil {
+			return nil, err
+		}
+		return answer(text), nil
+	case err == nil && m.command != doLink:
+		return answer("Write " + b.platform.prefix + doOverride + " with a schedule and a time to take over on-call duty, or " +
+			b.platform.prefix + doUnlink + " to stop pages to this account."), nil
 	case err == nil:
 		return answer("This " + b.platform.name + " account is already linked to " + user.Name + "."), nil
 	case !errors.Is(err, store.ErrNotFound):

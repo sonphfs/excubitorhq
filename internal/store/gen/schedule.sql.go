@@ -436,6 +436,39 @@ func (q *Queries) ListOverridesBetween(ctx context.Context, arg ListOverridesBet
 	return items, nil
 }
 
+const listScheduleNames = `-- name: ListScheduleNames :many
+SELECT s.id, s.name, t.name AS team_name FROM schedule AS s
+JOIN team AS t ON t.organization_id = s.organization_id AND t.id = s.team_id
+WHERE s.organization_id = $1
+ORDER BY s.name, t.name
+`
+
+type ListScheduleNamesRow struct {
+	ID       string
+	Name     string
+	TeamName string
+}
+
+func (q *Queries) ListScheduleNames(ctx context.Context, organizationID string) ([]ListScheduleNamesRow, error) {
+	rows, err := q.db.Query(ctx, listScheduleNames, organizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListScheduleNamesRow
+	for rows.Next() {
+		var i ListScheduleNamesRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.TeamName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSchedules = `-- name: ListSchedules :many
 SELECT s.organization_id, s.id, s.team_id, s.name, s.time_zone, s.created_at, s.updated_at, s.recorded_until, s.record_at, l.organization_id, l.schedule_id, l.position, l.frequency, l.start_date, l.handover_time, l.interval_count, l.windows, array_agg(p.user_id::text ORDER BY p.position)::text[] AS participants
 FROM schedule AS s

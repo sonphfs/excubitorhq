@@ -15,6 +15,7 @@ import (
 var onTelegram = platform{
 	provider:   "telegram",
 	name:       "Telegram",
+	prefix:     "/",
 	askForCode: "Send the one-time code from your Excubitor account to link this Telegram account.",
 	notLinked:  "Your Telegram account is not linked to an Excubitor user. Open a private chat with this bot, press Start and send your one-time code.",
 	linked:     "Pages for you will arrive in this chat.",

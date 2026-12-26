@@ -109,3 +109,9 @@ SELECT DISTINCT m.user_id FROM contact_method AS m
 JOIN chat_identity AS c ON c.organization_id = m.organization_id AND c.id = m.chat_identity_id
 WHERE m.organization_id = @organization_id AND m.user_id = ANY(@user_ids::uuid[])
     AND m.type = 'telegram' AND m.verified_at IS NOT NULL AND c.unlinked_at IS NULL;
+
+-- name: ListScheduleNames :many
+SELECT s.id, s.name, t.name AS team_name FROM schedule AS s
+JOIN team AS t ON t.organization_id = s.organization_id AND t.id = s.team_id
+WHERE s.organization_id = $1
+ORDER BY s.name, t.name;
