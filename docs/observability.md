@@ -34,7 +34,7 @@ The project sends no telemetry to anyone (commitment N22). Metrics and logs stay
 ## Where metrics are served
 
 - `/metrics` is served only on the internal listener. It is not reachable from the public listener that receives webhooks and serves the API (EXC-267, EXC-332, [threat-model.md](threat-model.md)).
-- pprof follows the same rule (EXC-332).
+- The profiles of Go (pprof) follow the same rule: the internal listener has them under `/debug/pprof/` (EXC-332). For example, `go tool pprof http://127.0.0.1:9464/debug/pprof/heap` shows what holds memory.
 - The internal listener is set with `EXCUBITOR_INTERNAL_ADDRESS`. The default `127.0.0.1:9464` is reachable from the same machine only.
 - `/metrics` needs no authentication on the internal listener. Protecting that listener is the operator's job: bind it to a private address or keep it inside the cluster network.
 - Each process exposes its own `/metrics`. When roles are split into several processes, each one is scraped separately.
