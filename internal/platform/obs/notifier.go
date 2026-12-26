@@ -20,6 +20,19 @@ const (
 // from the start.
 var channels = []Channel{ChannelTelegram}
 
+// SendResult is how a provider answered. The values are those of
+// notify.Outcome.
+type SendResult string
+
+// The values of the label result of excubitor_channel_send_attempts_total.
+const (
+	SendAccepted         SendResult = "accepted"
+	SendRateLimited      SendResult = "rate_limited"
+	SendTimedOut         SendResult = "timeout"
+	SendTemporaryFailure SendResult = "temporary_failure"
+	SendPermanentFailure SendResult = "permanent_failure"
+)
+
 // SkipReason is why a page was not sent after all.
 type SkipReason string
 
@@ -38,6 +51,8 @@ type NotifierMetrics struct {
 	accepted     prometheus.Histogram
 	leaseExpired prometheus.Counter
 	skipped      *prometheus.CounterVec
+	sends        *prometheus.CounterVec
+	sendDuration *prometheus.HistogramVec
 }
 
 // Notifier returns the metrics of the role notifier. They exist from the
@@ -63,14 +78,27 @@ func (m *Metrics) Notifier() *NotifierMetrics {
 				Name: "excubitor_notifier_skipped_total",
 				Help: "Pages not sent because the check right before the send found that nobody needs them, by reason.",
 			}, []string{"reason"}),
+			sends: prometheus.NewCounterVec(prometheus.CounterOpts{
+				Name: "excubitor_channel_send_attempts_total",
+				Help: "Requests to a provider to send a new message, by outcome.",
+			}, []string{"channel", "result"}),
+			sendDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+				Name:    "excubitor_channel_send_duration_seconds",
+				Help:    "Time from the start of a request to a provider to send a new message to its answer.",
+				Buckets: providerBuckets,
+			}, []string{"channel"}),
 		}
 		for _, channel := range channels {
 			m.notifier.firstAttempt.WithLabelValues(string(channel))
+			m.notifier.sendDuration.WithLabelValues(string(channel))
+			for _, result := range []SendResult{SendAccepted, SendRateLimited, SendTimedOut, SendTemporaryFailure, SendPermanentFailure} {
+				m.notifier.sends.WithLabelValues(string(channel), string(result))
+			}
 		}
 		for _, reason := range []SkipReason{SkippedNotFiring, SkippedSuppressed, SkippedSuperseded, SkippedUnlinked} {
 			m.notifier.skipped.WithLabelValues(string(reason))
 		}
-		m.registry.MustRegister(m.notifier.firstAttempt, m.notifier.accepted, m.notifier.leaseExpired, m.notifier.skipped)
+		m.registry.MustRegister(m.notifier.firstAttempt, m.notifier.accepted, m.notifier.leaseExpired, m.notifier.skipped, m.notifier.sends, m.notifier.sendDuration)
 	})
 	return m.notifier
 }
@@ -88,6 +116,15 @@ func (m *NotifierMetrics) Accepted(delay time.Duration) {
 	if m != nil {
 		m.accepted.Observe(seconds(delay))
 	}
+}
+
+// Sent records one request to a provider.
+func (m *NotifierMetrics) Sent(channel Channel, result SendResult, took time.Duration) {
+	if m == nil {
+		return
+	}
+	m.sends.WithLabelValues(string(channel), string(result)).Inc()
+	m.sendDuration.WithLabelValues(string(channel)).Observe(seconds(took))
 }
 
 // LeaseExpired counts a notification that another process had claimed.

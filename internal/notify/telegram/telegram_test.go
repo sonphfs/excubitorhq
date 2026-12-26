@@ -49,12 +49,13 @@ func TestErrorsSayHowToGoOn(t *testing.T) {
 		fault     faketelegram.Fault
 		permanent bool
 		wait      time.Duration
+		outcome   notify.Outcome
 	}{
-		{faketelegram.Fault{Status: 429, RetryAfterSeconds: 7}, false, 7 * time.Second},
-		{faketelegram.Fault{Status: 502}, false, 0},
-		{faketelegram.Fault{Status: 401}, false, 0},
-		{faketelegram.Fault{Status: 400}, true, 0},
-		{faketelegram.Fault{Status: 403}, true, 0},
+		{faketelegram.Fault{Status: 429, RetryAfterSeconds: 7}, false, 7 * time.Second, notify.RateLimited},
+		{faketelegram.Fault{Status: 502}, false, 0, notify.TemporaryFailure},
+		{faketelegram.Fault{Status: 401}, false, 0, notify.TemporaryFailure},
+		{faketelegram.Fault{Status: 400}, true, 0, notify.PermanentFailure},
+		{faketelegram.Fault{Status: 403}, true, 0, notify.PermanentFailure},
 	} {
 		fake, channel := setup(t)
 		fake.Inject(tt.fault)
@@ -62,7 +63,7 @@ func TestErrorsSayHowToGoOn(t *testing.T) {
 		if err == nil {
 			t.Fatalf("%+v: no error", tt.fault)
 		}
-		if advice := notify.Advice(err); advice.Permanent != tt.permanent || advice.RetryAfter != tt.wait {
+		if advice := notify.Advice(err); advice.Permanent != tt.permanent || advice.RetryAfter != tt.wait || notify.OutcomeOf(err) != tt.outcome {
 			t.Errorf("%+v: advice %+v", tt.fault, advice)
 		}
 	}
@@ -94,6 +95,9 @@ func TestErrorsNeverShowTheToken(t *testing.T) {
 		}
 		if notify.Advice(err).Permanent {
 			t.Errorf("%s: would not be tried again", name)
+		}
+		if (notify.OutcomeOf(err) == notify.TimedOut) != (name == "timeout") {
+			t.Errorf("%s: outcome %s", name, notify.OutcomeOf(err))
 		}
 	}
 }

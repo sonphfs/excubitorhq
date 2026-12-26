@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -118,12 +119,12 @@ func (c *Channel) call(ctx context.Context, client *http.Client, method string, 
 
 	response, err := client.Do(request)
 	if err != nil {
-		return &notify.SendError{Reason: "telegram: " + withoutURL(err)}
+		return failed("telegram: ", err)
 	}
 	defer response.Body.Close()
 	content, err := io.ReadAll(io.LimitReader(response.Body, maxAnswer))
 	if err != nil {
-		return &notify.SendError{Reason: "telegram: read the answer: " + withoutURL(err)}
+		return failed("telegram: read the answer: ", err)
 	}
 	var a struct {
 		OK          bool            `json:"ok"`
@@ -147,6 +148,11 @@ func (c *Channel) call(ctx context.Context, client *http.Client, method string, 
 		}
 	}
 	return nil
+}
+
+func failed(what string, err error) error {
+	timeout, ok := errors.AsType[net.Error](err)
+	return &notify.SendError{Reason: what + withoutURL(err), Timeout: ok && timeout.Timeout()}
 }
 
 // withoutURL drops the URL that net/http puts into its errors, because it

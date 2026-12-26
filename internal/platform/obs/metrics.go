@@ -36,6 +36,7 @@ type Metrics struct {
 var (
 	fastBuckets     = []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.2, 0.5, 1, 2.5, 5}
 	hotPathBuckets  = []float64{0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 90, 120, 300, 600}
+	providerBuckets = []float64{0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30}
 	latenessBuckets = []float64{0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 300}
 	batchBuckets    = []float64{1, 2, 5, 10, 25, 50, 100, 250, 500}
 )
