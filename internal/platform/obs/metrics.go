@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"runtime"
 	"sync"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
@@ -22,6 +23,7 @@ type Metrics struct {
 
 	partitionMissing, partitionsOverdue prometheus.Gauge
 	chatRefused                         *prometheus.CounterVec
+	poolAcquire                         *prometheus.HistogramVec
 
 	queues       *queueCollector
 	ingestOnce   sync.Once
@@ -61,10 +63,15 @@ func NewMetrics() *Metrics {
 		Name: "excubitor_chat_refused_actions_total",
 		Help: "Presses of a button in a chat that changed nothing, because of who pressed it or because the button is unknown.",
 	}, []string{"reason"})
+	m.poolAcquire = prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "excubitor_db_pool_acquire_duration_seconds",
+		Help:    "Time that a caller has waited for a connection of the pool of its role, also if it got none.",
+		Buckets: fastBuckets,
+	}, []string{"pool"})
 	m.registry.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
-		build, m.pools, m.queues, m.chatRefused)
+		build, m.pools, m.queues, m.chatRefused, m.poolAcquire)
 	return m
 }
 
@@ -81,13 +88,25 @@ func (m *Metrics) SetPartitions(tomorrowMissing bool, overdue int) {
 	m.partitionsOverdue.Set(float64(overdue))
 }
 
-// ChatActionRefused counts a press of a button that changed nothing because
-// of who pressed it, or because the button is unknown.
-func (m *Metrics) ChatActionRefused(reason string) { m.chatRefused.WithLabelValues(reason).Inc() }
+// ChatRefusals returns the function that counts a press of a button that
+// changed nothing because of who pressed it, or because the button is unknown.
+func (m *Metrics) ChatRefusals() func(reason string) {
+	for _, reason := range []string{"unknown_button", "not_linked", "no_permission"} {
+		m.chatRefused.WithLabelValues(reason)
+	}
+	return func(reason string) { m.chatRefused.WithLabelValues(reason).Inc() }
+}
 
 // Handler answers GET /metrics. It belongs on the internal listener only.
 func (m *Metrics) Handler() http.Handler {
 	return promhttp.HandlerFor(m.registry, promhttp.HandlerOpts{})
+}
+
+// PoolAcquire returns the function that records how long callers wait for a
+// connection of the pool of a role.
+func (m *Metrics) PoolAcquire(role string) func(waited time.Duration) {
+	wait := m.poolAcquire.WithLabelValues(role)
+	return func(waited time.Duration) { wait.Observe(seconds(waited)) }
 }
 
 // PoolStat returns the idle and the used connections of a pool.

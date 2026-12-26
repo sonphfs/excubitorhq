@@ -3,6 +3,7 @@
 package db_test
 
 import (
+	"context"
 	"io/fs"
 	"slices"
 	"strings"
@@ -198,6 +199,38 @@ func TestOpenAppliesTheStatementTimeout(t *testing.T) {
 	}
 	if now, err := db.TimeSource(pool)(t.Context()); err != nil || now.Year() < 2026 {
 		t.Errorf("time of the database = %v, %v", now, err)
+	}
+}
+
+func TestOpenReportsTheWaitForAConnection(t *testing.T) {
+	t.Parallel()
+	waits := make(chan time.Duration, 100)
+	pool, err := db.Open(t.Context(), dbtest.Empty(t), db.Options{
+		Name: "api", MaxConns: 1, StatementTimeout: time.Second, Acquired: func(waited time.Duration) { waits <- waited },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	held, err := pool.Acquire(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for len(waits) > 0 {
+		<-waits
+	}
+	const patience = 50 * time.Millisecond
+	ctx, cancel := context.WithTimeout(t.Context(), patience)
+	defer cancel()
+	if _, err := pool.Exec(ctx, "SELECT 1"); err == nil {
+		t.Fatal("the pool has more than one connection")
+	}
+	held.Release()
+	if len(waits) != 1 {
+		t.Fatalf("%d waits reported, want that of the caller that got no connection", len(waits))
+	}
+	if waited := <-waits; waited < patience/2 || waited > 10*time.Second {
+		t.Errorf("waited %v, want about %v", waited, patience)
 	}
 }
 

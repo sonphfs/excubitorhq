@@ -45,7 +45,9 @@ func role(name app.Role, c config.Config, upgrade *autoMigrate, status *app.Stat
 				return fmt.Errorf("upgrade the schema: %w", err)
 			}
 		}
-		pool, err := db.Open(ctx, c.DatabaseURL, poolOptions(name, c))
+		options := poolOptions(name, c)
+		options.Acquired = metrics.PoolAcquire(string(name))
+		pool, err := db.Open(ctx, c.DatabaseURL, options)
 		if err != nil {
 			return err
 		}
@@ -102,7 +104,7 @@ func role(name app.Role, c config.Config, upgrade *autoMigrate, status *app.Stat
 			}
 			channel := telegram.New(c.TelegramAPI, c.TelegramBotToken)
 			api.Telegram = channel
-			bot := &chat.Bot{OrganizationID: store.Default.OrganizationID, Clock: dbClock, Logger: logger.With("component", "chat"), Telegram: channel, Refused: metrics.ChatActionRefused}
+			bot := &chat.Bot{OrganizationID: store.Default.OrganizationID, Clock: dbClock, Logger: logger.With("component", "chat"), Telegram: channel, Refused: metrics.ChatRefusals()}
 			poller := &chat.Poller{
 				Source: channel, Store: s, Clock: dbClock, Logger: logger.With("component", "chat"),
 				OrganizationID: store.Default.OrganizationID, BotID: telegram.BotID(c.TelegramBotToken), Handle: bot.Handle,
