@@ -60,9 +60,10 @@ func (q *Queries) ListAlertGroupResponses(ctx context.Context, arg ListAlertGrou
 
 const logAlertGroupEvent = `-- name: LogAlertGroupEvent :exec
 INSERT INTO alert_group_event
-    (organization_id, alert_group_id, kind, from_status, to_status, actor_kind, actor_user_id, occurred_at)
+    (organization_id, alert_group_id, kind, from_status, to_status, actor_kind, actor_user_id, occurred_at, loop_number, step_position)
 VALUES
-    ($1, $2, $3, $4, $5, $6, $7, $8)
+    ($1, $2, $3, $4, $5, $6, $7, $8,
+     $9, $10)
 `
 
 type LogAlertGroupEventParams struct {
@@ -74,6 +75,8 @@ type LogAlertGroupEventParams struct {
 	ActorKind      string
 	ActorUserID    *string
 	OccurredAt     time.Time
+	LoopNumber     *int32
+	StepPosition   *int32
 }
 
 func (q *Queries) LogAlertGroupEvent(ctx context.Context, arg LogAlertGroupEventParams) error {
@@ -86,6 +89,8 @@ func (q *Queries) LogAlertGroupEvent(ctx context.Context, arg LogAlertGroupEvent
 		arg.ActorKind,
 		arg.ActorUserID,
 		arg.OccurredAt,
+		arg.LoopNumber,
+		arg.StepPosition,
 	)
 	return err
 }

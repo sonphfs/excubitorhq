@@ -37,6 +37,43 @@ func (q *Queries) AcknowledgeGroup(ctx context.Context, arg AcknowledgeGroupPara
 	return id, err
 }
 
+const cancelWaitingPages = `-- name: CancelWaitingPages :exec
+UPDATE notification
+SET status = 'cancelled', lease_owner = NULL, lease_expires_at = NULL
+WHERE organization_id = $1 AND alert_group_id = $2 AND escalation_run_id = $3
+  AND (user_id = ANY ($4::uuid[]) OR chat_channel_id = ANY ($5::uuid[]))
+  AND (loop_number, step_position) <> ($6, $7)
+  AND (status = 'pending' OR status = 'sending' AND lease_expires_at <= $8)
+`
+
+type CancelWaitingPagesParams struct {
+	OrganizationID  string
+	AlertGroupID    *string
+	EscalationRunID *string
+	UserIds         []string
+	ChatChannelIds  []string
+	LoopNumber      *int32
+	StepPosition    *int32
+	Now             *time.Time
+}
+
+// Drops the pages of a run that still wait to be sent, if a later step pages
+// the same recipients now. A lease that has expired means that the sender is
+// gone.
+func (q *Queries) CancelWaitingPages(ctx context.Context, arg CancelWaitingPagesParams) error {
+	_, err := q.db.Exec(ctx, cancelWaitingPages,
+		arg.OrganizationID,
+		arg.AlertGroupID,
+		arg.EscalationRunID,
+		arg.UserIds,
+		arg.ChatChannelIds,
+		arg.LoopNumber,
+		arg.StepPosition,
+		arg.Now,
+	)
+	return err
+}
+
 const deletePolicy = `-- name: DeletePolicy :execrows
 DELETE FROM escalation_policy WHERE organization_id = $1 AND id = $2
 `
@@ -956,6 +993,50 @@ func (q *Queries) SnoozeGroup(ctx context.Context, arg SnoozeGroupParams) (strin
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+const takeOverPages = `-- name: TakeOverPages :exec
+WITH latest AS (
+    SELECT DISTINCT ON (p.user_id, p.chat_channel_id, p.channel, p.rule_position) p.id
+    FROM notification AS p
+    WHERE p.organization_id = $3 AND p.alert_group_id = $4 AND p.escalation_run_id = $5
+      AND (p.user_id = ANY ($6::uuid[]) OR p.chat_channel_id = ANY ($7::uuid[]))
+      AND (p.status IN ('pending', 'sending') OR p.status = 'sent' AND p.sent_at > $8)
+    ORDER BY p.user_id, p.chat_channel_id, p.channel, p.rule_position,
+        ((p.loop_number, p.step_position) = ($1, $2)) DESC, p.created_at DESC
+)
+UPDATE notification AS n
+SET loop_number = $1, step_position = $2
+FROM latest
+WHERE n.organization_id = $3 AND n.id = latest.id
+`
+
+type TakeOverPagesParams struct {
+	LoopNumber      *int32
+	StepPosition    *int32
+	OrganizationID  string
+	AlertGroupID    *string
+	EscalationRunID *string
+	UserIds         []string
+	ChatChannelIds  []string
+	DueAt           *time.Time
+}
+
+// Counts the pages of earlier steps for a step, if they are being sent or
+// were sent after it fell due. Their recipients have heard already, and get
+// no other page.
+func (q *Queries) TakeOverPages(ctx context.Context, arg TakeOverPagesParams) error {
+	_, err := q.db.Exec(ctx, takeOverPages,
+		arg.LoopNumber,
+		arg.StepPosition,
+		arg.OrganizationID,
+		arg.AlertGroupID,
+		arg.EscalationRunID,
+		arg.UserIds,
+		arg.ChatChannelIds,
+		arg.DueAt,
+	)
+	return err
 }
 
 const updatePolicy = `-- name: UpdatePolicy :one

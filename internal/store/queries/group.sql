@@ -64,9 +64,10 @@ WHERE organization_id = $1 AND id = $2 AND escalation_policy_id IS DISTINCT FROM
 
 -- name: LogAlertGroupEvent :exec
 INSERT INTO alert_group_event
-    (organization_id, alert_group_id, kind, from_status, to_status, actor_kind, actor_user_id, occurred_at)
+    (organization_id, alert_group_id, kind, from_status, to_status, actor_kind, actor_user_id, occurred_at, loop_number, step_position)
 VALUES
-    (@organization_id, @alert_group_id, @kind, sqlc.narg(from_status), sqlc.narg(to_status), @actor_kind, sqlc.narg(actor_user_id), @occurred_at);
+    (@organization_id, @alert_group_id, @kind, sqlc.narg(from_status), sqlc.narg(to_status), @actor_kind, sqlc.narg(actor_user_id), @occurred_at,
+     sqlc.narg(loop_number), sqlc.narg(step_position));
 
 -- Logs a page, unless one is logged since the group began to fire. Two
 -- notifiers at the same moment can both log one, so a reader takes the first.

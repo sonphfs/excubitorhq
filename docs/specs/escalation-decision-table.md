@@ -130,6 +130,13 @@ Editable source: [escalation-flow.drawio](../diagrams/escalation-flow.drawio).
 | --- | --- | --- | --- | --- | --- |
 | E37 | The next escalation is about to begin (E01, E24, E25, E31), the severity is `info`, and the team that owns the service is outside of its working hours | Starts no run and pages nobody. Records until when the group is held and creates the timer `hold_end`. When that is due and the group is still firing, a new run starts at step 1 of loop 1. The same alert with a higher severity starts it at once | firing | Decided: B5, ADR-0005. The details are Proposed ([routing](routing.md)) | EXC-301: [`TestLowSeverityWaitsForWorkingHours`](../../internal/store/hold_test.go) |
 
+### H. After an outage
+
+| ID | Condition | What the engine does | Group state after | Status | Test |
+| --- | --- | --- | --- | --- | --- |
+| E38 | A step comes due so late that the steps after it would be due as well, because nothing ran in between | Handles them in one transaction as one step, the latest of them. It pages everybody whom one of the steps targets, each person once, and then waits for the whole wait of the latest step, counted from now. The last step of the last loop always gets its wait, so the run does not end in the same transaction. The event log gets one entry `step_merged` for each earlier step | firing | One page per person is Decided: ADR-0033. The rest is Proposed | EXC-360: [`TestStepsThatFellDueTogether`](../../internal/escalation/escalation_test.go), [`TestEscalationScenarios`](../../internal/store/scenario_test.go), [`TestOnePageForEachPersonAfterAnOutage`](../../internal/app/apptest/escalation_test.go) |
+| E39 | A step pages somebody, and a page of an earlier step of the run to the same account is not finished | If the earlier page still waits, it ends as `cancelled` and the new one takes its place. If it is being sent, or was sent after the new step came due, it counts for the new step and no other page is created | firing | Proposed | EXC-360: [`TestOnePageAfterAnOutage`](../../internal/store/escalation_test.go) |
+
 ## What happens to notifications
 
 The notification states are those of ADR-0006: `pending`, `sending`, `sent`, `failed`. When an alert group leaves firing (rows E14, E19, E21, E27):

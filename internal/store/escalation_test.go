@@ -815,3 +815,42 @@ func TestAPolicyKeepsItsSteps(t *testing.T) {
 		}
 	}
 }
+
+// E39: PostgreSQL is back, and pages of an earlier step are there that were
+// not sent before. Each person hears once, whoever is quicker.
+func TestOnePageAfterAnOutage(t *testing.T) {
+	const send = `UPDATE notification SET status = 'sent', sent_at = $1 WHERE status = 'pending'`
+	const claim = `UPDATE notification SET status = 'sending', lease_owner = 'x', lease_expires_at = $1 WHERE status = 'pending'`
+	for name, tt := range map[string]struct {
+		before func(t *testing.T, o *office) // what has become of the page of minute 0 when its step is executed, in minute 5
+		want   string                        // all pages of ann
+	}{
+		"it was sent":                {func(t *testing.T, o *office) { exec(t, o.pool, send, minute(0.5)) }, "0 sent 1.1, 5 pending 2.2"},
+		"it waits":                   {func(*testing.T, *office) {}, "0 cancelled 1.1, 5 pending 2.2"},
+		"its sender is gone":         {func(t *testing.T, o *office) { exec(t, o.pool, claim, minute(0.5)) }, "0 cancelled 1.1, 5 pending 2.2"},
+		"the notifier is sending it": {func(t *testing.T, o *office) { exec(t, o.pool, claim, minute(6.5)) }, "0 sending 2.2"},
+		"the notifier has sent it":   {func(t *testing.T, o *office) { exec(t, o.pool, send, minute(4.9)) }, "0 sent 2.2"},
+		"it could not be sent": {func(t *testing.T, o *office) {
+			exec(t, o.pool, "UPDATE notification SET status = 'failed', failed_at = $1", minute(0.5))
+		}, "0 failed 1.1, 5 pending 2.2"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			o := newOffice(t, 5, "ann", "bob")
+			o.receive(t, 0, "a firing")
+			tt.before(t, o)
+			o.pass(t, 5, 5.5) // the steps 1.2, 2.1 and 2.2 are late
+			got := o.one(t, `SELECT string_agg((extract(epoch FROM created_at - '`+start.Format("2006-01-02T15:04:05Z")+`') / 60)::integer || ' ' || status || ' ' || loop_number || '.' || step_position, ', ' ORDER BY created_at)
+				FROM notification WHERE recipient = 'ann'`)
+			if got != tt.want {
+				t.Errorf("pages of ann: %s, want %s", got, tt.want)
+			}
+			if got := o.one(t, "SELECT count(*) || ' ' || max(loop_number || '.' || step_position) FROM notification WHERE recipient = 'bob'"); got != "1 2.2" {
+				t.Errorf("pages of bob: %s", got)
+			}
+			if got := o.one(t, "SELECT string_agg(loop_number || '.' || step_position, ' ' ORDER BY id) FROM alert_group_event WHERE kind = 'step_merged'"); got != "1.2 2.1" {
+				t.Errorf("merged steps in the event log: %s", got)
+			}
+		})
+	}
+}
