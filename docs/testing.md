@@ -287,10 +287,9 @@ These tests are the security suite of the beta (EXC-435). They are ordinary test
 | Scope, end and revocation of API tokens, to the microsecond | `TestTheScopeAndTheEndOfAToken`, `TestAnAPITokenFromCreationToRevocation` | `internal/httpapi` |
 | No secret is in a log or stored as plain text | `TestNoSecretIsStoredOrLogged` | `cmd/excubitor` |
 | Only Telegram reaches the Telegram webhook | `TestOnlyTelegramReachesTheWebhook` | `internal/chat` |
+| Only Slack reaches the Slack endpoint: a request without a signature, with a wrong one, or with one older than 5 minutes changes nothing | `TestOnlySlackReachesTheEndpoint` | `internal/chat` |
 
 The first tests walk through every operation of `api/openapi.yaml`. A new operation needs an entry in `examples` in `internal/httpapi/operations_test.go`, and is then part of all of them.
-
-The signatures of Slack are not part of the suite yet. They follow with the buttons in Slack (EXC-317).
 
 ## Flaky test policy
 
