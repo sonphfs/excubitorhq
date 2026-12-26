@@ -47,6 +47,8 @@ The internal listener also serves two health endpoints:
 | `/healthz` | The process answers. A database that is away does not change this, because a restart would not help | Never |
 | `/readyz` | Every role of the process does its work: it reaches the database, and `ingest` accepts alerts | At least one role does not. The answer names it. Also while the process stops |
 
+`excubitor healthcheck` asks for `/readyz` on the same machine and exits with 0 or 1. The container image uses it as its health check, because it has no shell and no curl. Where a failed check restarts the container, use `excubitor healthcheck -live`, which asks for `/healthz`.
+
 ## Metric names
 
 Names follow the Prometheus naming practices, with these rules.

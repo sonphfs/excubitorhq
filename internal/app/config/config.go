@@ -52,6 +52,10 @@ var Help = "  " + DatabaseURL + "\n    \tPostgreSQL, for example postgres://user
 	"  " + LogLevel + "\n    \tdebug, info, warn or error (default \"info\")\n" +
 	"  " + LogFormat + "\n    \tjson or text (default \"json\")\n"
 
+// DefaultInternalAddress is where the internal listener is when
+// InternalAddress is not set.
+const DefaultInternalAddress = "127.0.0.1:9464"
+
 const (
 	minTokenLength = 32
 	minBody        = 1 << 10
@@ -103,7 +107,7 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 		c.APIAddress = "127.0.0.1:8082"
 	}
 	if c.InternalAddress == "" {
-		c.InternalAddress = "127.0.0.1:9464"
+		c.InternalAddress = DefaultInternalAddress
 	}
 	if c.TelegramAPI == "" {
 		c.TelegramAPI = telegram.DefaultAPI

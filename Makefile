@@ -34,7 +34,7 @@ LDFLAGS := -s -w \
 	-X $(PKG)/internal/version.Commit=$(COMMIT) \
 	-X $(PKG)/internal/version.Date=$(DATE)
 
-.PHONY: all generate generate-check lint lint-test check deps-check third-party-licenses dev-up dev-sample dev-logs dev-test dev-down dev-reset test build actionlint govulncheck osv-scan secret-scan release-snapshot
+.PHONY: all generate generate-check lint lint-test check deps-check third-party-licenses dev-up dev-sample dev-logs dev-test dev-down dev-reset test build image image-check actionlint govulncheck osv-scan secret-scan release-snapshot
 
 all: lint test build
 
@@ -95,6 +95,21 @@ dev-up dev-sample dev-logs dev-test dev-down dev-reset:
 
 build:
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o $(BINARY) ./cmd/excubitor
+
+# The image for users, for the machine this runs on. Needs Go and Docker. The
+# release builds the same Dockerfile for every platform.
+IMAGE ?= excubitor:local
+IMAGE_ARCH ?= $(shell $(GO) env GOARCH)
+IMAGE_CONTEXT := $(BIN_DIR)/image
+
+image: third-party-licenses
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(IMAGE_ARCH) $(GO) build -trimpath -ldflags '$(LDFLAGS)' \
+		-o $(IMAGE_CONTEXT)/linux/$(IMAGE_ARCH)/excubitor ./cmd/excubitor
+	cp LICENSE NOTICE THIRD_PARTY_LICENSES $(IMAGE_CONTEXT)
+	docker build --platform linux/$(IMAGE_ARCH) --tag $(IMAGE) --file Dockerfile $(IMAGE_CONTEXT)
+
+image-check:
+	./tools/image/check.sh $(IMAGE)
 
 actionlint:
 	$(GO) run $(ACTIONLINT)
