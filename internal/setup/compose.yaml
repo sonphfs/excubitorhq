@@ -98,7 +98,7 @@ services:
         condition: service_completed_successfully
     networks: [default, database]
     mem_limit: 512m
-    # The server finishes what it has begun within about 30 seconds.
+    # The server finishes what it has begun within 25 seconds.
     stop_grace_period: 35s
     restart: unless-stopped
     logging: *logging

@@ -10,7 +10,8 @@ import (
 	"time"
 )
 
-// shutdownTimeout is how long open requests may take after a stop signal.
+// shutdownTimeout is how long open requests may take after a stop signal. It
+// leaves a part of DrainLimit for what they need until they are answered.
 const shutdownTimeout = 20 * time.Second
 
 // readLimits is how long a client may take to send the headers of a request,
