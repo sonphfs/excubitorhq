@@ -18,6 +18,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/notify/telegram"
 	"github.com/sonphfs/excubitorhq/internal/notify/telegram/faketelegram"
+	"github.com/sonphfs/excubitorhq/internal/platform/outbound"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
@@ -134,7 +135,7 @@ func TestTheWebhookIsRegistered(t *testing.T) {
 	fake := faketelegram.New(clock.NewSystem())
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
-	bot := telegram.New(server.URL, token)
+	bot := telegram.New(server.URL, token, outbound.Policy{Loopback: true})
 	fake.Inject(faketelegram.Fault{Status: http.StatusBadGateway})
 	fake.Inject(faketelegram.Fault{Status: http.StatusBadRequest})
 	c := clock.NewFake(start)

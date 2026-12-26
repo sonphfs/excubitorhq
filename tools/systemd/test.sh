@@ -20,7 +20,9 @@ fail() {
 [ ! -e /etc/excubitor ] || fail "Excubitor is installed on this machine"
 
 install -m 755 "$fake" /usr/local/bin/fake-telegram
-systemd-run --quiet --unit fake-telegram /usr/local/bin/fake-telegram -listen 127.0.0.1:8081
+# The server never sends a request to a loopback address.
+address=$(ip -4 route get 192.0.2.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+systemd-run --quiet --unit fake-telegram /usr/local/bin/fake-telegram -listen "$address:8081"
 
 install -m 755 "$binary" /usr/local/bin/excubitor
 install -m 644 "$unit" /etc/systemd/system/excubitor.service
@@ -38,7 +40,8 @@ install -d -m 700 /etc/excubitor
 		EXCUBITOR_INGEST_TOKEN=$(openssl rand -hex 32)
 		EXCUBITOR_TELEGRAM_BOT_TOKEN=1:made-up
 		EXCUBITOR_TELEGRAM_CHAT_ID=42
-		EXCUBITOR_TELEGRAM_API_URL=http://127.0.0.1:8081
+		EXCUBITOR_TELEGRAM_API_URL=http://$address:8081
+		EXCUBITOR_OUTBOUND_PRIVATE_NETWORKS=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
 	END
 )
 with_settings() {
@@ -62,7 +65,7 @@ curl --silent --show-error --fail --output /dev/null --data '{"title": "Test ale
 		header = "Authorization: Bearer $token"
 	END
 tries=0
-until curl --silent --fail http://127.0.0.1:8081/_control/requests | grep -q "Test alert"; do
+until curl --silent --fail "http://$address:8081/_control/requests" | grep -q "Test alert"; do
 	tries=$((tries + 1))
 	[ "$tries" -lt 40 ] || fail "the alert did not reach the fake Telegram"
 	sleep 0.5

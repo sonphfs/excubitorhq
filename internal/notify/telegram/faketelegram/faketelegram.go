@@ -175,7 +175,7 @@ func (s *Server) Deliver(ctx context.Context, base string) (status int, err erro
 		if hook.Secret != "" {
 			request.Header.Set("X-Telegram-Bot-Api-Secret-Token", hook.Secret)
 		}
-		response, err := http.DefaultClient.Do(request)
+		response, err := new(http.Client).Do(request) // to the server under test, on this machine
 		if err != nil {
 			return 0, err
 		}

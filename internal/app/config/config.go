@@ -22,6 +22,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/expr"
 	"github.com/sonphfs/excubitorhq/internal/notify/email"
 	"github.com/sonphfs/excubitorhq/internal/notify/telegram"
+	"github.com/sonphfs/excubitorhq/internal/platform/outbound"
 	"github.com/sonphfs/excubitorhq/internal/platform/secret"
 )
 
@@ -41,6 +42,7 @@ const (
 	TelegramBotToken = "EXCUBITOR_TELEGRAM_BOT_TOKEN" //nolint:gosec // the name of the variable, not a token
 	TelegramChatID   = "EXCUBITOR_TELEGRAM_CHAT_ID"
 	TelegramAPI      = "EXCUBITOR_TELEGRAM_API_URL"
+	OutboundPrivate  = "EXCUBITOR_OUTBOUND_PRIVATE_NETWORKS"
 	WebhookURL       = "EXCUBITOR_TELEGRAM_WEBHOOK_URL"
 	WebhookSecret    = "EXCUBITOR_TELEGRAM_WEBHOOK_SECRET" //nolint:gosec // the name of the variable, not a secret
 	SMTPAddress      = "EXCUBITOR_SMTP_ADDRESS"
@@ -79,6 +81,7 @@ var Help = "  " + DatabaseURL + "\n    \tPostgreSQL, for example postgres://user
 	"  " + APIAddress + "\n    \taddress of the REST API (role api, default \"127.0.0.1:8082\").\n    \tPut a proxy with TLS in front of it: a browser sends the session over HTTPS only\n" +
 	"  " + InternalAddress + "\n    \taddress of /healthz, /readyz and /metrics (default \"127.0.0.1:9464\").\n    \tIt has no password: keep it on a private network\n" +
 	"  " + TelegramAPI + "\n    \taddress of the Bot API (default \"" + telegram.DefaultAPI + "\")\n" +
+	"  " + OutboundPrivate + "\n    \tprivate networks that the server may send requests to, separated by commas,\n    \tfor example 10.1.0.0/16,192.168.7.9 (default: none)\n" +
 	"  " + LogLevel + "\n    \tdebug, info, warn or error (default \"info\")\n" +
 	"  " + LogFormat + "\n    \tjson or text (default \"json\")\n"
 
@@ -113,6 +116,7 @@ type Config struct {
 	TelegramAPI      string
 	WebhookURL       string // empty for long polling
 	WebhookSecret    string
+	Outbound         outbound.Policy
 	SMTP             email.Settings // without an address there is no email
 	InternalAddress  string
 	LogLevel         slog.Level
@@ -191,6 +195,9 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 	}
 	if u, err := url.Parse(c.TelegramAPI); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
 		problems = append(problems, fmt.Errorf("%s is not an http or https URL", TelegramAPI))
+	}
+	if c.Outbound.Private, err = outbound.ParsePrivate(getenv(OutboundPrivate)); err != nil {
+		problems = append(problems, fmt.Errorf("%s: %w", OutboundPrivate, err))
 	}
 	problems = append(problems, checkWebhook(c)...)
 	var wrong []error

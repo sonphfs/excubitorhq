@@ -121,11 +121,13 @@ linters:
               desc: inner packages do not know the edges (ADR-0015, rule 7)
             - pkg: github.com/sonphfs/excubitorhq/internal/apiclient
               desc: inner packages do not know the edges (ADR-0015, rule 7)
-    forbidigo: # rule 6
+    forbidigo: # rule 6, and requirement N14
       analyze-types: true
       forbid:
         - pattern: ^time\.(Now|Sleep|After|AfterFunc|Tick|NewTicker|NewTimer|Since|Until)$
           msg: take the time from internal/clock (ADR-0015, rule 6)
+        - pattern: ^http\.(DefaultClient|DefaultTransport|Get|Head|Post|PostForm)$
+          msg: send requests with the client of internal/platform/outbound (ADR-0015, rule 11)
     errcheck:
       # Printing to the terminal and closing something that was only read.
       # Closing a written file is not listed: that error loses data.
@@ -147,6 +149,10 @@ linters:
     rules:
       - path: internal/clock/
         linters: [forbidigo]
+      # Tests send requests to servers of their own.
+      - path: _test\.go$
+        linters: [forbidigo]
+        text: internal/platform/outbound
       # Tests read the files that they have just written.
       - path: _test\.go$
         linters: [gosec]

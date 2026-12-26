@@ -31,11 +31,11 @@ func TestLoad(t *testing.T) {
 	}
 
 	// Every problem is named at once, and no value is shown.
-	_, err = Load(from(map[string]string{MasterKey: "short-secret", IngestToken: "short-secret", TelegramAPI: "ftp://x", LogLevel: "loud", LogFormat: "xml", DatabasePollOnly: "1", AutoMigrate: "yes", IngestMaxBody: "1023", EventRetention: "0", IngestSourceType: "nagios"}), app.AllRoles())
+	_, err = Load(from(map[string]string{MasterKey: "short-secret", IngestToken: "short-secret", TelegramAPI: "ftp://x", LogLevel: "loud", LogFormat: "xml", DatabasePollOnly: "1", AutoMigrate: "yes", IngestMaxBody: "1023", EventRetention: "0", IngestSourceType: "nagios", OutboundPrivate: "127.0.0.1"}), app.AllRoles())
 	if err == nil {
 		t.Fatal("wrong settings were accepted")
 	}
-	for _, name := range []string{DatabaseURL, MasterKey, IngestToken, TelegramBotToken, TelegramChatID, TelegramAPI, LogLevel, LogFormat, DatabasePollOnly, AutoMigrate, IngestMaxBody, IngestSourceType, EventRetention} {
+	for _, name := range []string{DatabaseURL, MasterKey, IngestToken, TelegramBotToken, TelegramChatID, TelegramAPI, LogLevel, LogFormat, DatabasePollOnly, AutoMigrate, IngestMaxBody, IngestSourceType, EventRetention, OutboundPrivate} {
 		if !strings.Contains(err.Error(), name) {
 			t.Errorf("the error does not name %s: %v", name, err)
 		}
@@ -154,7 +154,7 @@ func TestLoadSMTP(t *testing.T) {
 }
 
 func TestHelpNamesEveryVariable(t *testing.T) {
-	for _, name := range []string{DatabaseURL, AutoMigrate, MasterKey, OtherMasterKeys, ListenAddress, APIAddress, IngestToken, TelegramBotToken, TelegramChatID, TelegramAPI, InternalAddress, LogLevel, LogFormat, DatabasePollOnly, IngestMaxBody, IngestSourceType, EventRetention, SMTPAddress, SMTPSecurity, SMTPUsername, SMTPPassword, SMTPPasswordFile, SMTPFrom, InstallationName, WebhookURL, WebhookSecret} {
+	for _, name := range []string{DatabaseURL, AutoMigrate, MasterKey, OtherMasterKeys, ListenAddress, APIAddress, IngestToken, TelegramBotToken, TelegramChatID, TelegramAPI, InternalAddress, LogLevel, LogFormat, DatabasePollOnly, IngestMaxBody, IngestSourceType, EventRetention, SMTPAddress, SMTPSecurity, SMTPUsername, SMTPPassword, SMTPPasswordFile, SMTPFrom, InstallationName, WebhookURL, WebhookSecret, OutboundPrivate} {
 		if !strings.Contains(Help, name) {
 			t.Errorf("the help text lacks %s", name)
 		}

@@ -34,6 +34,7 @@ import (
 const asProgram = "EXCUBITOR_TEST_AS_PROGRAM"
 
 func TestMain(m *testing.M) {
+	loopback = true
 	if os.Getenv(asProgram) != "" {
 		main()
 		return

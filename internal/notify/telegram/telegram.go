@@ -20,6 +20,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/sonphfs/excubitorhq/internal/notify"
+	"github.com/sonphfs/excubitorhq/internal/platform/outbound"
 )
 
 // DefaultAPI is the address of the real Bot API.
@@ -63,16 +64,10 @@ type Channel struct {
 	username string // empty until it is known
 }
 
-// New returns a channel for the bot with this token.
-func New(api, token string) *Channel {
-	client := func(timeout time.Duration) *http.Client {
-		return &http.Client{
-			Timeout: timeout,
-			// The URL holds the token, so it is never sent anywhere else.
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		}
-	}
-	return &Channel{api: strings.TrimRight(api, "/"), token: token, client: client(requestTimeout), poller: client(MaxPoll)}
+// New returns a channel for the bot with this token. The policy says whether
+// the API may be at a private address.
+func New(api, token string, policy outbound.Policy) *Channel {
+	return &Channel{api: strings.TrimRight(api, "/"), token: token, client: outbound.New(policy, requestTimeout), poller: outbound.New(policy, MaxPoll)}
 }
 
 // Send implements notify.Channel.

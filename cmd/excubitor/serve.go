@@ -16,6 +16,16 @@ import (
 	"github.com/sonphfs/excubitorhq/migrations"
 )
 
+// loopback lets the tests of this package reach the fakes on their machine.
+// Nothing else sets it.
+var loopback = false
+
+func loadConfig(getenv func(string) string, roles []app.Role) (config.Config, error) {
+	c, err := config.Load(getenv, roles)
+	c.Outbound.Loopback = loopback
+	return c, err
+}
+
 // runServe runs the chosen roles until the process is told to stop.
 func runServe(ctx context.Context, args []string, getenv func(string) string, stderr io.Writer) int {
 	flags := flag.NewFlagSet("excubitor serve", flag.ContinueOnError)
@@ -46,7 +56,7 @@ func runServe(ctx context.Context, args []string, getenv func(string) string, st
 		return exitUsage
 	}
 
-	settings, err := config.Load(getenv, names)
+	settings, err := loadConfig(getenv, names)
 	if err != nil {
 		fmt.Fprintf(stderr, "excubitor serve: %v\n", err)
 		return exitUsage

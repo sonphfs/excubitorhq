@@ -17,6 +17,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/notify/telegram"
 	"github.com/sonphfs/excubitorhq/internal/notify/telegram/faketelegram"
 	"github.com/sonphfs/excubitorhq/internal/platform/db/dbtest"
+	"github.com/sonphfs/excubitorhq/internal/platform/outbound"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
@@ -82,7 +83,7 @@ func TestTwoReadersHandleEachUpdateOnce(t *testing.T) {
 	run := func() (stop func()) {
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
-		p := newPoller(t, s, system, telegram.New(server.URL, token), &got)
+		p := newPoller(t, s, system, telegram.New(server.URL, token, outbound.Policy{Loopback: true}), &got)
 		go func() { defer close(done); _ = p.Run(ctx) }()
 		return func() { cancel(); <-done }
 	}
