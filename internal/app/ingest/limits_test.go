@@ -23,17 +23,25 @@ import (
 var start = time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC)
 
 // anyToken makes each token that begins with a letter an integration.
-type anyToken struct{ fakeStore }
+type anyToken struct {
+	fakeStore
+	used int64 // today, by each integration
+}
 
 func (s *anyToken) IntegrationOfToken(_ context.Context, sent string, _ time.Time) (store.Integration, error) {
 	s.lookups++
 	if strings.HasPrefix(sent, "-") {
 		return store.Integration{}, store.ErrNotFound
 	}
-	return store.Integration{OrganizationID: store.Default.OrganizationID, ID: sent[:1]}, s.lookupErr
+	return store.Integration{OrganizationID: store.Default.OrganizationID, ID: sent[:1], UsedToday: s.used}, s.lookupErr
 }
 
 func (s *anyToken) Insert(context.Context, string, store.NewEvent) (int64, error) { return 1, nil }
+
+func (s *anyToken) AddUsage(_ context.Context, _ store.Integration, _ time.Time, bytes int64) error {
+	s.used += bytes
+	return nil
+}
 
 type limitedHandler struct {
 	*Handler
@@ -47,7 +55,7 @@ func newLimited(rate int) *limitedHandler {
 	l := &limitedHandler{store: &anyToken{}, clock: clock.NewFake(start), metrics: obs.NewMetrics(), log: &bytes.Buffer{}}
 	logger := slog.New(slog.NewTextHandler(l.log, nil))
 	proxies, _ := clientip.Parse("10.0.0.1")
-	l.Handler = &Handler{Tokens: l.store, Events: l.store, Clock: l.clock, Logger: logger, MaxBody: maxPayload, Limits: NewLimits(rate, proxies, logger), Metrics: l.metrics.Ingest()}
+	l.Handler = &Handler{Tokens: l.store, Events: l.store, Clock: l.clock, Logger: logger, MaxBody: maxPayload, Limits: NewLimits(rate, 0, proxies, logger), Metrics: l.metrics.Ingest()}
 	return l
 }
 
@@ -144,6 +152,58 @@ func TestOnlyATrustedProxyNamesTheSender(t *testing.T) {
 	if count := strings.Count(l.log.String(), "a proxy that is not trusted"); count != 1 {
 		t.Errorf("%d warnings about a proxy, want 1", count)
 	}
+}
+
+// AC-N15-04. The payload of send has 2 bytes.
+func TestTheDailyQuota(t *testing.T) {
+	l := newLimited(100)
+	l.Limits.dailyBytes = 100_000
+	for _, tt := range []struct {
+		used int64
+		want string
+		log  string // what is new in it
+	}{
+		{0, "202:1", ""},
+		{85_000, "202:1", "has used most of its daily bytes"},
+		{100_000 - 1024 - 4, "202:1", ""},
+		{100_000 - 1024 - 3, "429:1", "alerts refused until the next day"},
+		{100_000, "429:1", ""},
+	} {
+		l.log.Reset()
+		l.store.used = tt.used
+		clear(l.Limits.used) // what the requests before have added
+		got, wait := l.send(1, "a", "192.0.2.1", "")
+		l.expect(t, fmt.Sprint(tt.used, " bytes before"), got, tt.want)
+		if refused := strings.HasPrefix(tt.want, "429"); refused != (wait == "54000") { // from 9:00 to midnight
+			t.Errorf("%d bytes before: Retry-After %q", tt.used, wait)
+		}
+		if log := l.log.String(); (tt.log == "") != (log == "") || !strings.Contains(log, tt.log) {
+			t.Errorf("%d bytes before: log %q, want %q", tt.used, log, tt.log)
+		}
+	}
+	if line := `excubitor_ingest_rejected_total{reason="daily_quota"} 2` + "\n"; !strings.Contains(scrape(l.metrics), line) {
+		t.Errorf("no %s", line)
+	}
+
+	// What this process has stored counts at once, and once.
+	l = newLimited(100)
+	l.Limits.dailyBytes = 100_000
+	l.store.used = 100_000 - 4000
+	got, _ := l.send(5, "a", "192.0.2.1", "")
+	l.expect(t, "a few that are not in the database yet", got, "202:3 429:2")
+	for range 2 {
+		if err := l.Limits.Save(t.Context(), l.store); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, _ = l.send(1, "a", "192.0.2.1", "")
+	l.expect(t, "after they are saved", got, "429:1")
+	if l.store.used != 100_000-4000+3*1028 {
+		t.Errorf("%d bytes saved", l.store.used)
+	}
+	l.Limits.dailyBytes = 0
+	got, _ = l.send(1, "a", "192.0.2.1", "")
+	l.expect(t, "no quota", got, "202:1")
 }
 
 func TestTheMemoryOfTheLimitsIsBounded(t *testing.T) {

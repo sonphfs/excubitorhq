@@ -162,7 +162,7 @@ This is the first table of hot path metrics. Task EXC-267 implemented every row,
 | --- | --- | --- | --- | --- |
 | `excubitor_ingest_requests_total` | counter | `source`, `code` | Webhook requests answered, by status code. A path that names no source is not here, only in `excubitor_ingest_rejected_total`. Carries SLI 1 | |
 | `excubitor_ingest_request_duration_seconds` | histogram | `source` | Time from the start of the request to its answer, which includes the check of the token and the commit of `alert_event` (202 only after commit, EXC-152). The wait for the body is not in it: that is the time of the sender | `fast` |
-| `excubitor_ingest_rejected_total` | counter | `reason` | Requests refused before a row was written, because of the request itself: `unknown_path`, `wrong_method`, `unauthenticated`, `address_rate`, `integration_rate`, `body_too_large`, `body_timeout`, `body_unreadable`, `nested_too_deep`. A 503 is not here. Text that is not JSON is not refused (A2). The reason for the daily quota comes with EXC-357 | |
+| `excubitor_ingest_rejected_total` | counter | `reason` | Requests refused before a row was written, because of the request itself: `unknown_path`, `wrong_method`, `unauthenticated`, `address_rate`, `integration_rate`, `daily_quota`, `body_too_large`, `body_timeout`, `body_unreadable`, `nested_too_deep`. A 503 is not here. Text that is not JSON is not refused (A2). | |
 | `excubitor_ingest_commit_batch_events` | histogram | none | `alert_event` rows written per commit by the micro-batch writer (EXC-152) | `batch` |
 
 ### Inbox
@@ -300,7 +300,7 @@ EXC-102 requires that "a linter or a test rejects labels outside the list":
 
 ## Open points
 
-- **Per-integration breakdown.** EXC-357 asks for a metric of rejected requests and a byte quota per integration. This page forbids `integration_id` as a label. Proposed: keep the metric without that label and report the integration in the log line and in the API. If operators need the breakdown as a metric, the label is added here with a stated upper bound.
+- **Per-integration breakdown.** EXC-357 asks for a metric of rejected requests and a byte quota per integration. This page forbids `integration_id` as a label. Proposed and built: the metric has no such label, and the log line names the integration. What each one has used is in the table `ingest_usage`; the API does not show it yet. If operators need the breakdown as a metric, the label is added here with a stated upper bound.
 - **Formula of SLI 1 and SLI 4.** The sources name the SLIs without formulas. The definitions above are proposals for EXC-430.
 - **Traces.** OpenTelemetry is in the stack, off by default, and no task defines span names or attributes. Not part of this version.
 - **Log destination and format option.** Standard error with JSON is a proposal; the sources say only "slog".

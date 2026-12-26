@@ -1,11 +1,20 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
--- Runs before the organization is known: the token tells it.
+-- Runs before the organization is known: the token tells it. It also returns
+-- what the events of the integration have used on this UTC day.
 -- name: GetIntegrationOfToken :one
-SELECT i.organization_id, i.id
+SELECT i.organization_id, i.id, coalesce(u.used_bytes, 0)::bigint AS used_today
 FROM integration_token AS t
 JOIN integration AS i ON i.organization_id = t.organization_id AND i.id = t.integration_id
+LEFT JOIN ingest_usage AS u ON u.organization_id = i.organization_id AND u.integration_id = i.id
+    AND u.day = date(timezone('UTC', @present::timestamptz))
 WHERE t.token_hash = @token_hash AND (t.expires_at IS NULL OR t.expires_at > @present::timestamptz) AND i.disabled_at IS NULL AND i.deleted_at IS NULL;
+
+-- name: AddIngestUsage :exec
+INSERT INTO ingest_usage AS u (organization_id, integration_id, day, used_bytes)
+SELECT @organization_id, i.id, @day, @used_bytes
+FROM integration AS i WHERE i.organization_id = @organization_id AND i.id = @integration_id
+ON CONFLICT (organization_id, integration_id, day) DO UPDATE SET used_bytes = u.used_bytes + excluded.used_bytes;
 
 -- name: SetIntegrationToken :exec
 INSERT INTO integration_token (organization_id, id, integration_id, token_prefix, token_hash, created_at)

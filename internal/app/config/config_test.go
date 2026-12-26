@@ -26,7 +26,7 @@ func TestLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.ListenAddress != ":8080" || c.APIAddress != "127.0.0.1:8082" || c.TelegramAPI != "https://api.telegram.org" ||
-		c.InternalAddress != "127.0.0.1:9464" || c.LogLevel != slog.LevelInfo || c.LogText || c.DatabasePollOnly || c.IngestMaxBody != 1<<20 || c.IngestRate != 100 || len(c.TrustedProxies) != 0 || c.EventRetention != 90 || c.IngestSourceType != "generic" {
+		c.InternalAddress != "127.0.0.1:9464" || c.LogLevel != slog.LevelInfo || c.LogText || c.DatabasePollOnly || c.IngestMaxBody != 1<<20 || c.IngestRate != 100 || c.IngestDailyBytes != 1<<30 || len(c.TrustedProxies) != 0 || c.EventRetention != 90 || c.IngestSourceType != "generic" {
 		t.Errorf("defaults = %+v", c)
 	}
 
@@ -154,9 +154,18 @@ func TestLoadSMTP(t *testing.T) {
 }
 
 func TestHelpNamesEveryVariable(t *testing.T) {
-	for _, name := range []string{DatabaseURL, AutoMigrate, MasterKey, OtherMasterKeys, ListenAddress, APIAddress, IngestToken, TelegramBotToken, TelegramChatID, TelegramAPI, InternalAddress, LogLevel, LogFormat, DatabasePollOnly, IngestMaxBody, IngestRate, TrustedProxies, IngestSourceType, EventRetention, SMTPAddress, SMTPSecurity, SMTPUsername, SMTPPassword, SMTPPasswordFile, SMTPFrom, InstallationName, WebhookURL, WebhookSecret, OutboundPrivate} {
+	for _, name := range []string{DatabaseURL, AutoMigrate, MasterKey, OtherMasterKeys, ListenAddress, APIAddress, IngestToken, TelegramBotToken, TelegramChatID, TelegramAPI, InternalAddress, LogLevel, LogFormat, DatabasePollOnly, IngestMaxBody, IngestRate, IngestDailyBytes, TrustedProxies, IngestSourceType, EventRetention, SMTPAddress, SMTPSecurity, SMTPUsername, SMTPPassword, SMTPPasswordFile, SMTPFrom, InstallationName, WebhookURL, WebhookSecret, OutboundPrivate} {
 		if !strings.Contains(Help, name) {
 			t.Errorf("the help text lacks %s", name)
+		}
+	}
+}
+
+func TestLoadDailyBytes(t *testing.T) {
+	for text, want := range map[string]int64{"0": 0, "4194304": 4 << 20, "4194303": -1, "-1": -1, "1GB": -1} {
+		c, err := Load(from(map[string]string{DatabaseURL: "postgres://x", MasterKey: strings.Repeat("5a", 32), IngestDailyBytes: text}), nil)
+		if want < 0 && (err == nil || !strings.Contains(err.Error(), IngestDailyBytes)) || want >= 0 && (err != nil || c.IngestDailyBytes != want) {
+			t.Errorf("%s=%s: %d, %v", IngestDailyBytes, text, c.IngestDailyBytes, err)
 		}
 	}
 }

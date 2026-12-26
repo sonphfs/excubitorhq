@@ -105,6 +105,8 @@ func update[T any](ctx context.Context, s *Store, change func(*T), read func(*ge
 type Integration struct {
 	OrganizationID string
 	ID             string
+	// UsedToday is the sum of EventBytes of what it has sent on this UTC day.
+	UsedToday int64
 }
 
 // Default is the only integration until integrations can be managed (M1a).
