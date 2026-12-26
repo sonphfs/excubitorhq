@@ -531,10 +531,7 @@ func TestAPageByEmail(t *testing.T) {
 	if _, err := s.LinkChatAccount(t.Context(), org, code, store.ChatAccount{Provider: "telegram", ID: "5"}, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AddEmail(t.Context(), org, user.ID, "ann@example.com", now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(t.Context(), "UPDATE contact_method SET verified_at = created_at"); err != nil {
+	if _, err := s.AddEmail(t.Context(), org, user.ID, "ann@example.com", true, now); err != nil {
 		t.Fatal(err)
 	}
 	team, err := s.CreateTeam(t.Context(), org, "Core", now)

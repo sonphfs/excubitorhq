@@ -72,8 +72,8 @@ func (q *Queries) GetUser(ctx context.Context, arg GetUserParams) (User, error) 
 }
 
 const insertEmailMethod = `-- name: InsertEmailMethod :one
-INSERT INTO contact_method (organization_id, id, user_id, type, address, created_at)
-VALUES ($1, $2, $3, 'email', $4, $5)
+INSERT INTO contact_method (organization_id, id, user_id, type, address, verified_at, created_at)
+VALUES ($1, $2, $3, 'email', $4, $5, $6)
 RETURNING organization_id, id, user_id, type, address, chat_identity_id, verified_at, created_at
 `
 
@@ -82,6 +82,7 @@ type InsertEmailMethodParams struct {
 	ID             string
 	UserID         string
 	Address        *string
+	VerifiedAt     *time.Time
 	CreatedAt      time.Time
 }
 
@@ -91,6 +92,7 @@ func (q *Queries) InsertEmailMethod(ctx context.Context, arg InsertEmailMethodPa
 		arg.ID,
 		arg.UserID,
 		arg.Address,
+		arg.VerifiedAt,
 		arg.CreatedAt,
 	)
 	var i ContactMethod

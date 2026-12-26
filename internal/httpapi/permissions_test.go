@@ -167,6 +167,12 @@ func TestWhatAUserMayDoAboutThemselves(t *testing.T) {
 	same(t, "their contact methods", must(c.ListContactMethodsWithResponse(ctx, own, nil)).StatusCode(), 200)
 	wantCode(t, "those of the admin", must(c.ListContactMethodsWithResponse(ctx, admin, nil)).ApplicationproblemJSON403, "forbidden")
 
+	// Pages would go to an address that nobody has checked.
+	added := must(c.CreateContactMethodWithResponse(ctx, own, nil, apiclient.ContactMethodCreate{Type: "email", Address: "stranger@example.com"})).JSON201
+	if added == nil || added.VerifiedAt != nil {
+		t.Errorf("an address that they add themselves: %+v, want one that is not verified", added)
+	}
+
 	// A role counts from the next request on.
 	if _, err := f.store.UpdateUser(ctx, org, bob.ID, at, func(u *store.User) { u.Role = "admin" }); err != nil {
 		t.Fatal(err)

@@ -2781,8 +2781,10 @@ type ClientInterface interface {
 
 	// CreateContactMethodWithBody Add an email address
 	//
-	// Adds an email address, which starts unverified. A Telegram account is
-	// not added here: its owner links it with a code from
+	// Adds an email address. One that an admin adds counts as verified.
+	// One that users add themselves does not, and gets no email until an
+	// admin removes it and adds it again. A Telegram account is not added
+	// here: its owner links it with a code from
 	// `POST /telegram_link_codes`.
 	//
 	// Takes any type of body and a specified content type.
@@ -2792,8 +2794,10 @@ type ClientInterface interface {
 
 	// CreateContactMethod Add an email address
 	//
-	// Adds an email address, which starts unverified. A Telegram account is
-	// not added here: its owner links it with a code from
+	// Adds an email address. One that an admin adds counts as verified.
+	// One that users add themselves does not, and gets no email until an
+	// admin removes it and adds it again. A Telegram account is not added
+	// here: its owner links it with a code from
 	// `POST /telegram_link_codes`.
 	//
 	// Takes a body of the `application/json` content type.
@@ -4509,8 +4513,10 @@ func (c *Client) ListContactMethods(ctx context.Context, userId UserId, params *
 
 // CreateContactMethodWithBody Add an email address
 //
-// Adds an email address, which starts unverified. A Telegram account is
-// not added here: its owner links it with a code from
+// Adds an email address. One that an admin adds counts as verified.
+// One that users add themselves does not, and gets no email until an
+// admin removes it and adds it again. A Telegram account is not added
+// here: its owner links it with a code from
 // `POST /telegram_link_codes`.
 //
 // Takes any type of body and a specified content type.
@@ -4530,8 +4536,10 @@ func (c *Client) CreateContactMethodWithBody(ctx context.Context, userId UserId,
 
 // CreateContactMethod Add an email address
 //
-// Adds an email address, which starts unverified. A Telegram account is
-// not added here: its owner links it with a code from
+// Adds an email address. One that an admin adds counts as verified.
+// One that users add themselves does not, and gets no email until an
+// admin removes it and adds it again. A Telegram account is not added
+// here: its owner links it with a code from
 // `POST /telegram_link_codes`.
 //
 // Takes a body of the `application/json` content type.
@@ -8717,8 +8725,10 @@ type ClientWithResponsesInterface interface {
 
 	// CreateContactMethodWithBodyWithResponse Add an email address
 	//
-	// Adds an email address, which starts unverified. A Telegram account is
-	// not added here: its owner links it with a code from
+	// Adds an email address. One that an admin adds counts as verified.
+	// One that users add themselves does not, and gets no email until an
+	// admin removes it and adds it again. A Telegram account is not added
+	// here: its owner links it with a code from
 	// `POST /telegram_link_codes`.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -8728,8 +8738,10 @@ type ClientWithResponsesInterface interface {
 
 	// CreateContactMethodWithResponse Add an email address
 	//
-	// Adds an email address, which starts unverified. A Telegram account is
-	// not added here: its owner links it with a code from
+	// Adds an email address. One that an admin adds counts as verified.
+	// One that users add themselves does not, and gets no email until an
+	// admin removes it and adds it again. A Telegram account is not added
+	// here: its owner links it with a code from
 	// `POST /telegram_link_codes`.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
@@ -16771,8 +16783,10 @@ func (c *ClientWithResponses) ListContactMethodsWithResponse(ctx context.Context
 
 // CreateContactMethodWithBodyWithResponse Add an email address
 //
-// Adds an email address, which starts unverified. A Telegram account is
-// not added here: its owner links it with a code from
+// Adds an email address. One that an admin adds counts as verified.
+// One that users add themselves does not, and gets no email until an
+// admin removes it and adds it again. A Telegram account is not added
+// here: its owner links it with a code from
 // `POST /telegram_link_codes`.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -16788,8 +16802,10 @@ func (c *ClientWithResponses) CreateContactMethodWithBodyWithResponse(ctx contex
 
 // CreateContactMethodWithResponse Add an email address
 //
-// Adds an email address, which starts unverified. A Telegram account is
-// not added here: its owner links it with a code from
+// Adds an email address. One that an admin adds counts as verified.
+// One that users add themselves does not, and gets no email until an
+// admin removes it and adds it again. A Telegram account is not added
+// here: its owner links it with a code from
 // `POST /telegram_link_codes`.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).

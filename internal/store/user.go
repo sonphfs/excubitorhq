@@ -87,11 +87,15 @@ func (s *Store) DeleteUser(ctx context.Context, organizationID, id string) error
 	return deleted(s.queries.DeleteUser(ctx, gen.DeleteUserParams{OrganizationID: organizationID, ID: id}))
 }
 
-// AddEmail stores an email address, in lower case, as an unverified contact
-// method.
-func (s *Store) AddEmail(ctx context.Context, organizationID, userID, address string, now time.Time) (ContactMethod, error) {
+// AddEmail stores an email address, in lower case, as a contact method.
+// Pages are copied to a verified one only.
+func (s *Store) AddEmail(ctx context.Context, organizationID, userID, address string, verified bool, now time.Time) (ContactMethod, error) {
+	var verifiedAt *time.Time
+	if verified {
+		verifiedAt = &now
+	}
 	return toContactMethod(s.queries.InsertEmailMethod(ctx, gen.InsertEmailMethodParams{
-		OrganizationID: organizationID, ID: newID(), UserID: userID, Address: &address, CreatedAt: now,
+		OrganizationID: organizationID, ID: newID(), UserID: userID, Address: &address, VerifiedAt: verifiedAt, CreatedAt: now,
 	}))
 }
 

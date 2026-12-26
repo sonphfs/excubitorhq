@@ -639,8 +639,10 @@ paths:
       x-permission: self_or_admin
       summary: Add an email address
       description: |
-        Adds an email address, which starts unverified. A Telegram account is
-        not added here: its owner links it with a code from
+        Adds an email address. One that an admin adds counts as verified.
+        One that users add themselves does not, and gets no email until an
+        admin removes it and adds it again. A Telegram account is not added
+        here: its owner links it with a code from
         `POST /telegram_link_codes`.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'

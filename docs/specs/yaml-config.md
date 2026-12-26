@@ -57,7 +57,7 @@ A file says how an object should be, not what to change. An optional key that is
 
 A user created by `apply` has no password and cannot sign in. Whoever has access to the server gives them one with `excubitor admin reset-password` ([Run the server](../running.md#the-first-admin)). The person needs it once, to [link a Telegram account](../running.md#link-a-telegram-account).
 
-Contact methods are not in the file (Proposed). A Telegram account can be linked by its owner only (EXC-214). An email address can be added through the API, but nothing can verify it yet, and it is not used until it is verified.
+Contact methods are not in the file (Proposed). A Telegram account can be linked by its owner only (EXC-214). An email address is added through the API. It is used only if an admin adds it: that counts as verified (EXC-217).
 
 ### `chat_channels`
 
@@ -397,7 +397,7 @@ What this file sets up:
 | One transactional API request for the whole file | Yes. Without it "nothing is applied partially" cannot be kept across several API calls | ADR-0014 (Proposed), EXC-241 |
 | How the token of a new integration reaches the operator | Printed once by the run that creates it | ADR-0020 (Proposed), EXC-226 |
 | How a new user gets a first password | From somebody with access to the server, with `excubitor admin reset-password` | EXC-240 approval |
-| Whether email addresses for pages belong in the file | Not before there is a way to verify them | EXC-217, EXC-240 approval |
+| Whether email addresses for pages belong in the file | Not in version 1: an admin adds them through the API | EXC-217, EXC-240 approval |
 | Whether a participant of a schedule must be a member of its team | No, as in the API | EXC-240 approval |
 | Whether a design partner team can write its own file from this page | Not tested | EXC-240 |
 
