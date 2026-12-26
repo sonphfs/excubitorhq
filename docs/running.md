@@ -220,7 +220,7 @@ Each role has its own connections and its own limit for a statement, so a slow q
 | `notifier` | 4 | 5 s |
 | `api` | 6 | 10 s |
 
-A transaction that does nothing for 5 seconds is ended, and a connection whose other side is gone after about 10 seconds. So a replica that hangs or loses its network does not hold up the others. PostgreSQL then logs `terminating connection due to idle-in-transaction timeout`.
+A transaction that does nothing for 5 seconds is ended, and a connection whose other side is gone after about 10 seconds. If only a proxy or a pooler still answers for PostgreSQL, a statement ends 5 seconds after its limit. So a replica that hangs or loses its network does not hold up the others. PostgreSQL then logs `terminating connection due to idle-in-transaction timeout`.
 
 Plan for one replica more than you run, because during an upgrade the old and the new one can overlap:
 
@@ -251,6 +251,7 @@ curl -i http://localhost:8080/v1/ingest/generic \
 - After no answer, or a status that is not listed here, send the alert again.
 - `413` means that the payload is larger than the limit, and `400` that its JSON is nested deeper than 100 levels. Nothing is stored then, and sending it again does not help. A request has 5 seconds for its headers and 30 seconds in all; after that the answer is `408`, or none.
 - `429` means that the source has sent [too much](#limits-for-alert-sources). Nothing is stored. Send the alert again after the seconds in `Retry-After`.
+- `503` means that the server cannot use PostgreSQL, also while it starts. The alert is not stored, or it is not certain that it is. Send it again after 5 seconds. The answer can take 20 seconds if the database does not react at all.
 - The same alert again is counted, not sent. An alert is the same if it has the same `fingerprint`, or without one the same `labels`, or without those the same `title`.
 - Send `"status": "resolved"` with the same fingerprint, labels or title when the problem is over. That sends a message and closes the alert. If the alert comes back, it is sent again.
 - **Without an escalation policy, an alert that is never resolved is sent once and never again.** The source closes it, or a linked user with the button Resolve. The buttons work only while a process with the role `api` runs, because that role reads what people press.

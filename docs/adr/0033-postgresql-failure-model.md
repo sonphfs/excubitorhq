@@ -68,12 +68,12 @@ The project does not promise more than this. An alert that never received 202 wa
 | 6 | PostgreSQL is slow | Each role has its own `statement_timeout`. A write in `ingest` that exceeds it is rolled back and answered with 503. A slow `api` query cannot use up `ingest` connections ([ADR-0002](0002-process-topology-four-roles.md)) | The latency and escalation lateness SLIs; break-glass only when no statement succeeds for 60 seconds |
 | 7 | The connection pool of one role is exhausted | Only that role degrades. `ingest` answers 503 instead of queueing without limit; other roles keep working | Pool metrics per role |
 | 8 | Writes fail while reads work (disk full, read-only node) | Same as row 1 for every write path. `ingest` answers 503. Read-only API calls may still succeed | Break-glass message (proposed: the health check includes a write); the disk alert rule (EXC-362) |
-| 9 | A connection hangs without an error | TCP keepalive and `statement_timeout` end it. Transaction-level advisory locks and row locks are released with the session, and another replica takes the work (see [ADR-0005](0005-leaderless-timers-and-periodic-work.md)) | A lease holder metric (EXC-361) |
+| 9 | A connection hangs without an error | TCP keepalive and `statement_timeout` end it. If a proxy or a pooler keeps the connection alive, the server gives up 5 seconds after the limit of the statement (EXC-356). Transaction-level advisory locks and row locks are released with the session, and another replica takes the work (see [ADR-0005](0005-leaderless-timers-and-periodic-work.md)) | A lease holder metric (EXC-361) |
 | 10 | Failover to a synchronous standby | Rows 1 and 2 for the length of the failover. No alert that received 202 is lost. Proposed target from ADR-0005: timer error p99 under 15 seconds after a failover | Break-glass message if the failover takes more than 60 seconds |
 | 11 | Failover to an asynchronous standby | Rows 1 and 2, and the commitment does not hold: the last committed transactions can be missing. A lost alert is not paged; a lost acknowledgement leads to a repeated page; a lost `sent` mark leads to a duplicate send | The installation guide states this for the setup; no automatic detection |
 | 12 | The database is restored from a backup | The operator starts with `--after-restore`. Pending work older than 15 minutes is quarantined. Everything committed after the backup is gone, as the Single profile row above says | The operator did the restore; quarantined rows are listed for review |
 | 13 | The schema found at start is too old or too new, for example after a restore | The binary refuses to start, with a clear message (see [ADR-0031](0031-database-migrations.md)) | Start-up error |
-| 14 | PostgreSQL is unreachable when the process starts | Proposed: the process stays up, treats it as row 1, and keeps retrying. The sources do not decide this | Break-glass message after 60 seconds |
+| 14 | PostgreSQL is unreachable when the process starts | Proposed and built in EXC-356: the process stays up, treats it as row 1, and keeps retrying. `ingest` and `api` listen from the start and answer 503. The sources do not decide this | Break-glass message after 60 seconds |
 
 The diagram shows how one replica moves between the states of rows 1 and 2.
 
@@ -100,7 +100,7 @@ stateDiagram-v2
 
 - Which kinds of channel can serve as break-glass, and whether the warning repeats while the outage lasts.
 - Whether a restore can be detected when the operator forgets `--after-restore`.
-- The value of `Retry-After` on `api` responses. The sources fix 5 seconds for ingest only.
+- The value of `Retry-After` on `api` responses. The sources fix 5 seconds for ingest only. Proposed and built: 5 seconds too.
 
 ## Consequences
 

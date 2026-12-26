@@ -267,3 +267,21 @@ func TestABodyThatDoesNotArrive(t *testing.T) {
 		t.Errorf("status %d, %d stored", w.Code, len(s.payloads))
 	}
 }
+
+// Row 1 of the table in ADR-0033, before the server has reached PostgreSQL for
+// the first time.
+func TestNoDatabase(t *testing.T) {
+	t.Parallel()
+	metrics := obs.NewMetrics()
+	h := &Handler{Tokens: NoDatabase, Clock: clock.NewSystem(), Logger: slog.New(slog.DiscardHandler), MaxBody: 1 << 10, Metrics: metrics.Ingest()}
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, Path+"generic", strings.NewReader("{}"))
+	r.Header.Set("Authorization", "Bearer "+strings.Repeat("t", minToken))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") != "5" {
+		t.Errorf("status %d, Retry-After %q", w.Code, w.Header().Get("Retry-After"))
+	}
+	if !strings.Contains(scrape(metrics), `excubitor_ingest_requests_total{code="503",source="generic"} 1`) {
+		t.Error("the answer is not counted")
+	}
+}

@@ -38,7 +38,13 @@ const clockInterval = 5 * time.Second
 // role returns the work of one role. It opens its own connections each time
 // it starts, so a database that is down at first only delays it.
 func role(name app.Role, c config.Config, upgrade *autoMigrate, status *app.Status, metrics *obs.Metrics, logger, audit *slog.Logger) app.RunFunc {
+	door := doorOf(name, c, metrics, logger)
 	return func(ctx context.Context) error {
+		if door != nil {
+			if err := door.Open(ctx); err != nil {
+				return err
+			}
+		}
 		ctx, cancel := context.WithCancel(ctx) // ends db.Hints when the role fails
 		defer cancel()
 		if c.AutoMigrate {
@@ -96,12 +102,12 @@ func role(name app.Role, c config.Config, upgrade *autoMigrate, status *app.Stat
 			if err := s.SetDefaultToken(ctx, c.IngestToken, dbClock.Now()); err != nil {
 				return fmt.Errorf("store the hash of the ingest token: %w", err)
 			}
-			return serveIngest(ctx, c, s, dbClock, status, metrics.Ingest(), logger.With("component", "ingest"))
+			return serveIngest(ctx, door, c, s, dbClock, status, metrics.Ingest(), logger.With("component", "ingest"))
 		case app.API:
 			api := httpapi.Config{Store: s, Clock: dbClock, Logger: logger.With("component", "api"), Audit: audit, Authenticate: httpapi.Authenticate(s, dbClock), Proxies: c.TrustedProxies}
 			if c.TelegramBotToken == "" {
 				api.Logger.Warn("nobody can link a Telegram account: " + config.TelegramBotToken + " is not set")
-				return serveAPI(ctx, c.APIAddress, httpapi.New(api), dbClock, status, api.Logger)
+				return serveAPI(ctx, door, httpapi.New(api), dbClock, status, api.Logger)
 			}
 			channel := telegram.New(c.TelegramAPI, c.TelegramBotToken, c.Outbound)
 			api.Telegram = channel
@@ -126,7 +132,7 @@ func role(name app.Role, c config.Config, upgrade *autoMigrate, status *app.Stat
 				handler = mux
 			}
 			return app.Together(ctx, updates, func(ctx context.Context) error {
-				return serveAPI(ctx, c.APIAddress, handler, dbClock, status, api.Logger)
+				return serveAPI(ctx, door, handler, dbClock, status, api.Logger)
 			})
 		case app.Engine:
 			defer watchQueue(metrics, obs.Inbox, s.InboxBacklog, dbClock, logger.With("component", "inbox"))()
@@ -192,16 +198,28 @@ func reportPartitions(state *db.Partitions, metrics *obs.Metrics, logger *slog.L
 	}
 }
 
-func serveIngest(ctx context.Context, c config.Config, s *store.Store, dbClock clock.Clock, status *app.Status, metrics *obs.IngestMetrics, logger *slog.Logger) error {
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", c.ListenAddress)
-	if err != nil {
-		return err
+// doorOf returns the listener of a role that has one, or nil.
+func doorOf(name app.Role, c config.Config, metrics *obs.Metrics, logger *slog.Logger) *app.Door {
+	switch name {
+	case app.Ingest:
+		logger = logger.With("component", "ingest")
+		mux := http.NewServeMux()
+		mux.Handle(ingest.Path, &ingest.Handler{Tokens: ingest.NoDatabase, Clock: clock.NewSystem(), Logger: logger, MaxBody: c.IngestMaxBody, Metrics: metrics.Ingest()})
+		return &app.Door{Address: c.ListenAddress, Closed: mux, Opened: func(address string) { logger.Info("listening", "address", address) }}
+	case app.API:
+		logger = logger.With("component", "api")
+		return &app.Door{Address: c.APIAddress, Closed: httpapi.Unavailable, Opened: func(address string) { logger.Info("API listening", "address", address) }}
+	default:
+		return nil
 	}
+}
+
+func serveIngest(ctx context.Context, door *app.Door, c config.Config, s *store.Store, dbClock clock.Clock, status *app.Status, metrics *obs.IngestMetrics, logger *slog.Logger) error {
 	mux := http.NewServeMux()
 	events := ingest.NewBatcher(s)
 	events.Metrics = metrics
 	mux.Handle(ingest.Path, &ingest.Handler{Tokens: s, Events: events, Clock: dbClock, Logger: logger, MaxBody: c.IngestMaxBody, Limits: ingest.NewLimits(c.IngestRate, c.TrustedProxies, logger), Metrics: metrics})
-	logger.Info("listening", "address", listener.Addr().String())
+	door.Answer(mux)
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -213,7 +231,7 @@ func serveIngest(ctx context.Context, c config.Config, s *store.Store, dbClock c
 	running.Go(func() {
 		_ = app.Loop(ctx, dbClock, clockInterval, nil, logger, status, func(context.Context, time.Time) error { return nil })
 	})
-	err = app.ServeHTTP(ctx, listener, mux)
+	err := door.Wait(ctx)
 	cancel()
 	stopWriting()
 	running.Wait()
@@ -222,19 +240,15 @@ func serveIngest(ctx context.Context, c config.Config, s *store.Store, dbClock c
 
 // serveAPI has a listener of its own, so that an operator can keep the API on
 // a private network while alert sources reach the ingest endpoints.
-func serveAPI(ctx context.Context, address string, handler http.Handler, dbClock clock.Clock, status *app.Status, logger *slog.Logger) error {
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", address)
-	if err != nil {
-		return err
-	}
-	logger.Info("API listening", "address", listener.Addr().String())
+func serveAPI(ctx context.Context, door *app.Door, handler http.Handler, dbClock clock.Clock, status *app.Status, logger *slog.Logger) error {
+	door.Answer(handler)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var running sync.WaitGroup
 	running.Go(func() {
 		_ = app.Loop(ctx, dbClock, clockInterval, nil, logger, status, func(context.Context, time.Time) error { return nil })
 	})
-	err = app.ServeHTTP(ctx, listener, handler)
+	err := door.Wait(ctx)
 	cancel()
 	running.Wait()
 	return err
