@@ -12,6 +12,9 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
+// What the tests below encrypt.
+func init() { dbtest.Secrets = append(dbtest.Secrets, "token 0", "value of ") }
+
 func masterKeys(t *testing.T, current, others string) secret.Keys {
 	t.Helper()
 	keys, err := secret.ParseKeys(current, others)

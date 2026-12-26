@@ -51,7 +51,7 @@ func program(t *testing.T, databaseURL string, args ...string) (command *exec.Cm
 	command = exec.CommandContext(t.Context(), os.Args[0], args...) //nolint:gosec // this test binary itself
 	command.Env = append(os.Environ(), asProgram+"=1", config.DatabaseURL+"="+databaseURL, config.MasterKey+"="+masterKey,
 		config.ListenAddress+"=127.0.0.1:0", config.APIAddress+"=127.0.0.1:0", config.InternalAddress+"=127.0.0.1:0",
-		config.IngestToken+"="+ingestToken, config.TelegramBotToken+"=1:made-up", config.TelegramChatID+"=42", config.TelegramAPI+"=http://127.0.0.1:1")
+		config.IngestToken+"="+ingestToken, config.TelegramBotToken+"="+botToken, config.TelegramChatID+"=42", config.TelegramAPI+"=http://127.0.0.1:1")
 	output = &bytes.Buffer{}
 	command.Stdout, command.Stderr = output, output
 	return command, output
