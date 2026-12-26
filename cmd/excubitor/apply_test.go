@@ -99,6 +99,8 @@ type recorder struct {
 	mu       sync.Mutex
 	requests []recorded
 	lose     atomic.Bool // the answers
+
+	loseAnswersOf string // to requests with this method
 }
 
 type recorded struct {
@@ -139,8 +141,8 @@ func record(t *testing.T, server string) *recorder {
 	}
 	forward := httputil.NewSingleHostReverseProxy(target)
 	forward.ErrorLog = slog.NewLogLogger(slog.DiscardHandler, slog.LevelError)
-	forward.ModifyResponse = func(*http.Response) error {
-		if p.lose.Load() {
+	forward.ModifyResponse = func(answer *http.Response) error {
+		if p.lose.Load() || p.loseAnswersOf == answer.Request.Method {
 			panic(http.ErrAbortHandler)
 		}
 		return nil

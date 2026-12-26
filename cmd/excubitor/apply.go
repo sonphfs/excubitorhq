@@ -3,7 +3,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -11,23 +10,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptrace"
-	"net/url"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/sonphfs/excubitorhq/internal/apiclient"
 	"github.com/sonphfs/excubitorhq/internal/configfile"
-)
-
-const (
-	apiURLVariable = "EXCUBITOR_API_URL"
-	// apiTokenVariable is the only way to pass the token. A flag would leave
-	// it in the shell history and in the process list.
-	apiTokenVariable = "EXCUBITOR_API_TOKEN" //nolint:gosec // the name of the variable, not a token
-
-	defaultAPIURL = "http://127.0.0.1:8082"
-	applyTimeout  = time.Minute
 )
 
 // applier runs one apply command.
@@ -60,16 +47,9 @@ func runApply(ctx context.Context, args []string, getenv func(string) string, st
 		flags.Usage()
 		return exitUsage
 	}
-	token := getenv(apiTokenVariable)
-	if token == "" {
-		fmt.Fprintf(stderr, "excubitor: set the environment variable %s to the API token of an admin\n", apiTokenVariable)
-		return exitUsage
-	}
-	server, err := url.Parse(cmp.Or(getenv(apiURLVariable), defaultAPIURL))
-	if err != nil || server.Scheme != "http" && server.Scheme != "https" || server.Host == "" || server.User != nil || server.RawQuery != "" {
-		// The value is not printed: it could hold a password.
-		fmt.Fprintf(stderr, "excubitor: %s must be an address like %s\n", apiURLVariable, defaultAPIURL)
-		return exitUsage
+	client, _, code := connect(getenv, stderr)
+	if client == nil {
+		return code
 	}
 
 	content, err := a.read(stdin)
@@ -81,7 +61,7 @@ func runApply(ctx context.Context, args []string, getenv func(string) string, st
 	if len(mistakes) > 0 {
 		return a.reject(mistakes)
 	}
-	return a.send(ctx, server.JoinPath("v1").String(), token, file)
+	return a.send(ctx, client, file)
 }
 
 // read reads one byte more than a file can have, so that a larger one is
@@ -101,21 +81,7 @@ func (a *applier) read(stdin io.Reader) ([]byte, error) {
 
 // send makes the one request. Unless the server says what it did, the user
 // has to know whether it can have done anything.
-func (a *applier) send(ctx context.Context, server, token string, file *configfile.File) int {
-	client, err := apiclient.NewClientWithResponses(server,
-		apiclient.WithHTTPClient(&http.Client{
-			Timeout: applyTimeout,
-			// The token is for this server only.
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		}),
-		apiclient.WithRequestEditorFn(func(_ context.Context, r *http.Request) error {
-			r.Header.Set("Authorization", "Bearer "+token)
-			return nil
-		}))
-	if err != nil {
-		fmt.Fprintf(a.stderr, "excubitor: %v\n", err)
-		return exitFailure
-	}
+func (a *applier) send(ctx context.Context, client *apiclient.ClientWithResponses, file *configfile.File) int {
 	sent := false
 	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteHeaders: func() { sent = true }})
 	answer, err := client.ApplyConfigurationWithResponse(ctx, apiclient.ConfigurationChange{Configuration: file.Configuration, Preview: &a.preview})

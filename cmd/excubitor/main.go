@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/version"
 )
 
@@ -25,6 +26,7 @@ Commands:
   admin        Create an admin, or give a user a new password
   test-page    Send a test page to one person
   apply        Apply a YAML configuration file through the API
+  import       Import the configuration of another on-call system
   healthcheck  Ask the server on this machine whether it works
   opsgenie     Save and convert the configuration of an Opsgenie account
   version      Print the version of this binary
@@ -68,6 +70,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		return runTestPage(ctx, args[1:], getenv, stdout, stderr)
 	case "apply":
 		return runApply(ctx, args[1:], getenv, os.Stdin, stdout, stderr)
+	case "import":
+		return runImport(ctx, args[1:], getenv, clock.NewSystem(), stdout, stderr)
 	case "healthcheck":
 		return runHealthcheck(ctx, args[1:], getenv, stdout, stderr)
 	case "opsgenie":
