@@ -37,6 +37,11 @@ const Variable = "EXCUBITOR_TEST_DATABASE_URL"
 // need it are skipped.
 const PgBouncerVariable = "EXCUBITOR_TEST_PGBOUNCER_URL"
 
+// AllThroughPgBouncer tells whether the suites with several replicas run
+// through PgBouncer instead of directly. The nightly workflow reliability.yml
+// runs them both ways.
+func AllThroughPgBouncer() bool { return os.Getenv("EXCUBITOR_TEST_ALL_THROUGH_PGBOUNCER") != "" }
+
 // ThroughPgBouncer returns the URL of a database of New for a connection
 // through PgBouncer.
 func ThroughPgBouncer(t testing.TB, databaseURL string) string {
