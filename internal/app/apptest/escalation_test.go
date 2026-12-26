@@ -53,6 +53,8 @@ func (c *Cluster) pass(t *testing.T, d time.Duration) {
 
 // The first criterion of EXC-385: a quarter of an hour takes less than 10
 // seconds.
+//
+// Requirement B4.
 func TestAPolicyOfFifteenMinutes(t *testing.T) {
 	c := New(t, 1)
 	c.StepWait = 5 * time.Minute

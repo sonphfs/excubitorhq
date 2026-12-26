@@ -74,6 +74,8 @@ func newPoller(t *testing.T, s *store.Store, c clock.Clock, source Source, r *re
 }
 
 // EXC-213: two replicas, no getUpdates error, no update handled twice.
+//
+// AC-B6-09.
 func TestTwoReadersHandleEachUpdateOnce(t *testing.T) {
 	t.Parallel()
 	s, system := newStore(t), clock.NewSystem()

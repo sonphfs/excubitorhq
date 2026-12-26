@@ -86,6 +86,7 @@ func (f *signInFixture) signIn(t *testing.T, password string) (cookie, csrf stri
 	return cookie, answer.JSON201.CsrfToken
 }
 
+// AC-N8-04.
 func TestASessionFromSignInToSignOut(t *testing.T) {
 	t.Parallel()
 	f := newSignIn(t)

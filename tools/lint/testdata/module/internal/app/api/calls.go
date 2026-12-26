@@ -7,6 +7,7 @@ import (
 )
 
 var (
+	// AC-N14-04.
 	_ = http.DefaultClient // want forbidigo
 	_ = http.DefaultTransport // want forbidigo
 	_ = http.Get // want forbidigo

@@ -124,6 +124,8 @@ func TestTheMatrixOfStatesAndEvents(t *testing.T) {
 }
 
 // E24 and E25: a new run from the first step, and the log says why.
+//
+// AC-B6-06.
 func TestAGroupReturnsToFiring(t *testing.T) {
 	t.Parallel()
 	for action, want := range map[string]string{

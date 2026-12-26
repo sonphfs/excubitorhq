@@ -177,6 +177,8 @@ const (
 )
 
 // AC-N9-04, AC-N9-07 and E23: these presses change nothing.
+//
+// AC-B6-04.
 func TestPressesThatAreRefused(t *testing.T) {
 	t.Parallel()
 	s := newScene(t)
