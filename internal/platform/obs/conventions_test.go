@@ -26,7 +26,7 @@ var (
 		"state": "pending|sending|idle|in_use", "channel": "telegram|email", "pool": "ingest|engine|notifier|api",
 		"version": "", "go_version": "",
 	}
-	metricName = regexp.MustCompile(`^excubitor_(ingest|inbox|timer|outbox|notification|notifier|channel|chat|db|build)_[a-z0-9_]+$`)
+	metricName = regexp.MustCompile(`^excubitor_(ingest|inbox|timer|outbox|notification|notifier|channel|chat|break_glass|db|build)_[a-z0-9_]+$`)
 )
 
 // allRoles returns the metrics of a process with every role that has seen
@@ -39,6 +39,7 @@ func allRoles(t *testing.T) *Metrics {
 	m.SetPartitions(true, 2)
 	m.ChatRefusals()("not_linked")
 	m.ChatLease()(true)
+	m.SetBreakGlass(true)
 	m.Ingest().Answered(SourceGeneric, 202, time.Millisecond)
 	m.Ingest().Rejected(RejectedTooLarge)
 	m.Ingest().Committed(1)
@@ -214,6 +215,16 @@ func TestAProcessReportsItsRolesOnly(t *testing.T) {
 	m.SetPartitions(true, 2)
 	if body := scrape(m); !strings.Contains(body, "excubitor_inbox_partition_missing 1\n") || !strings.Contains(body, "excubitor_inbox_overdue_partitions 2\n") {
 		t.Errorf("no partitions in\n%s", body)
+	}
+}
+
+func TestTheBreakGlassChannel(t *testing.T) {
+	m := NewMetrics()
+	for value, configured := range map[string]bool{"0": false, "1": true} {
+		m.SetBreakGlass(configured)
+		if body := scrape(m); !strings.Contains(body, "excubitor_break_glass_configured "+value+"\n") {
+			t.Errorf("configured %t: no value %s in\n%s", configured, value, body)
+		}
 	}
 }
 

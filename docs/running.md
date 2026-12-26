@@ -28,6 +28,8 @@ The server reads environment variables. `excubitor serve -h` lists them too.
 | `EXCUBITOR_TELEGRAM_API_URL` | roles `notifier`, `api` | Default `https://api.telegram.org`. Tests point it at the fake Telegram ([testing.md](testing.md)) |
 | `EXCUBITOR_TELEGRAM_WEBHOOK_URL` | role `api` | Turns on [webhook mode](#let-telegram-call-the-server) |
 | `EXCUBITOR_TELEGRAM_WEBHOOK_SECRET` | role `api` | The secret of the webhook |
+| `EXCUBITOR_BREAK_GLASS_CHAT_ID` | every process | A Telegram chat that hears of it [when paging is down](#hear-of-it-when-paging-is-down). Without it only the log does |
+| `EXCUBITOR_BREAK_GLASS_BOT_TOKEN` | every process | Token of another bot for that chat. Default: the one in `EXCUBITOR_TELEGRAM_BOT_TOKEN` |
 | `EXCUBITOR_OUTBOUND_PRIVATE_NETWORKS` | roles `notifier`, `api` | Private networks that the server may send requests to, such as `10.1.0.0/16,192.168.7.9`. Default: none. See [below](#requests-to-other-machines) |
 | `EXCUBITOR_SMTP_ADDRESS` | roles `engine`, `notifier` | Host and port of a mail server. Without it there is no email. See [below](#copies-by-email) for this and the next six |
 | `EXCUBITOR_SMTP_SECURITY` | role `notifier` | `starttls` (default), `tls` or `none` |
@@ -201,6 +203,20 @@ FROM notification_attempt ORDER BY id DESC LIMIT 20;
 
 `accepted` means that the provider took the message, not that somebody has read it.
 
+## Hear of it when paging is down
+
+Without PostgreSQL the server accepts no alerts and pages nobody. Set `EXCUBITOR_BREAK_GLASS_CHAT_ID` to a Telegram chat, and it says so there. This break-glass channel needs only the settings, not the database.
+
+- The message `Paging is down` comes within 90 seconds, after the database could not be used for 60. `Paging works again` follows when it can.
+- Each process checks the database every 10 seconds, with a write, so a full disk or a server that only reads is an outage too. The check leaves nothing behind.
+- Each process sends its own messages with its host name. With two replicas you get two of each.
+- The message comes once for each outage. A process that starts again during one sends it again.
+- The bot must be allowed to write to the chat: start a chat with it, or add it to the group. A bot of its own, set with `EXCUBITOR_BREAK_GLASS_BOT_TOKEN`, still works if somebody revokes the token of the other one.
+- To test it, stop PostgreSQL for two minutes when nobody depends on the server.
+- It does not notice that the server itself is gone, or that Telegram cannot be reached.
+
+If it is not set up, the log says so at the start and every hour, and the metric `excubitor_break_glass_configured` is 0.
+
 ## Requests to other machines
 
 The server sends HTTP requests only to services that you configure, such as Telegram. Each connection is checked when it is made, after the name is resolved:
@@ -230,7 +246,7 @@ In transaction mode PgBouncer gives every transaction another connection. Set `E
 
 ## Connections to PostgreSQL
 
-Each role has its own connections and its own limit for a statement, so a slow query of one role cannot hold up another. One process with all roles uses up to 24 connections:
+Each role has its own connections and its own limit for a statement, so a slow query of one role cannot hold up another. One process with all roles uses up to 25 connections:
 
 | Role | Connections | Limit for a statement |
 | --- | ---: | --- |
@@ -238,6 +254,9 @@ Each role has its own connections and its own limit for a statement, so a slow q
 | `engine` | 6 | 10 s |
 | `notifier` | 4 | 5 s |
 | `api` | 6 | 10 s |
+| `main` | 1 | 4 s |
+
+Every process has the one of `main`. It checks that the database [can be used](#hear-of-it-when-paging-is-down).
 
 A transaction that does nothing for 5 seconds is ended, and a connection whose other side is gone after about 10 seconds. If only a proxy or a pooler still answers for PostgreSQL, a statement ends 5 seconds after its limit. So a replica that hangs or loses its network does not hold up the others. PostgreSQL then logs `terminating connection due to idle-in-transaction timeout`.
 
@@ -245,10 +264,10 @@ Plan for one replica more than you run, because during an upgrade the old and th
 
 | Replicas | In use, up to | During an upgrade, one replica at a time |
 | ---: | ---: | ---: |
-| 1 | 24 | 48 |
-| 2 | 48 | 72 |
-| 3 | 72 | 96 |
-| 4 | 96 | 120 |
+| 1 | 25 | 50 |
+| 2 | 50 | 75 |
+| 3 | 75 | 100 |
+| 4 | 100 | 125 |
 
 PostgreSQL allows 100 connections by default and keeps 3 of them for superusers. `excubitor migrate`, backups and your own sessions need some too. So the default is enough for 2 replicas. For more, raise `max_connections` or use PgBouncer. The numbers are a proposal that no benchmark has confirmed ([ADR-0011](adr/0011-listen-notify-pgbouncer-and-connection-budget.md)).
 

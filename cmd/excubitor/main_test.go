@@ -174,7 +174,7 @@ func TestServeRunsTheChosenRolesUntilStopped(t *testing.T) {
 			started[entry.Role] = true
 		}
 	}
-	if len(started) != 2 || !started["engine"] || !started["api"] {
-		t.Errorf("started roles = %v, want engine and api", started)
+	if len(started) != 3 || !started["engine"] || !started["api"] || !started[string(mainRole)] {
+		t.Errorf("started roles = %v, want engine, api and main", started)
 	}
 }

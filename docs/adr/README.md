@@ -35,7 +35,7 @@ Twenty-five decisions are written up. All are dated 2026-12-24 except ADR-0011, 
 | [0008](0008-alert-group-state-machine-silence-snooze.md) | Alert group state machine, silence and snooze | A group is always created; suppressed is a state of the group | EXC-094 | M0 |
 | [0009](0009-multi-tenancy.md) | Multi-tenancy | One organization per installation until 1.0; schema ready; row-level security deferred | EXC-095 | M0 |
 | [0010](0010-partitioning-and-retention-of-alert-event.md) | Partitioning and retention of `alert_event` | Daily partitions, created 7 days ahead, removed by dropping the partition | EXC-098 | M0 |
-| [0011](0011-listen-notify-pgbouncer-and-connection-budget.md) | LISTEN/NOTIFY, PgBouncer and connection budget | NOTIFY is a hint; poll-only mode; 24 connections per replica (proposal) | EXC-196 | M1a |
+| [0011](0011-listen-notify-pgbouncer-and-connection-budget.md) | LISTEN/NOTIFY, PgBouncer and connection budget | NOTIFY is a hint; poll-only mode; 25 connections per replica (proposal) | EXC-196 | M1a |
 | [0012](0012-time-source-and-simulated-time.md) | Time source and simulated time | PostgreSQL time through a `Clock` interface; a time source per timestamp column | EXC-097 | M0 |
 | [0013](0013-on-call-schedule-algorithm-and-shift-log.md) | On-call schedule algorithm and shift log | Own recurrence code; append-only `oncall_shift_log` | EXC-096 | M0 |
 | [0014](0014-api-contract.md) | API contract | A subset of OpenAPI 3.1, RFC 9457 errors, cursor pagination, `Idempotency-Key` | EXC-115 | M0 |

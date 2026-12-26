@@ -30,7 +30,7 @@ func TestTheBudgetIsTheOneInTheGuide(t *testing.T) {
 		t.Fatal(err)
 	}
 	total := int32(0)
-	for _, role := range app.AllRoles() {
+	for _, role := range append(app.AllRoles(), mainRole) {
 		b, found := budgets[role]
 		if !found || b.pool == 0 || b.statementTimeout == 0 {
 			t.Errorf("the role %s has no budget", role)
@@ -41,8 +41,8 @@ func TestTheBudgetIsTheOneInTheGuide(t *testing.T) {
 			t.Errorf("docs/running.md lacks the row %s", row)
 		}
 	}
-	if total != 24 {
-		t.Errorf("%d connections for each replica, want 24", total)
+	if total != 25 {
+		t.Errorf("%d connections for each replica, want 25", total)
 	}
 }
 
