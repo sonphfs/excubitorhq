@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/sonphfs/excubitorhq/internal/escalation"
+	"github.com/sonphfs/excubitorhq/internal/schedule"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
@@ -330,6 +331,64 @@ func TestNobodyIsOnCall(t *testing.T) {
 	}
 	o.receive(t, 0, "a firing")
 	o.want(t, "0 dan page 1.2", "0 shared skipped 1.1 Primary[]")
+}
+
+// E02 and EXC-383: a gap between two time windows, and overrides that end or
+// begin exactly when the alert comes.
+func TestAGapSkipsItsStep(t *testing.T) {
+	t.Parallel()
+	skipped := []string{"0 ann page 1.2", "0 shared skipped 1.1 Primary[]"}
+	for _, tt := range []struct {
+		name       string
+		opens      int     // the minute at which the window of the day begins
+		start, end float64 // of an override of dan, if it has an end
+		want       []string
+	}{
+		{"a gap", 5, 0, 0, skipped},
+		{"the window begins a minute later", 1, 0, 0, skipped},
+		{"the window begins now", 0, 0, 0, []string{"0 ann page 1.1", "1 ann page 1.2"}},
+		{"an override fills the gap", 5, -10, 10, []string{"0 dan page 1.1", "1 ann page 1.2"}},
+		{"an override begins now", 5, 0, 10, []string{"0 dan page 1.1", "1 ann page 1.2"}},
+		{"an override ends now", 5, -10, 0, skipped},
+		{"an override begins a minute later", 5, 1, 10, skipped},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			o := newOffice(t, 0, "oncall", "ann")
+			if _, err := o.UpdateSchedule(t.Context(), org, o.schedule.ID, minute(-20), func(v *store.Schedule) {
+				v.Rotation.Windows = []schedule.Window{{Start: schedule.TimeOfDay{Hour: start.Hour(), Minute: tt.opens}, End: schedule.TimeOfDay{Hour: start.Hour() + 1}}}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if tt.end != tt.start {
+				if _, err := o.CreateOverride(t.Context(), org, o.schedule.ID, store.Override{UserID: o.ids["dan"], Start: minute(tt.start), End: minute(tt.end)}, minute(-20)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			o.receive(t, 0, "a firing")
+			o.pass(t, 0, 1)
+			o.want(t, tt.want...)
+		})
+	}
+}
+
+// The gap begins while an escalation waits for its next step.
+func TestAGapThatBeginsDuringAWait(t *testing.T) {
+	t.Parallel()
+	for closes, want := range map[int][]string{
+		1: {"0 ann page 1.1", "1 dan page 1.3", "1 shared skipped 1.2 Primary[]"},
+		2: {"0 ann page 1.1", "1 ann page 1.2"},
+	} {
+		o := newOffice(t, 0, "oncall", "oncall", "dan")
+		if _, err := o.UpdateSchedule(t.Context(), org, o.schedule.ID, minute(-20), func(v *store.Schedule) {
+			v.Rotation.Windows = []schedule.Window{{Start: schedule.TimeOfDay{Hour: start.Hour()}, End: schedule.TimeOfDay{Hour: start.Hour(), Minute: closes}}}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		o.receive(t, 0, "a firing")
+		o.pass(t, 0, 1)
+		o.want(t, want...)
+	}
 }
 
 // An unlinked account and an unverified one page nobody.
