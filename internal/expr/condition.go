@@ -25,7 +25,7 @@ const (
 // conditions is what a condition can use: the variables, and functions that
 // only compute.
 var conditions = sync.OnceValues(func() (*cel.Env, error) {
-	return cel.NewEnv(append(limits(MaxCondition),
+	return cel.NewCustomEnv(append(limits(MaxCondition),
 		cel.Variable("title", cel.StringType),
 		cel.Variable("severity", cel.StringType),
 		cel.Variable("labels", cel.MapType(cel.StringType, cel.StringType)),
