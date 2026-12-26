@@ -65,6 +65,7 @@ The CI workflow [ci.yml](../.github/workflows/ci.yml) (EXC-063) calls the same M
 | `make coverage` | Quality gate 3, after `make test`: the coverage of the [core packages](#flaky-test-policy) is at least 90% and no less than on `origin/main`, or on another commit with `BASE=v0.3.0`. Part of the `test` check. Needs Python 3 | EXC-396 |
 | `make smoke` | The [end-to-end smoke test](#end-to-end-smoke-test-exc-268). Needs Go and Docker, and takes about three minutes | EXC-268 |
 | `make replicas` | The [test of two replicas](#two-replicas-exc-410). Needs Go and Docker, and takes about two minutes | EXC-410 |
+| `make faults` | The [fault injection test](#fault-injection-exc-391). Needs Go and Docker, and takes about seven minutes | EXC-391 |
 | `make ha` | The [failover test](#failover-exc-416). Needs Go and Docker, and takes about five minutes | EXC-416 |
 | `go test -race -shuffle=on ./...` | What the `test` check runs: the race detector on, test order randomized, with a coverage report per package | EXC-063 |
 | `EXCUBITOR_TEST_MEASURE=1 go test -count=1 -v -run MeasureIngest ./cmd/excubitor` | Prints how long an alert waits for its 202. Proves nothing, so CI does not run it. Needs `EXCUBITOR_TEST_DATABASE_URL` with a database on a disk, not in memory. Without `-count=1`, Go repeats the last answer | EXC-152 |
@@ -129,6 +130,7 @@ docker run --rm -p 8081:8081 excubitor-fake-telegram
 | `GET /_control/requests` | Lists the calls received, with their time, body and answer. `shown` is the text of a message as people see it, with what Telegram makes special in it: bold text, code, mentions, links. Of `getUpdates` only those that failed |
 | `DELETE /_control/requests` | Forgets the calls and the faults |
 | `POST /_control/faults` | Queues a fault for the next calls, except `getUpdates`: `status` (400 to 599), `retry_after_seconds`, `delay_ms`, `no_answer`, `times` |
+| `DELETE /_control/faults` | Forgets the faults that are still waiting |
 
 ### Fake Slack and the tests of both chat platforms (EXC-319 to EXC-321)
 
@@ -224,6 +226,21 @@ Then the test restarts one server after the other (EXC-412), while 200 requests 
 `make ha` starts the reference deployment of [ha.md](ha.md): two servers, PostgreSQL with a synchronous standby, and automatic failover. `test/smoke/ha_test.go` sends 20 alerts a second and repeats each one until it gets a 202. Meanwhile it kills all containers of the machine with the primary, and then, after the repair, cuts the new primary off from the other machines while the servers still reach it. Each time the interruption has to stay under 2 minutes, and every alert with a 202 has to arrive. Up to 20 messages may arrive twice, because each server sends ten at once.
 
 [ha.yml](../.github/workflows/ha.yml) runs it every night, on request, and in a pull request that changes the deployment or the connection to the database.
+
+### Fault injection (EXC-391)
+
+`make faults` starts two servers like the test of two replicas, and puts a link that can be made slow between them and PostgreSQL. `test/smoke/faults_test.go` sends 10 alerts a second and repeats each one until it gets a 202. Six times something fails for 20 seconds:
+
+| Fault | Longest time without a 202 | Every page arrives after the fault within | Messages that may come twice |
+| --- | --- | --- | --- |
+| PostgreSQL is killed | the fault and 25 s | 90 s | 20: each server sends ten at once |
+| Each answer of PostgreSQL takes 500 ms longer | 10 s | 30 s | None |
+| The disk of PostgreSQL is full | the fault and 25 s | 90 s | 20 |
+| Telegram answers 500, answers 429, or does not answer | 5 s | 60 s | None |
+
+No alert with a 202 may be lost in any of them. The test also checks that somebody noticed each fault. [ha.yml](../.github/workflows/ha.yml) runs it every night. The limits are proposals: in six runs on a laptop on 2026-12-26 it took at most 37 s until the next 202 and 17 s until the last page, and at most two messages in a run came twice.
+
+At the end PostgreSQL is down for longer. The source has to get a 503 with `Retry-After: 5`, the break-glass chat the message "Paging is down" within 90 seconds, and "Paging works again" when PostgreSQL is back (AC-N13-01 and 02).
 
 ### Network test (EXC-333)
 

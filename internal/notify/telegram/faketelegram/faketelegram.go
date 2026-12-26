@@ -92,6 +92,7 @@ func New(c clock.Clock) *Server {
 	s.mux.HandleFunc("GET /_control/requests", s.listRequests)
 	s.mux.HandleFunc("DELETE /_control/requests", s.reset)
 	s.mux.HandleFunc("POST /_control/faults", s.addFault)
+	s.mux.HandleFunc("DELETE /_control/faults", s.endFaults)
 	s.mux.HandleFunc("POST /_control/messages", s.addMessage)
 	s.mux.HandleFunc("POST /_control/presses", s.addPress)
 	s.mux.HandleFunc("POST /{bot}/getUpdates", s.getUpdates)
@@ -119,6 +120,13 @@ func (s *Server) Inject(f Fault) {
 	for range max(f.Times, 1) {
 		s.faults = append(s.faults, f)
 	}
+}
+
+// EndFaults forgets the faults that are still waiting.
+func (s *Server) EndFaults() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.faults = nil
 }
 
 // Write sends a private message to the bot, as the person with this ID.
@@ -466,6 +474,11 @@ func (s *Server) listRequests(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) reset(w http.ResponseWriter, _ *http.Request) {
 	s.Reset()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) endFaults(w http.ResponseWriter, _ *http.Request) {
+	s.EndFaults()
 	w.WriteHeader(http.StatusNoContent)
 }
 

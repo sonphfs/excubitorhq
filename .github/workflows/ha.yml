@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# The failover test of the reference deployment in docs/ha.md (backlog task
-# EXC-416): every night, on request, and when a pull request changes it.
+# What happens when something fails under load (docs/testing.md): the failover
+# of the reference deployment in docs/ha.md (backlog task EXC-416), and a
+# database and a provider that fail (EXC-391). Every night, on request, and
+# when a pull request changes them.
 name: High availability
 
 on:
@@ -11,6 +13,7 @@ on:
     paths:
       - .github/workflows/ha.yml
       - deploy/ha/**
+      - internal/notify/telegram/**
       - internal/platform/db/**
       - internal/setup/compose.yaml
       - test/smoke/**
@@ -26,10 +29,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  failover:
-    name: Failover under load
+  load:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Failover under load
+            target: ha
+          - name: Faults under load
+            target: faults
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,5 +50,5 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Take the primary away while alerts come in
-        run: make ha
+      - name: Break something while alerts come in
+        run: make ${{ matrix.target }}

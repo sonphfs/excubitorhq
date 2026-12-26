@@ -71,13 +71,17 @@ func (in installation) send(t *testing.T, server string, alert int) error {
 // place names an alert and its chat.
 func place(alert int) string { return fmt.Sprintf("Alert %05d to %s", alert, chatID(alert%chats)) }
 
+func placeOf(m message) string {
+	_, title, _ := strings.Cut(m.text, "Alert ")
+	return "Alert " + title[:min(5, len(title))] + " to " + m.chat
+}
+
 // sent counts the messages of each alert, by place, and those of each replica.
 func (in installation) sent(t *testing.T) (alerts, replicas map[string]int) {
 	t.Helper()
 	alerts, replicas = map[string]int{}, map[string]int{}
 	for _, m := range in.fake.messages(t, "sendMessage") {
-		_, title, _ := strings.Cut(m.text, "Alert ")
-		alerts["Alert "+title[:min(5, len(title))]+" to "+m.chat]++
+		alerts[placeOf(m)]++
 		replicas[m.from]++
 	}
 	return alerts, replicas

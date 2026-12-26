@@ -125,6 +125,7 @@ type message struct {
 	id     int
 	method string
 	status int
+	at     time.Time
 	from   string // the address of the server
 	chat   string
 	text   string // as people see it, or the answer to a press
@@ -132,9 +133,25 @@ type message struct {
 	rows   [][]button
 }
 
+// failures counts the messages that Telegram has not answered with success.
+func (f telegram) failures(t *testing.T) (count int) {
+	t.Helper()
+	for _, m := range f.calls(t, "sendMessage") {
+		if m.status != http.StatusOK {
+			count++
+		}
+	}
+	return count
+}
+
 // messages returns the calls of a method that Telegram accepted, oldest
 // first.
-func (f telegram) messages(t *testing.T, method string) (found []message) {
+func (f telegram) messages(t *testing.T, method string) []message {
+	t.Helper()
+	return slices.DeleteFunc(f.calls(t, method), func(m message) bool { return m.status != http.StatusOK })
+}
+
+func (f telegram) calls(t *testing.T, method string) (found []message) {
 	t.Helper()
 	content, err := call(t.Context(), http.MethodGet, f.url+"/_control/requests", nil)
 	if err != nil {
@@ -142,6 +159,7 @@ func (f telegram) messages(t *testing.T, method string) (found []message) {
 	}
 	var requests []struct {
 		Method string
+		At     time.Time `json:"received_at"`
 		Status int
 		From   string
 		Shown  *struct{ Text string }
@@ -159,14 +177,11 @@ func (f telegram) messages(t *testing.T, method string) (found []message) {
 	}
 	sent := 0
 	for _, r := range requests {
-		if r.Status != http.StatusOK {
-			continue
-		}
-		m := message{method: r.Method, status: r.Status, from: r.From, chat: fmt.Sprint(r.Body.ChatID), text: r.Body.Text, edits: r.Body.MessageID, rows: r.Body.Markup.Rows}
+		m := message{method: r.Method, status: r.Status, at: r.At, from: r.From, chat: fmt.Sprint(r.Body.ChatID), text: r.Body.Text, edits: r.Body.MessageID, rows: r.Body.Markup.Rows}
 		if r.Shown != nil {
 			m.text = r.Shown.Text
 		}
-		if r.Method == "sendMessage" {
+		if r.Method == "sendMessage" && r.Status == http.StatusOK {
 			sent++ // the fake counts the same way
 			m.id = sent
 		}

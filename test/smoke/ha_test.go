@@ -5,7 +5,6 @@ package smoke
 import (
 	"os"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
@@ -46,97 +45,26 @@ func TestHA(t *testing.T) {
 			c := cluster{t}
 			primary := c.primary()
 			first := last
-			var gap time.Duration
-			last, gap = in.underLoad(t, first, func() {
+			load := in.underLoad(t, first, 20, func() {
 				failure.begin(c, primary)
 				waitUntil(t, "the standby has taken over", 2*time.Minute, func() bool {
 					return c.is(other(primary), "primary")
 				})
 			})
-			t.Logf("%6.2f s: the longest time without a 202, in %d alerts", gap.Seconds(), last-first)
-			if gap >= 2*time.Minute {
-				t.Errorf("no alert was accepted for %v, want less than 2 minutes", gap)
+			last = load.next
+			t.Logf("%6.2f s: the longest time without a 202, in %d alerts", load.gap.Seconds(), last-first)
+			if load.gap >= 2*time.Minute {
+				t.Errorf("no alert was accepted for %v, want less than 2 minutes", load.gap)
 			}
 			failure.repair(c, primary)
 			c.waitForStandby()
-			in.nothingLost(t, last)
+			// A message that was on its way during the failure may have come
+			// twice (ADR-0033): each server sends ten at once.
+			in.nothingLost(t, last, 20)
 		})
 		if !ok {
 			return
 		}
-	}
-}
-
-// underLoad sends 20 alerts a second, from first on, while it runs failure and
-// for 10 seconds more. Every alert has got a 202 when it returns. It returns
-// the number of the next alert, and the longest time between two 202.
-func (in installation) underLoad(t *testing.T, first int, failure func()) (next int, gap time.Duration) {
-	t.Helper()
-	const every = 50 * time.Millisecond
-	proxy := "http://" + docker(t, "port", "proxy", "8080")
-	var requests sync.WaitGroup
-	var mu sync.Mutex
-	latest := system.Now()
-	send := func(alert int) {
-		for t.Context().Err() == nil {
-			if in.send(t, proxy, alert) == nil {
-				mu.Lock()
-				defer mu.Unlock()
-				now := system.Now()
-				gap, latest = max(gap, now.Sub(latest)), now
-				return
-			}
-			_ = system.Sleep(t.Context(), time.Second)
-		}
-	}
-	next = first
-	over, loaded := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(loaded)
-		for {
-			select {
-			case <-over:
-				return
-			default:
-			}
-			alert := next
-			next++
-			requests.Go(func() { send(alert) })
-			_ = system.Sleep(t.Context(), every)
-		}
-	}()
-	defer func() { close(over); <-loaded; requests.Wait() }()
-	_ = system.Sleep(t.Context(), 3*time.Second)
-	failure()
-	_ = system.Sleep(t.Context(), 10*time.Second)
-	return next, gap
-}
-
-// nothingLost waits until the servers have nothing left to do. Then every
-// alert below count has a message. A message that was on its way during the
-// failure may have come twice (ADR-0033): each server sends ten at once.
-func (in installation) nothingLost(t *testing.T, count int) {
-	t.Helper()
-	waitUntil(t, "every message is sent", 3*time.Minute, func() bool {
-		return in.psql(t, `SELECT (SELECT count(*) FROM alert_event WHERE processed_at IS NULL),
-			count(*) FROM notification WHERE status IN ('pending', 'sending')`) == "0|0"
-	})
-	sent, _ := in.sent(t)
-	var lost, twice []string
-	for alert := range count {
-		if sent[place(alert)] == 0 {
-			lost = append(lost, place(alert))
-		}
-		for range sent[place(alert)] - 1 {
-			twice = append(twice, place(alert))
-		}
-	}
-	t.Logf("%d alerts with a 202, %d lost, %d messages twice", count, len(lost), len(twice))
-	if len(lost) != 0 {
-		t.Errorf("lost: %q", lost)
-	}
-	if len(twice) > 20 {
-		t.Errorf("twice: %q", twice)
 	}
 }
 

@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # The end-to-end tests (docs/testing.md). SUITE chooses one: "smoke", "replicas"
-# with two servers, or "ha" with the reference deployment of docs/ha.md.
-# "make smoke", "make replicas" and "make ha" build the images and run it:
+# with two servers, "faults" with a database and a provider that fail, or "ha"
+# with the reference deployment of docs/ha.md. The make targets "smoke",
+# "replicas", "faults" and "ha" build the images and run it:
 #   run     install like a user, test the installation and delete it
 #   up      only install and start it
 #   test    only test it; needs a new installation
@@ -20,7 +21,10 @@ services=server
 [ "$suite" = smoke ] || services="server proxy"
 image=${IMAGE:-excubitor:local}
 overlay=$here/$suite.yaml
-[ "$suite" != ha ] || overlay=$directory/ha/compose.ha.yaml
+case $suite in
+ha) overlay=$directory/ha/compose.ha.yaml ;;
+faults) overlay=$here/replicas.yaml:$here/faults.yaml ;;
+esac
 
 export FAKE_TELEGRAM_IMAGE="${FAKE_TELEGRAM_IMAGE:-excubitor-fake-telegram:local}"
 export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-excubitor-$suite}"
@@ -40,7 +44,7 @@ up() {
 }
 
 run_test() {
-	(cd "$here" && EXCUBITOR_SMOKE="$suite" ${GO:-go} test -count=1 -v -timeout 5m .) && return
+	(cd "$here" && EXCUBITOR_SMOKE="$suite" ${GO:-go} test -count=1 -v -timeout 15m .) && return
 	echo "The log of the installation:" >&2
 	docker compose logs --no-color --tail 200 >&2
 	return 1
