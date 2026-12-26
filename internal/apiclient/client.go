@@ -144,6 +144,7 @@ const (
 	ConfigurationObjectTypeChatChannel      ConfigurationObjectType = "chat_channel"
 	ConfigurationObjectTypeEscalationPolicy ConfigurationObjectType = "escalation_policy"
 	ConfigurationObjectTypeIntegration      ConfigurationObjectType = "integration"
+	ConfigurationObjectTypeOverride         ConfigurationObjectType = "override"
 	ConfigurationObjectTypeSchedule         ConfigurationObjectType = "schedule"
 	ConfigurationObjectTypeService          ConfigurationObjectType = "service"
 	ConfigurationObjectTypeTeam             ConfigurationObjectType = "team"
@@ -158,6 +159,8 @@ func (e ConfigurationObjectType) Valid() bool {
 	case ConfigurationObjectTypeEscalationPolicy:
 		return true
 	case ConfigurationObjectTypeIntegration:
+		return true
+	case ConfigurationObjectTypeOverride:
 		return true
 	case ConfigurationObjectTypeSchedule:
 		return true
@@ -691,6 +694,11 @@ type ConfigurationChange struct {
 	// Configuration A key that is left out stands for its default. A list or an object that is left out is not touched.
 	Configuration Configuration `json:"configuration"`
 
+	// Overrides Overrides for schedules, which are not part of a configuration
+	// file. One that exists is not created again. Another one of the
+	// same schedule that it overlaps is replaced. The rest stay.
+	Overrides *[]ConfigurationOverride `json:"overrides,omitempty"`
+
 	// Preview Do everything, check everything, and then undo it. The answer says what would change.
 	Preview *bool `json:"preview,omitempty"`
 }
@@ -756,7 +764,7 @@ type ConfigurationObject struct {
 	// Changes The fields that differ. Empty unless the object was updated.
 	Changes []ConfigurationFieldChange `json:"changes"`
 
-	// Name The name, the email address of a user, the title of a chat channel, or the name of a schedule with its team in brackets.
+	// Name The name, the email address of a user, the title of a chat channel, or the name of a schedule with its team in brackets. For an override, the schedule and the time.
 	Name string                  `json:"name"`
 	Type ConfigurationObjectType `json:"type"`
 }
@@ -766,6 +774,22 @@ type ConfigurationObjectAction string
 
 // ConfigurationObjectType defines model for ConfigurationObject.Type.
 type ConfigurationObjectType string
+
+// ConfigurationOverride Puts one person on call in a schedule.
+type ConfigurationOverride struct {
+	// End After start and in the future.
+	End time.Time `json:"end"`
+
+	// Schedule Name of the schedule, in the configuration or on the server.
+	Schedule string    `json:"schedule"`
+	Start    time.Time `json:"start"`
+
+	// Team Name of the team that the schedule belongs to.
+	Team string `json:"team"`
+
+	// User Email address.
+	User string `json:"user"`
+}
 
 // ConfigurationPolicy An escalation policy. Recognized by the name.
 type ConfigurationPolicy struct {
@@ -785,7 +809,7 @@ type ConfigurationPolicy struct {
 
 // ConfigurationResult defines model for ConfigurationResult.
 type ConfigurationResult struct {
-	// Objects Every object of the configuration, and then the others that the server has.
+	// Objects Every object of the configuration, and then the others that the server has, without their overrides.
 	Objects []ConfigurationObject `json:"objects"`
 
 	// Tokens One for each new integration. Empty for a preview.
