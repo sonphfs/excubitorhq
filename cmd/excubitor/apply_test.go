@@ -95,12 +95,11 @@ type installation struct {
 
 // recorder is a proxy that keeps the requests.
 type recorder struct {
-	url      string
-	mu       sync.Mutex
-	requests []recorded
-	lose     atomic.Bool // the answers
-
-	loseAnswersOf string // to requests with this method
+	url       string
+	mu        sync.Mutex
+	requests  []recorded
+	lose      atomic.Bool // the answers
+	losePosts atomic.Bool // the answers to POST requests
 }
 
 type recorded struct {
@@ -142,7 +141,7 @@ func record(t *testing.T, server string) *recorder {
 	forward := httputil.NewSingleHostReverseProxy(target)
 	forward.ErrorLog = slog.NewLogLogger(slog.DiscardHandler, slog.LevelError)
 	forward.ModifyResponse = func(answer *http.Response) error {
-		if p.lose.Load() || p.loseAnswersOf == answer.Request.Method {
+		if p.lose.Load() || p.losePosts.Load() && answer.Request.Method == http.MethodPost {
 			panic(http.ErrAbortHandler)
 		}
 		return nil
