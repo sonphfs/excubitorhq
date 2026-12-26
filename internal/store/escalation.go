@@ -221,6 +221,7 @@ type Texts interface {
 	Page(g GroupDetails) string
 	Skipped(g GroupDetails, skipped []Skip) string
 	Unclaimed(g GroupDetails, skipped []Skip) string
+	Gaps(g GapDetails) string
 }
 
 // Voice is how an escalation speaks. Channel and Recipient are the chat of

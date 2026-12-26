@@ -78,6 +78,15 @@ A window has these fields:
 
 The samples 4, 7, 8 and 9 in `internal/schedule/scheduletest/testdata` were worked out by hand: layers of which one begins later, layers for office hours, a window that ends in a skipped interval, two windows that meet in a repeated one, a gap, and an override above layers. The calculator, the minute-by-minute oracle and the API agree with them. The oracle also agrees on random schedules, a third of whose layers have windows.
 
+### Gaps
+
+EXC-304 implements this. The details are Proposed.
+
+- **An escalation step that points into a gap** is skipped at once, and the next step runs. The shared channel hears about it, in a message that is stored with the step (row E02 of the [decision table](escalation-decision-table.md)).
+- **The managers of the team are warned** when a gap begins within the next 24 hours, or has begun already. The engine checks each schedule every 5 minutes, and the message says when the gap ends if that is within 7 days ([T6](messages.md#t6-nobody-is-on-call-soon)). If no manager has a verified Telegram account, the shared channel of the team hears it, and without one the chat in the settings of the server.
+- **Each gap warns once.** A gap that an edit moves, shortens or cuts in two stays the same as long as it overlaps what was known. One that was filled and comes back is new.
+- **A gap on purpose warns too.** A schedule for working hours only has a gap every night. Put a layer or another schedule behind it, or cover these hours with a later step and ignore the message.
+
 ## The three rules
 
 These rules are decided by the sources (D11, EXC-129, EXC-177).

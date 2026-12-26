@@ -91,6 +91,7 @@ func TestEventsAreCountedOnce(t *testing.T) {
 		Clock: fake, Timers: noTimers{}, Logger: slog.New(slog.DiscardHandler), Inbox: &failsOnce{}, Metrics: metrics.Engine(),
 		MaintainPartitions: func(context.Context, time.Time) error { return nil },
 		RecordShifts:       func(context.Context, string, time.Time) (bool, error) { return false, nil },
+		WarnOfGaps:         func(context.Context, string, time.Time, store.Voice) (bool, error) { return false, nil },
 	}
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan error, 1)
@@ -143,6 +144,7 @@ func TestAnInboxThatIsNeverEmpty(t *testing.T) {
 		Clock: fake, Timers: noTimers{}, Logger: slog.New(slog.DiscardHandler), Inbox: inbox, Status: health.Role(app.Engine),
 		MaintainPartitions: func(_ context.Context, now time.Time) error { maintained <- now; return nil },
 		RecordShifts:       func(context.Context, string, time.Time) (bool, error) { return false, nil },
+		WarnOfGaps:         func(context.Context, string, time.Time, store.Voice) (bool, error) { return false, nil },
 	}
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan error, 1)
@@ -187,7 +189,7 @@ func (noTimers) ExecuteTimer(context.Context, string, store.Timer, time.Time, fu
 
 func TestRunMaintainsPartitionsAndSurvivesErrors(t *testing.T) {
 	fake := clock.NewFake(start)
-	var partitions, records []time.Duration
+	var partitions, records, checks []time.Duration
 	ticks := 0
 	e := &Engine{
 		Clock:  fake,
@@ -214,6 +216,13 @@ func TestRunMaintainsPartitionsAndSurvivesErrors(t *testing.T) {
 			}
 			return len(records) == 2, nil
 		},
+		WarnOfGaps: func(_ context.Context, _ string, now time.Time, _ store.Voice) (bool, error) {
+			checks = append(checks, now.Sub(start))
+			if len(checks) == 1 {
+				return false, errors.New("the schedule is locked")
+			}
+			return len(checks) == 2, nil
+		},
 	}
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan error, 1)
@@ -235,6 +244,9 @@ func TestRunMaintainsPartitionsAndSurvivesErrors(t *testing.T) {
 	later := time.Hour + 2*time.Second
 	if !slices.Equal(records, []time.Duration{0, later, later, later + time.Minute}) {
 		t.Errorf("shifts recorded after %v", records)
+	}
+	if !slices.Equal(checks, records) {
+		t.Errorf("gaps looked for after %v", checks)
 	}
 	// Partitions: after the failure they are tried again, then each hour.
 	if !slices.Equal(partitions, []time.Duration{0, later}) {

@@ -26,7 +26,7 @@ func (e *Engine) fire(ctx context.Context, tx *store.Store, t store.Timer, now t
 	return tx.Fire(ctx, e.OrganizationID, t, now, e.voice())
 }
 
-// texts words the messages T1, T2, T4 and T5 of docs/specs/messages.md.
+// texts words the messages T1, T2, T4 to T6 of docs/specs/messages.md.
 type texts struct{}
 
 func (texts) Page(g store.GroupDetails) string {
@@ -64,6 +64,21 @@ func (texts) Unclaimed(g store.GroupDetails, skipped []store.Skip) string {
 		end = fmt.Sprintf("Nobody acknowledged. Policy %s ended in loop %d of %d.", name(g.Policy), min(g.At.Loop, g.Loops), g.Loops)
 	}
 	c.Notes = append([]string{end}, reasons(g, skipped)...)
+	return c.Encode()
+}
+
+func (texts) Gaps(g store.GapDetails) string {
+	c := notify.Content{Head: "NOBODY ON CALL", Title: "Schedule " + name(g.Schedule), About: []notify.Field{{Name: "Team", Value: name(g.Team)}}}
+	for _, gap := range g.Gaps {
+		line := "From " + schedule.Local(gap.Start, g.TimeZone)
+		if gap.Open {
+			line += " on, for at least 7 days"
+		} else {
+			line += " to " + schedule.Local(gap.End, g.TimeZone)
+		}
+		c.Notes = append(c.Notes, line+".")
+	}
+	c.Notes = append(c.Notes, "", "An escalation skips the steps of this schedule then. An override or another layer can cover it.")
 	return c.Encode()
 }
 

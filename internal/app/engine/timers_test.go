@@ -51,6 +51,7 @@ func startReplica(t *testing.T, fake *clock.Fake, s *store.Store, inbox engine.I
 		Inbox: inbox, Timers: s, Clock: fake, Logger: slog.New(slog.NewTextHandler(r.log, nil)), OrganizationID: org,
 		MaintainPartitions: func(context.Context, time.Time) error { return nil },
 		RecordShifts:       func(context.Context, string, time.Time) (bool, error) { return false, nil },
+		WarnOfGaps:         func(context.Context, string, time.Time, store.Voice) (bool, error) { return false, nil },
 		TimerHandlers:      handlers,
 		Metrics:            r.metrics.Engine(),
 	}

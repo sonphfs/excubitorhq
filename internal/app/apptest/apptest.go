@@ -187,7 +187,7 @@ func (c *Cluster) start(t testing.TB, name, databaseURL string, connection Conne
 				_, err := db.MaintainPartitions(ctx, pool, now, 90)
 				return err
 			},
-			RecordShifts: s.RecordShifts,
+			RecordShifts: s.RecordShifts, WarnOfGaps: s.WarnOfGaps,
 		}).Run,
 		(&notifier.Notifier{
 			Outbox: s, Clock: c.Clock, Logger: logger, OrganizationID: store.Default.OrganizationID,

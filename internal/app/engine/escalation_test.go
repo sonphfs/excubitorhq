@@ -49,6 +49,13 @@ func TestTheTextsOfAnEscalation(t *testing.T) {
 		{texts{}.Skipped(g, skipped), "STEP SKIPPED\nDisk full\n\n" + reasons + "Service: db\nAlert group: g1"},
 		{texts{}.Unclaimed(g, skipped), "UNCLAIMED critical\nDisk full\n\nNobody acknowledged. Policy Night ended in loop 2 of 2.\n" + reasons + about + "Alert group: g1"},
 		{texts{}.Unclaimed(deleted, nil), "UNCLAIMED critical\nDisk full\n\nNo escalation policy pages anybody for this alert.\n" + about + "Alert group: g1"},
+		{
+			texts{}.Gaps(store.GapDetails{Schedule: "Primary", Team: "Core", TimeZone: "Asia/Ho_Chi_Minh", Gaps: []store.Gap{
+				{Start: g.StartedAt, End: g.StartedAt.Add(time.Hour)}, {Start: g.StartedAt.Add(2 * time.Hour), Open: true},
+			}}), "NOBODY ON CALL\nSchedule Primary\n\nFrom 2027-01-04 16:00:00 UTC+07:00 to 2027-01-04 17:00:00 UTC+07:00.\n" +
+				"From 2027-01-04 18:00:00 UTC+07:00 on, for at least 7 days.\n\n" +
+				"An escalation skips the steps of this schedule then. An override or another layer can cover it.\nTeam: Core",
+		},
 	} {
 		if got := notify.Decode(tt.got).Text(); got != tt.want {
 			t.Errorf("text:\n%s\nwant\n%s", got, tt.want)
