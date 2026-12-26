@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -238,19 +239,26 @@ func TestHostilePayloadsReachTelegramAsText(t *testing.T) {
 	t.Parallel()
 	fake, telegramURL := startTelegram(t)
 	s := startServer(t, dbtest.New(t), telegramURL, "ingest,engine,notifier")
-	for _, text := range notifytest.Hostile {
-		payload, err := json.Marshal(map[string]any{"title": text, "labels": map[string]string{"text": text}})
+	// Three texts in each alert: one chat gets only ten messages at once.
+	messages := 0
+	for texts := range slices.Chunk(notifytest.Hostile, 3) {
+		payload, err := json.Marshal(map[string]any{"title": texts[0], "labels": map[string]string{"a": texts[1], "b": texts[2]}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		s.sendAlert(t, string(payload))
+		messages++
 	}
-	for _, request := range waitForMessages(t, fake, len(notifytest.Hostile)) {
+	for _, request := range waitForMessages(t, fake, messages) {
 		if request.Status != http.StatusOK || request.Shown == nil {
 			t.Errorf("Telegram refused %s", request.Body)
 			continue
 		}
-		if e := request.Shown.Entities; len(e) != 3 || e[0].Type != "bold" || e[1].Type != "code" || e[2].Type != "code" || strings.Count(request.Shown.Text, "\n") != 4 {
+		var types []string
+		for _, e := range request.Shown.Entities {
+			types = append(types, e.Type)
+		}
+		if strings.Join(types, " ") != "bold code code code" || strings.Count(request.Shown.Text, "\n") != 4 {
 			t.Errorf("people see %+v", *request.Shown)
 		}
 	}

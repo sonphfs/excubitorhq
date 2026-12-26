@@ -51,37 +51,6 @@ func TestALimitSpacesTheMessages(t *testing.T) {
 	}
 }
 
-func TestOneRecipientDoesNotHoldBackAnother(t *testing.T) {
-	fake := clock.NewFake(start)
-	recorder := notifytest.New(fake)
-	channel := notify.Limited(recorder, fake, notify.Limit{EveryRecipient: 10 * time.Second})
-	send := func(recipient string) *notify.SendError {
-		t.Helper()
-		_, err := channel.Send(t.Context(), to(recipient))
-		if err == nil {
-			return nil
-		}
-		return notify.Advice(err)
-	}
-	if err := send("a"); err != nil {
-		t.Fatal(err)
-	}
-	fake.Advance(4 * time.Second)
-	if err := send("a"); err == nil || err.RetryAfter != 6*time.Second || err.Permanent {
-		t.Errorf("the second one: %+v", err)
-	}
-	if err := send("b"); err != nil {
-		t.Error("somebody else:", err)
-	}
-	fake.Advance(6 * time.Second)
-	if err := send("a"); err != nil {
-		t.Error("after the wait:", err)
-	}
-	if got := len(recorder.Sent()); got != 3 {
-		t.Errorf("%d calls of the channel, want 3", got)
-	}
-}
-
 func TestAProviderThatAsksToWait(t *testing.T) {
 	fake := clock.NewFake(start)
 	recorder := notifytest.New(fake)
@@ -121,13 +90,14 @@ func TestAWaitEndsWithItsContext(t *testing.T) {
 func TestManyRecipients(t *testing.T) {
 	fake := clock.NewFake(start)
 	recorder := notifytest.New(fake)
-	channel := notify.Limited(recorder, fake, notify.Limit{EveryRecipient: 5 * time.Second})
+	channel := notify.Limited(recorder, fake, notify.Limit{})
 	for i := range 3000 {
-		if _, err := channel.Send(t.Context(), to(fmt.Sprint(i))); err != nil {
-			t.Fatal(err)
+		recorder.FailNext(&notify.SendError{Reason: "slow down", RetryAfter: 5 * time.Second})
+		if _, err := channel.Send(t.Context(), to(fmt.Sprint(i))); err == nil {
+			t.Fatal("no error")
 		}
 	}
-	if _, err := channel.Send(t.Context(), to("0")); err == nil {
+	if _, err := channel.Send(t.Context(), to("0")); err == nil || len(recorder.Sent()) != 3000 {
 		t.Error("it forgot a recipient that has to wait")
 	}
 }

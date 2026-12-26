@@ -29,9 +29,20 @@ const DefaultAPI = "https://api.telegram.org"
 const requestTimeout = 10 * time.Second
 
 // Limit keeps one process below the 30 messages a second that the Bot API
-// allows a bot. The limit for one chat comes with a queue for each chat
-// (EXC-212); until then the answer 429 says how long to wait.
+// allows a bot. If several processes together are above it, the answer 429
+// says how long to wait.
 var Limit = notify.Limit{Every: 40 * time.Millisecond}
+
+// Pace is the limit for one chat. Telegram names one message a second for a
+// chat, with short bursts, and 20 a minute for a group: a group never gets
+// more than 5 + 60/4 in a minute. The numbers come from its documentation and
+// are not measured yet (EXC-210).
+func Pace(recipient string) notify.Pace {
+	if strings.HasPrefix(recipient, "-") || strings.HasPrefix(recipient, "@") { // a group or a channel
+		return notify.Pace{Every: 4 * time.Second, Burst: 5}
+	}
+	return notify.Pace{Every: time.Second, Burst: 10}
+}
 
 // maxAnswer is above the size of the updates that one call can return.
 const maxAnswer = 8 << 20

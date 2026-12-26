@@ -358,7 +358,7 @@ Role: Dev. Estimate: 2 person-days. Depends on: EXC-194, EXC-210.
 
 | ID | Subtask | Est. |
 | --- | --- | ---: |
-| EXC-212.1 | Adapter on `go-telegram/bot` | 0.5 |
+| EXC-212.1 | Adapter on `net/http` (planned: `go-telegram/bot`; ADR-0018) | 0.5 |
 | EXC-212.2 | One send queue per chat | 0.5 |
 | EXC-212.3 | Honor `retry_after` | 0.5 |
 | EXC-212.4 | Pass the contract tests against the fake Telegram | 0.5 |

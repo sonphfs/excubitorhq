@@ -372,10 +372,13 @@ func TestAPageThatNobodyNeedsIsNotSent(t *testing.T) {
 			default:
 				o.act(t, 0.5, change)
 			}
-			for _, n := range claim(t, o.Store, minute(1)) {
-				if _, err := o.CancelUnwanted(t.Context(), org, n); err != nil {
-					t.Fatal(err)
+			for all := claim(t, o.Store, minute(1)); len(all) > 0; all = claim(t, o.Store, minute(1)) {
+				for _, n := range all {
+					if _, err := o.CancelUnwanted(t.Context(), org, n); err != nil {
+						t.Fatal(err)
+					}
 				}
+				release(t, o.Store, minute(1), store.Release{}, all...)
 			}
 			if got := o.one(t, "SELECT string_agg(recipient || ' ' || status, ', ' ORDER BY recipient, created_at) FROM notification"); got != want {
 				t.Errorf("%s, want %s", got, want)

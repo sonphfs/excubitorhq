@@ -10,19 +10,18 @@ import (
 	"time"
 )
 
-const claimEdits = `-- name: ClaimEdits :many
+const claimEdit = `-- name: ClaimEdit :one
 WITH due AS (
     SELECT p.id
     FROM notification AS p
-    WHERE p.organization_id = $1 AND p.status = 'sent' AND p.edit_due_at <= $2
+    WHERE p.organization_id = $1 AND p.channel = $4 AND p.recipient = $5 AND p.status = 'sent' AND p.edit_due_at <= $2
     ORDER BY p.edit_due_at, p.id
-    LIMIT $4
-    FOR UPDATE SKIP LOCKED
+    LIMIT 1
 )
 UPDATE notification AS n
 SET edit_due_at = $3
 FROM due
-WHERE n.organization_id = $1 AND n.id = due.id
+WHERE n.organization_id = $1 AND n.id = due.id AND n.edit_due_at <= $2
 RETURNING n.id, n.channel, n.recipient, n.message, coalesce(n.provider_message_id, '')::text AS provider_message_id, n.edit_due_at,
     coalesce((SELECT u.time_zone FROM users AS u WHERE u.organization_id = n.organization_id AND u.id = n.user_id), '')::text AS time_zone,
     coalesce(n.alert_group_id::text, (
@@ -31,14 +30,15 @@ RETURNING n.id, n.channel, n.recipient, n.message, coalesce(n.provider_message_i
     ), '')::text AS group_id
 `
 
-type ClaimEditsParams struct {
+type ClaimEditParams struct {
 	OrganizationID string
 	EditDueAt      *time.Time
 	EditDueAt_2    *time.Time
-	Limit          int32
+	Channel        string
+	Recipient      string
 }
 
-type ClaimEditsRow struct {
+type ClaimEditRow struct {
 	ID                string
 	Channel           string
 	Recipient         string
@@ -49,39 +49,29 @@ type ClaimEditsRow struct {
 	GroupID           string
 }
 
-// Moves the time to $3, which is the lease: after it the edit is due again.
-func (q *Queries) ClaimEdits(ctx context.Context, arg ClaimEditsParams) ([]ClaimEditsRow, error) {
-	rows, err := q.db.Query(ctx, claimEdits,
+// Takes one message that has to be changed, in the chat whose slot the caller
+// has taken in this transaction. The time moves to $3, which is the lease:
+// after it the edit is due again.
+func (q *Queries) ClaimEdit(ctx context.Context, arg ClaimEditParams) (ClaimEditRow, error) {
+	row := q.db.QueryRow(ctx, claimEdit,
 		arg.OrganizationID,
 		arg.EditDueAt,
 		arg.EditDueAt_2,
-		arg.Limit,
+		arg.Channel,
+		arg.Recipient,
 	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ClaimEditsRow
-	for rows.Next() {
-		var i ClaimEditsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Channel,
-			&i.Recipient,
-			&i.Message,
-			&i.ProviderMessageID,
-			&i.EditDueAt,
-			&i.TimeZone,
-			&i.GroupID,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+	var i ClaimEditRow
+	err := row.Scan(
+		&i.ID,
+		&i.Channel,
+		&i.Recipient,
+		&i.Message,
+		&i.ProviderMessageID,
+		&i.EditDueAt,
+		&i.TimeZone,
+		&i.GroupID,
+	)
+	return i, err
 }
 
 const finishEdit = `-- name: FinishEdit :exec

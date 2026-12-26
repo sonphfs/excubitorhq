@@ -3,6 +3,7 @@
 package store_test
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -251,11 +252,17 @@ func TestAChangeDuringAnEdit(t *testing.T) {
 	}
 	claim := func(at float64) []store.Edit {
 		t.Helper()
-		edits, err := o.ClaimEdits(t.Context(), org, minute(at), time.Minute, 10)
+		edit, err := o.ClaimEdit(t.Context(), org, minute(at), time.Minute)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		return edits
+		if err := o.ReleaseSlot(t.Context(), org, edit.Slot, minute(at), store.Release{}); err != nil {
+			t.Fatal(err)
+		}
+		return []store.Edit{edit}
 	}
 	first := claim(1)
 	if len(first) != 1 || first[0].ProviderMessageID != "77" || first[0].GroupID != groupID {
@@ -475,9 +482,13 @@ func TestTwoPagesFailTogether(t *testing.T) {
 	for i := range alerts {
 		o.receive(t, 0, fmt.Sprint("a", i, " firing"))
 	}
-	pages, err := o.ClaimNotifications(t.Context(), org, minute(0), time.Minute, 2*alerts)
-	if err != nil || len(pages) != 2*alerts {
-		t.Fatal(len(pages), err)
+	var pages []store.Notification
+	for more := claim(t, o.Store, minute(0)); len(more) > 0; more = claim(t, o.Store, minute(0)) {
+		pages = append(pages, more...)
+		release(t, o.Store, minute(0), store.Release{}, more...)
+	}
+	if len(pages) != 2*alerts {
+		t.Fatal(len(pages))
 	}
 	var wg sync.WaitGroup
 	for _, page := range pages {

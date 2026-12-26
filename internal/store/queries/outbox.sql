@@ -13,23 +13,26 @@ WITH added AS (
 )
 SELECT pg_notify('excubitor_outbox', '')::text AS hint FROM added;
 
--- Takes the notifications that are due, and those whose sender disappeared:
--- a lease that ran out counts as due (ADR-0006). $2 is the present time.
+-- Takes the first message that is due for each chat whose slot the caller has
+-- taken in this transaction. $2 is the present time. This must be a query of
+-- its own: it has to see what the process did that had the slot before.
 -- name: ClaimNotifications :many
-WITH due AS (
-    SELECT p.id
-    FROM notification AS p
+WITH slot AS (
+    SELECT unnest($5::text[]) AS channel, unnest($6::text[]) AS recipient
+), due AS (
+    SELECT DISTINCT ON (p.channel, p.recipient) p.id
+    FROM slot
+    JOIN notification AS p ON p.channel = slot.channel AND p.recipient = slot.recipient
     WHERE p.organization_id = $1
       AND (p.status = 'pending' AND p.next_attempt_at <= $2 OR p.status = 'sending' AND p.lease_expires_at <= $2)
-    ORDER BY p.next_attempt_at, p.id
-    LIMIT $5
-    FOR UPDATE SKIP LOCKED
+    ORDER BY p.channel, p.recipient, p.next_attempt_at, p.id
 )
 UPDATE notification AS n
 SET status = 'sending', attempt_count = n.attempt_count + 1,
     lease_owner = $3, lease_expires_at = $4
 FROM due
 WHERE n.organization_id = $1 AND n.id = due.id
+  AND (n.status = 'pending' AND n.next_attempt_at <= $2 OR n.status = 'sending' AND n.lease_expires_at <= $2)
 RETURNING n.id, n.channel, n.recipient, n.message, n.attempt_count,
     (n.escalation_run_id IS NOT NULL AND n.alert_group_id IS NOT NULL)::boolean AS is_page,
     coalesce(n.alert_group_id::text, (

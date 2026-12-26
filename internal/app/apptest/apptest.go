@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -42,6 +43,7 @@ type Cluster struct {
 	Store    *store.Store
 	Replicas []*Replica
 
+	pace     atomic.Pointer[notify.Pace]
 	statuses func(ctx context.Context) (string, error)
 	count    func(t testing.TB, sql string) int
 	exec     func(t testing.TB, sql string, args ...any)
@@ -177,6 +179,7 @@ func (c *Cluster) start(t testing.TB, name, databaseURL string, connection Conne
 		(&notifier.Notifier{
 			Outbox: s, Clock: c.Clock, Logger: logger, OrganizationID: store.Default.OrganizationID,
 			Channels: map[string]notify.Channel{"telegram": r.Channel}, Hints: hints(db.OutboxChannel),
+			Paces: map[string]func(string) notify.Pace{"telegram": c.paceOf},
 		}).Run,
 	}
 
@@ -227,6 +230,17 @@ func (c *Cluster) Alert(t testing.TB, title string) {
 	if _, err := c.Store.InsertEvents(t.Context(), store.Default.OrganizationID, []store.NewEvent{newEvent(title, c.Clock.Now())}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// SetPace limits the messages for each recipient, on all replicas. There is no
+// limit without it.
+func (c *Cluster) SetPace(p notify.Pace) { c.pace.Store(&p) }
+
+func (c *Cluster) paceOf(string) notify.Pace {
+	if p := c.pace.Load(); p != nil {
+		return *p
+	}
+	return notify.Pace{}
 }
 
 // Tick lets d pass and waits until every loop has done its work. Loops that

@@ -65,6 +65,15 @@ func claim(t *testing.T, s *store.Store, now time.Time) []store.Notification {
 	return claimed
 }
 
+func release(t *testing.T, s *store.Store, now time.Time, r store.Release, all ...store.Notification) {
+	t.Helper()
+	for _, n := range all {
+		if err := s.ReleaseSlot(t.Context(), org, n.Slot, now, r); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 func TestEventsAreProcessedOnceAndInOrder(t *testing.T) {
 	t.Parallel()
 	s, pool := setup(t)
@@ -215,7 +224,12 @@ func TestConcurrentNotifiersNeverClaimTheSameRow(t *testing.T) {
 	for i := range 60 {
 		insert(t, s, fmt.Sprint(i))
 	}
-	if _, err := s.ProcessInbox(t.Context(), org, start, 100, toChat); err != nil {
+	toTen := func(e store.Event) store.Decision {
+		d := toChat(e)
+		d.Recipient = string(e.Payload[len(e.Payload)-1:])
+		return d
+	}
+	if _, err := s.ProcessInbox(t.Context(), org, start, 100, toTen); err != nil {
 		t.Fatal(err)
 	}
 	var mu sync.Mutex
@@ -228,14 +242,16 @@ func TestConcurrentNotifiersNeverClaimTheSameRow(t *testing.T) {
 				if err != nil {
 					t.Error(err)
 				}
-				if len(claimed) == 0 {
+				mu.Lock()
+				if len(claimed) == 0 && (len(seen) == 60 || t.Failed() || t.Context().Err() != nil) {
+					mu.Unlock()
 					return
 				}
-				mu.Lock()
 				for _, n := range claimed {
 					seen[n.ID]++
 				}
 				mu.Unlock()
+				release(t, s, start, store.Release{}, claimed...)
 			}
 		})
 	}

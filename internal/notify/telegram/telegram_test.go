@@ -176,3 +176,15 @@ func TestTheContractOfAChannel(t *testing.T) {
 		}
 	})
 }
+
+// Telegram allows 20 messages a minute in a group.
+func TestPace(t *testing.T) {
+	for _, group := range []string{"-100123", "@channel"} {
+		if p := Pace(group); p.Burst+int(time.Minute/p.Every) != 20 {
+			t.Errorf("%s: %+v", group, p)
+		}
+	}
+	if p := Pace("42"); p != (notify.Pace{Every: time.Second, Burst: 10}) {
+		t.Errorf("a person: %+v", p)
+	}
+}

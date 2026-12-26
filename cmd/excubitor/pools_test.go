@@ -117,7 +117,7 @@ func TestARunningServerKeepsToItsBudget(t *testing.T) {
 	pool := dbtest.Open(t, url)
 	fake, telegramURL := startTelegram(t)
 	s := startServer(t, url, telegramURL, "ingest,engine,notifier,api")
-	const alerts = 60
+	const alerts, messages = 60, 10 // one chat gets no more at once
 	var senders sync.WaitGroup
 	for i := range alerts {
 		senders.Go(func() { s.sendAlert(t, fmt.Sprintf(`{"title":"alert %d"}`, i)) })
@@ -138,7 +138,7 @@ func TestARunningServerKeepsToItsBudget(t *testing.T) {
 			}
 			most[name] = max(most[name], count)
 		}
-		return len(fake.Requests()) >= alerts
+		return len(fake.Requests()) >= messages
 	})
 	senders.Wait()
 	for _, role := range []app.Role{app.Ingest, app.Engine, app.Notifier} {

@@ -27,7 +27,7 @@ The stack review compared four Go libraries on 2026-12-24:
 
 **Telegram.**
 
-- Library: `go-telegram/bot`, pinned.
+- Library: `go-telegram/bot`, pinned, was the plan. The adapter as built calls the few methods it needs with `net/http` (see below).
 - Long polling is the default. One consumer holds a lease stored in the database, so two replicas never call `getUpdates` at the same time.
 - Webhook mode is optional and requires `secret_token`. Without it the process refuses to start.
 - `callback_data` carries only an opaque 16-byte token that is looked up in the database.
@@ -40,7 +40,7 @@ The stack review compared four Go libraries on 2026-12-24:
 - An update is marked as done in the transaction that makes its changes, and only by the holder of the lease. A process that loses the lease in the middle changes nothing. What the bot answers comes after that transaction and can be lost.
 - A process that stops gives the lease back. After a crash, updates wait up to 30 seconds; Telegram keeps them for a day.
 - After 5 days without an update the position is forgotten, because Telegram may continue with a lower number after a week.
-- The adapter calls the Bot API with `net/http`, not with `go-telegram/bot`: the library keeps the position in memory, and the lease needs it in the database. Whether the library is used for sending is open until EXC-212.
+- The adapter calls the Bot API with `net/http`, not with `go-telegram/bot`: the library keeps the position in memory, and the lease needs it in the database. Sending does not use it either (EXC-212): it needs four methods, and the notifier, not the adapter, decides about retries.
 - Webhook mode is not built yet.
 
 **Account linking, as built with EXC-214.** The details are proposed.
@@ -51,6 +51,15 @@ The stack review compared four Go libraries on 2026-12-24:
 - The number `from.id` identifies an account. The username is kept for people to read and is never compared.
 - Unlinking, with `/unlink` or by deleting the contact method, also cancels pages to the account that wait to be sent.
 - People who are not linked get at most one answer a second, all of them together, so that they cannot use up the messages that the bot may send.
+
+**Sending, as built with EXC-212.** The numbers are proposed until EXC-210 has measured the limits.
+
+- Each chat has a queue, shared by all replicas: a row of the table `send_slot` says when the next message may go. A chat gets one message at a time, the oldest first. Chats do not wait for each other.
+- A private chat gets one message a second, with up to 10 at once after a quiet time. A group or a channel gets one in 4 seconds, with up to 5 at once, so never more than 20 in a minute.
+- `retry_after` stops the chat for that time on every replica.
+- If a process dies during a send, the other messages of that chat wait for up to 15 seconds. The message itself waits for its lease (ADR-0006).
+- Changing an old message counts like sending one. A page to the same chat goes first.
+- The limit of all chats together, 25 messages a second, holds for each process. Answers to a button press and to `/start` go out at once, outside the queue.
 
 **Slack.**
 
@@ -93,9 +102,9 @@ sequenceDiagram
 - Safe with two replicas: no `getUpdates` conflict and no update handled twice (EXC-213).
 - An acknowledgement by a linked user cancels pending steps and records the right person; an unlinked user is refused and the state does not change (EXC-215).
 - A person must press Start and link an account before the bot can page them directly. The on-call API warns when someone with a shift in the next 24 hours has no verified paging channel.
-- `go-telegram/bot` has one main maintainer. The adapter stays behind the notifier interface so the library can be replaced.
+- The project follows changes of the Bot API itself for the methods it uses. The adapter stays behind the notifier interface, so a library can still take its place.
 - `slack-go/slack` is 0.x and has breaking changes between minor versions; upgrades are deliberate.
-- Per-chat queues add delay during a storm. The rate limit is measured in the spike and written down.
+- Per-chat queues add delay during a storm: 100 messages to one group take more than 6 minutes. A page to a person does not wait for the group, but a page that a step sends to that group does. Grouping alerts (M1b) is the remedy. The rate limit is measured in the spike and written down.
 
 ## Alternatives considered
 

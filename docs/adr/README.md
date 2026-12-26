@@ -42,7 +42,7 @@ Twenty-five decisions are written up. All are dated 2026-12-24 except ADR-0011, 
 | [0015](0015-package-structure-and-dependency-rules.md) | Package structure and dependency rules | Modular monolith; pure core packages; import lint in CI | EXC-110 | M0 |
 | [0016](0016-expression-language-and-sandbox.md) | Expression language and sandbox | CEL with cost limits for mapping and routing; no user-written message templates | EXC-156 | M1a |
 | [0017](0017-message-rendering-and-escaping.md) | Message rendering and per-channel escaping | Messages stored without markup; one function per channel escapes them; payload text is marked as foreign | EXC-216 | M1a |
-| [0018](0018-chat-model-telegram-and-slack.md) | Chat model: Telegram and Slack | `go-telegram/bot`; long polling with a lease; Slack Socket Mode | EXC-210 | M1a |
+| [0018](0018-chat-model-telegram-and-slack.md) | Chat model: Telegram and Slack | Bot API over `net/http`; long polling with a lease; a queue per chat; Slack Socket Mode | EXC-210 | M1a |
 | [0020](0020-secret-and-token-management.md) | Secret and token management | Envelope encryption; tokens stored as hashes | EXC-100 | M0 |
 | [0025](0025-terraform-provider.md) | Terraform provider | Hand-written on `terraform-plugin-framework`; spec drift test | EXC-740 | M3 |
 | [0029](0029-license-and-contribution-terms.md) | License and contribution terms | Apache-2.0, DCO 1.1, no CLA, docs under CC BY 4.0 | EXC-016, EXC-073 | M0 |
