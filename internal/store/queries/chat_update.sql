@@ -22,3 +22,19 @@ WHERE organization_id = $1 AND provider = $2 AND bot_id = $3 AND holder = $4 AND
 -- name: ReleaseChatUpdates :exec
 UPDATE chat_update_lease SET lease_expires_at = $5
 WHERE organization_id = $1 AND provider = $2 AND bot_id = $3 AND holder = $4;
+
+-- Remembers an update of the webhook. No row means that it is done: this is
+-- part of the transaction that does it, or it was read before the webhook was
+-- turned on.
+-- name: InsertChatUpdate :execrows
+INSERT INTO chat_update_done (organization_id, provider, bot_id, update_id, received_at)
+SELECT @organization_id, @provider, @bot_id, @update_id, @received_at
+WHERE NOT EXISTS (
+    SELECT FROM chat_update_lease AS l
+    WHERE l.organization_id = @organization_id AND l.provider = @provider AND l.bot_id = @bot_id
+      AND l.next_update_id > @update_id AND l.last_update_at >= @forget_before)
+ON CONFLICT DO NOTHING;
+
+-- name: ForgetChatUpdates :exec
+DELETE FROM chat_update_done
+WHERE organization_id = @organization_id AND provider = @provider AND bot_id = @bot_id AND received_at < @forget_before;

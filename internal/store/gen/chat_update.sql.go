@@ -84,6 +84,65 @@ func (q *Queries) ClaimChatUpdates(ctx context.Context, arg ClaimChatUpdatesPara
 	return next_update_id, err
 }
 
+const forgetChatUpdates = `-- name: ForgetChatUpdates :exec
+DELETE FROM chat_update_done
+WHERE organization_id = $1 AND provider = $2 AND bot_id = $3 AND received_at < $4
+`
+
+type ForgetChatUpdatesParams struct {
+	OrganizationID string
+	Provider       string
+	BotID          string
+	ForgetBefore   time.Time
+}
+
+func (q *Queries) ForgetChatUpdates(ctx context.Context, arg ForgetChatUpdatesParams) error {
+	_, err := q.db.Exec(ctx, forgetChatUpdates,
+		arg.OrganizationID,
+		arg.Provider,
+		arg.BotID,
+		arg.ForgetBefore,
+	)
+	return err
+}
+
+const insertChatUpdate = `-- name: InsertChatUpdate :execrows
+INSERT INTO chat_update_done (organization_id, provider, bot_id, update_id, received_at)
+SELECT $1, $2, $3, $4, $5
+WHERE NOT EXISTS (
+    SELECT FROM chat_update_lease AS l
+    WHERE l.organization_id = $1 AND l.provider = $2 AND l.bot_id = $3
+      AND l.next_update_id > $4 AND l.last_update_at >= $6)
+ON CONFLICT DO NOTHING
+`
+
+type InsertChatUpdateParams struct {
+	OrganizationID string
+	Provider       string
+	BotID          string
+	UpdateID       int64
+	ReceivedAt     time.Time
+	ForgetBefore   time.Time
+}
+
+// Remembers an update of the webhook. No row means that it is done: this is
+// part of the transaction that does it, or it was read before the webhook was
+// turned on.
+func (q *Queries) InsertChatUpdate(ctx context.Context, arg InsertChatUpdateParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertChatUpdate,
+		arg.OrganizationID,
+		arg.Provider,
+		arg.BotID,
+		arg.UpdateID,
+		arg.ReceivedAt,
+		arg.ForgetBefore,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const releaseChatUpdates = `-- name: ReleaseChatUpdates :exec
 UPDATE chat_update_lease SET lease_expires_at = $5
 WHERE organization_id = $1 AND provider = $2 AND bot_id = $3 AND holder = $4

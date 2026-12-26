@@ -6,12 +6,16 @@
 package faketelegram
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -65,7 +69,15 @@ type Server struct {
 	lastRead int           // the number of the last update
 	arrived  chan struct{} // closed when an update arrives
 	polling  bool          // somebody waits in getUpdates
+	webhook  webhook
 }
+
+type webhook struct {
+	URL    string `json:"url"`
+	Secret string `json:"secret_token"`
+}
+
+var webhookSecret = regexp.MustCompile(`^[A-Za-z0-9_-]{0,256}$`)
 
 type update struct {
 	id      int
@@ -135,6 +147,48 @@ func (s *Server) Update(content map[string]any) {
 	s.arrived = make(chan struct{})
 }
 
+// Deliver sends the updates that wait to the webhook, the oldest first, until
+// one is refused, and returns the status of the last answer. The request goes
+// to base, which stands for the proxy in front of the server, for example
+// http://127.0.0.1:8082.
+func (s *Server) Deliver(ctx context.Context, base string) (status int, err error) {
+	for {
+		s.mu.Lock()
+		hook, waiting := s.webhook, slices.Clone(s.updates)
+		s.mu.Unlock()
+		if len(waiting) == 0 {
+			return status, nil
+		}
+		address, err := url.Parse(hook.URL)
+		if err != nil || hook.URL == "" {
+			return 0, errors.New("there is no webhook")
+		}
+		body, err := json.Marshal(waiting[0].content)
+		if err != nil {
+			return 0, err
+		}
+		request, err := http.NewRequestWithContext(ctx, http.MethodPost, base+address.Path, bytes.NewReader(body))
+		if err != nil {
+			return 0, err
+		}
+		request.Header.Set("Content-Type", "application/json")
+		if hook.Secret != "" {
+			request.Header.Set("X-Telegram-Bot-Api-Secret-Token", hook.Secret)
+		}
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			return 0, err
+		}
+		_ = response.Body.Close()
+		if status = response.StatusCode; status/100 != 2 {
+			return status, nil
+		}
+		s.mu.Lock()
+		s.updates = slices.DeleteFunc(s.updates, func(u update) bool { return u.id == waiting[0].id })
+		s.mu.Unlock()
+	}
+}
+
 // Reset forgets all requests and faults.
 func (s *Server) Reset() {
 	s.mu.Lock()
@@ -193,10 +247,14 @@ func (s *Server) getUpdates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
-	if s.polling {
+	if s.polling || s.webhook.URL != "" {
+		reason := "terminated by other getUpdates request"
+		if !s.polling {
+			reason = "can't use getUpdates method while webhook is active"
+		}
 		s.requests = append(s.requests, Request{ReceivedAt: s.clock.Now(), Token: strings.TrimPrefix(r.PathValue("bot"), "bot"), Method: "getUpdates", Status: http.StatusConflict})
 		s.mu.Unlock()
-		status, answer := failure(http.StatusConflict, "Conflict: terminated by other getUpdates request", 0)
+		status, answer := failure(http.StatusConflict, "Conflict: "+reason, 0)
 		writeJSON(w, status, answer)
 		return
 	}
@@ -303,6 +361,17 @@ func (s *Server) answer(method string, body []byte, now time.Time, fault Fault) 
 		return success(map[string]any{
 			"message_id": id, "date": now.Unix(), "chat": map[string]any{"id": m.ChatID, "type": "private"}, "text": shown.Text,
 		})
+	case "setWebhook", "deleteWebhook":
+		var hook webhook
+		if method == "setWebhook" {
+			if json.Unmarshal(body, &hook) != nil || !strings.HasPrefix(hook.URL, "https://") || !webhookSecret.MatchString(hook.Secret) {
+				return failure(http.StatusBadRequest, "Bad Request: bad webhook: an HTTPS URL must be provided for webhook", 0)
+			}
+		}
+		s.mu.Lock()
+		s.webhook = hook
+		s.mu.Unlock()
+		return success(true)
 	case "answerCallbackQuery":
 		var m struct {
 			ID   string `json:"callback_query_id"`

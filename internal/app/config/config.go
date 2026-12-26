@@ -12,11 +12,13 @@ import (
 	"net/mail"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/sonphfs/excubitorhq/internal/app"
+	"github.com/sonphfs/excubitorhq/internal/chat"
 	"github.com/sonphfs/excubitorhq/internal/expr"
 	"github.com/sonphfs/excubitorhq/internal/notify/email"
 	"github.com/sonphfs/excubitorhq/internal/notify/telegram"
@@ -39,6 +41,8 @@ const (
 	TelegramBotToken = "EXCUBITOR_TELEGRAM_BOT_TOKEN" //nolint:gosec // the name of the variable, not a token
 	TelegramChatID   = "EXCUBITOR_TELEGRAM_CHAT_ID"
 	TelegramAPI      = "EXCUBITOR_TELEGRAM_API_URL"
+	WebhookURL       = "EXCUBITOR_TELEGRAM_WEBHOOK_URL"
+	WebhookSecret    = "EXCUBITOR_TELEGRAM_WEBHOOK_SECRET" //nolint:gosec // the name of the variable, not a secret
 	SMTPAddress      = "EXCUBITOR_SMTP_ADDRESS"
 	SMTPSecurity     = "EXCUBITOR_SMTP_SECURITY"
 	SMTPUsername     = "EXCUBITOR_SMTP_USERNAME"
@@ -63,6 +67,8 @@ var Help = "  " + DatabaseURL + "\n    \tPostgreSQL, for example postgres://user
 	"  " + EventRetention + "\n    \tdays to keep received payloads, from 1 to 3650 (default \"90\", role engine).\n    \tOlder ones are deleted for good\n" +
 	"  " + TelegramBotToken + "\n    \ttoken of the Telegram bot (role notifier). The role api needs it to let\n    \tpeople link their accounts\n" +
 	"  " + TelegramChatID + "\n    \tTelegram chat for alerts without an escalation policy (role engine)\n" +
+	"  " + WebhookURL + "\n    \tpublic https address of " + chat.WebhookPath + " on the REST API (role api). With it Telegram\n    \tdelivers what people send to the bot. Without it the server asks Telegram (default)\n" +
+	"  " + WebhookSecret + "\n    \tsecret that Telegram sends with each delivery, 32 to 256 letters, digits, _ and -.\n    \tThe webhook needs it\n" +
 	"  " + SMTPAddress + "\n    \tmail server, for example smtp.example.com:587 (roles engine and notifier).\n    \tWithout it nobody gets a copy of a page by email\n" +
 	"  " + SMTPSecurity + "\n    \tstarttls, tls, or none for a server on the same machine (default \"starttls\")\n" +
 	"  " + SMTPUsername + "\n    \tto sign in at the mail server; empty if it asks for nothing\n" +
@@ -105,6 +111,8 @@ type Config struct {
 	TelegramBotToken string
 	TelegramChatID   string
 	TelegramAPI      string
+	WebhookURL       string // empty for long polling
+	WebhookSecret    string
 	SMTP             email.Settings // without an address there is no email
 	InternalAddress  string
 	LogLevel         slog.Level
@@ -125,6 +133,8 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 		TelegramBotToken: getenv(TelegramBotToken),
 		TelegramChatID:   getenv(TelegramChatID),
 		TelegramAPI:      getenv(TelegramAPI),
+		WebhookURL:       getenv(WebhookURL),
+		WebhookSecret:    getenv(WebhookSecret),
 		InternalAddress:  getenv(InternalAddress),
 	}
 	if c.ListenAddress == "" {
@@ -182,6 +192,7 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 	if u, err := url.Parse(c.TelegramAPI); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
 		problems = append(problems, fmt.Errorf("%s is not an http or https URL", TelegramAPI))
 	}
+	problems = append(problems, checkWebhook(c)...)
 	var wrong []error
 	c.SMTP, wrong = loadSMTP(getenv)
 	problems = append(problems, wrong...)
@@ -216,6 +227,25 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 		problems = append(problems, fmt.Errorf("%s must be json or text", LogFormat))
 	}
 	return c, errors.Join(problems...)
+}
+
+// webhookSecret has what Telegram allows, and a length that nobody guesses.
+var webhookSecret = regexp.MustCompile(`^[A-Za-z0-9_-]{32,256}$`)
+
+// checkWebhook also refuses half of the settings: without the secret anybody
+// could press the buttons of others, and without the address the server
+// would go on asking Telegram.
+func checkWebhook(c Config) (problems []error) {
+	if c.WebhookURL == "" && c.WebhookSecret == "" {
+		return nil
+	}
+	if !webhookSecret.MatchString(c.WebhookSecret) {
+		problems = append(problems, fmt.Errorf("%s needs %s, with 32 to 256 letters, digits, _ and -", WebhookURL, WebhookSecret))
+	}
+	if u, err := url.Parse(c.WebhookURL); err != nil || u.Scheme != "https" || u.Host == "" || !strings.HasSuffix(u.Path, chat.WebhookPath) {
+		problems = append(problems, fmt.Errorf("%s must be an https URL that ends in %s", WebhookURL, chat.WebhookPath))
+	}
+	return problems
 }
 
 func loadSMTP(getenv func(string) string) (s email.Settings, problems []error) {
