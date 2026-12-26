@@ -114,6 +114,13 @@ FUZZTIME ?= 1m
 fuzz:
 	python3 tools/fuzz/fuzz.py run $(FUZZ) $(FUZZTIME) fuzz-report.md
 
+# Compares the schedule calculator with the minute-by-minute oracle on 1,000
+# random schedules over 90 days (EXC-382). They begin with SCHEDULE_SEED.
+.PHONY: schedule-oracle
+SCHEDULE_SEED ?= 1
+schedule-oracle:
+	EXCUBITOR_SCHEDULE_ORACLE=1 EXCUBITOR_SCHEDULE_SEED=$(SCHEDULE_SEED) $(GO) test -count=1 -timeout 14m -v -run '^TestShiftsAgreeWithTheReferenceFor90Days$$' ./internal/schedule
+
 # Quality gate 3 (docs/testing.md): the core packages have at least 90% of
 # their statements covered, and no less than another commit. Reads the profile
 # that "make test" wrote.

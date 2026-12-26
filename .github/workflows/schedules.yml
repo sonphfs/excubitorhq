@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Compares the schedule calculator with the minute-by-minute oracle on 1,000
+# random schedules over 90 days each (backlog task EXC-382): other schedules
+# every night, and the same ones on a pull request that touches the
+# calculator. A failure prints the smallest schedule and its seed.
+name: Schedules
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/schedules.yml
+      - go.mod
+      - internal/schedule/**
+  schedule:
+    - cron: "7 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: schedules-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  oracle:
+    name: Schedule oracle
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Compare the calculator with the oracle
+        # The number of the run times 1,000: no night looks at a schedule of
+        # another one.
+        run: make schedule-oracle ${{ github.event_name != 'pull_request' && format('SCHEDULE_SEED={0}000', github.run_number) || '' }}

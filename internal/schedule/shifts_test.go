@@ -4,6 +4,7 @@ package schedule_test
 
 import (
 	"fmt"
+	"os"
 	"slices"
 	"testing"
 	"time"
@@ -24,16 +25,31 @@ func TestShiftsAgreeWithTheTables(t *testing.T) {
 
 func TestShiftsAgreeWithTheReference(t *testing.T) {
 	t.Parallel()
-	scheduletest.Check(t, 300, func(c scheduletest.Case) error {
-		got, err := schedule.Shifts(c.Schedule, c.From, c.To)
-		if err != nil {
-			return err
-		}
-		if want := scheduletest.Walk(c.Schedule, c.From, c.To); !slices.Equal(got, want) {
-			return fmt.Errorf("got\n  %v\nwant\n  %v", got, want)
-		}
-		return nil
+	scheduletest.Check(t, 300, agrees)
+}
+
+// EXC-382, for the make target schedule-oracle. The oracle is slow, so not
+// every run of the tests has the time.
+func TestShiftsAgreeWithTheReferenceFor90Days(t *testing.T) {
+	if os.Getenv("EXCUBITOR_SCHEDULE_ORACLE") == "" {
+		t.Skip("EXCUBITOR_SCHEDULE_ORACLE is not set")
+	}
+	scheduletest.Check(t, 1000, func(c scheduletest.Case) error {
+		c.To = c.From.AddDate(0, 0, 90)
+		return agrees(c)
 	})
+}
+
+// agrees compares the calculator with the oracle, minute by minute.
+func agrees(c scheduletest.Case) error {
+	got, err := schedule.Shifts(c.Schedule, c.From, c.To)
+	if err != nil {
+		return err
+	}
+	if want := scheduletest.Walk(c.Schedule, c.From, c.To); !slices.Equal(got, want) {
+		return fmt.Errorf("got\n  %v\nwant\n  %v", got, want)
+	}
+	return nil
 }
 
 func TestShiftsRefuses(t *testing.T) {
