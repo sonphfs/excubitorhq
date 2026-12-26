@@ -14,12 +14,15 @@ import (
 )
 
 // The limits of a condition. What it sees is small, and many of them can run
-// for one alert, so they are far below those of a mapping.
+// for one alert, so their cost is far below that of a mapping, and keeps them
+// short. The time allows for a machine that is overloaded, where a condition
+// waits longer than it works: with too little of it an alert goes to the
+// wrong people.
 const (
 	// MaxCondition is the length of a condition in characters.
 	MaxCondition     = 2000
 	maxConditionCost = 200_000
-	maxConditionTime = 50 * time.Millisecond
+	maxConditionTime = 500 * time.Millisecond
 )
 
 // conditions is what a condition can use: the variables, and functions that

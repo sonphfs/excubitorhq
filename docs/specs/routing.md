@@ -46,7 +46,7 @@ A condition is a CEL expression that is true or false ([ADR-0016](../adr/0016-ex
 | --- | --- | --- |
 | A label is missing | A condition that needs it is not met, whatever it compares: `labels.env != "prod"` is not met by an alert without `env`. For such an alert write `!("env" in labels) \|\| labels.env != "prod"` | Proposed |
 | Any other error | The condition is not met, and the server logs the number of the route. The next routes and the default route remain | Proposed |
-| Limits | 2,000 characters. 200,000 units of cost and 50 milliseconds for one condition, 1 second for all of an alert | Proposed |
+| Limits | 2,000 characters. 200,000 units of cost and 500 milliseconds for one condition, 1 second for all of an alert | Proposed |
 
 ## Working hours
 

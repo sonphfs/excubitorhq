@@ -4,6 +4,7 @@ package expr
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -68,6 +69,26 @@ func TestConditionsThatAreRefused(t *testing.T) {
 		_, err := CompileCondition(condition)
 		if mistake, ok := errors.AsType[*CompileError](err); !ok || !strings.Contains(mistake.Reason, reason) {
 			t.Errorf("%.60s: got %.200v, want %q", condition, err, reason)
+		}
+	}
+}
+
+// On a machine that is overloaded the time can be over before a condition
+// has begun. One that comes to a result has a result.
+func TestAConditionThatIsLateCounts(t *testing.T) {
+	t.Parallel()
+	for condition, want := range map[string]string{
+		`working_hours`: "true <nil>",
+		`labels.exists(name, labels[name] == "db")`: "false " + errTooMuchWork.Error(),
+	} {
+		c, err := CompileCondition(condition)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.maxTime = 1
+		met, err := c.Met(t.Context(), Facts{WorkingHours: true, Labels: map[string]string{"team": "db"}})
+		if got := fmt.Sprint(met, " ", err); got != want {
+			t.Errorf("%s: %s, want %s", condition, got, want)
 		}
 	}
 }
