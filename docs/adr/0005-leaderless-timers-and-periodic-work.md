@@ -62,7 +62,7 @@ sequenceDiagram
 - Timers are ordinary rows, so tests can advance a fake clock and check each escalation step (see [ADR-0012](0012-time-source-and-simulated-time.md) for the clock source).
 - The 1-second scan is a constant load on the database, even when nothing is due. With 1,000 pending timers and none of them due, the query itself took under 0.1 ms on a laptop, with a database in memory. The load on a real installation is not measured.
 - One replica executed 1,000 timers that fell due together in 0.8 seconds, on the same laptop. They run one after the other, and a second replica shares the work.
-- A replica whose machine disappears from the network without closing its connections keeps its lock until PostgreSQL gives up the connection. TCP keepalive for this is task EXC-361.
+- A replica whose machine disappears from the network, or that hangs, keeps its locks until PostgreSQL ends its transaction. That happens after 5 seconds without a statement, or when TCP keepalive finds the other side gone, after about 10 seconds (EXC-361, [ADR-0011](0011-listen-notify-pgbouncer-and-connection-budget.md)). What the replica had not committed is undone, and another one does it.
 - The project owns the timer code and its tests.
 
 ## Alternatives considered

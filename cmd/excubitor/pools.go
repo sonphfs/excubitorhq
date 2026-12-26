@@ -28,7 +28,13 @@ var budgets = map[app.Role]budget{
 	app.API:      {pool: 6, statementTimeout: 10 * time.Second},
 }
 
+// transactionPause bounds how long a replica that hangs keeps the timers, the
+// messages and the locks of its open transactions from the others.
+const transactionPause = 5 * time.Second
+
 func poolOptions(name app.Role, c config.Config) db.Options {
 	b := budgets[name]
-	return db.Options{Name: string(name), MaxConns: b.pool, StatementTimeout: b.statementTimeout, PollOnly: c.DatabasePollOnly}
+	return db.Options{
+		Name: string(name), MaxConns: b.pool, StatementTimeout: b.statementTimeout, TransactionPause: transactionPause, PollOnly: c.DatabasePollOnly,
+	}
 }

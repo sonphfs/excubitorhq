@@ -210,6 +210,7 @@ This is the first table of hot path metrics. Task EXC-267 implemented every row,
 | Metric | Type | Labels | What it measures | Bucket set |
 | --- | --- | --- | --- | --- |
 | `excubitor_chat_refused_actions_total` | counter | `reason` | Presses of a button that changed nothing, because of who pressed it or because the button is unknown (EXC-215) | |
+| `excubitor_chat_lease_held` | gauge, 0 or 1 | none | 1 in the process that asks Telegram for updates (EXC-361). The sum over all processes is 1, or 0 for a few seconds while another one takes over. A process that takes updates through the webhook does not have it | |
 
 ### Common to every role
 
@@ -228,7 +229,6 @@ These metrics are required by other backlog tasks. Their names are reserved here
 | `excubitor_channel_fallback_total` with `channel`: times a notification moved to a fallback channel; the label is the channel that failed. There is no fallback channel before personal notification rules exist | EXC-486, EXC-487 | M1c |
 | `excubitor_canary_runs_total` with `result`, `excubitor_canary_last_success_timestamp_seconds` | EXC-355 (SLI 5) | M1b |
 | `excubitor_deadman_configured` (0 or 1) | EXC-355: a missing dead-man configuration is visible as a metric | M1b |
-| `excubitor_chat_lease_held` (0 or 1 per process) | EXC-361: who holds the Telegram lease, without a label per replica | M1b |
 | `excubitor_clock_skew_seconds` | EXC-544: process clock compared with PostgreSQL time | M1c |
 
 ## Logs

@@ -84,6 +84,34 @@ func (q *Queries) ClaimChatUpdates(ctx context.Context, arg ClaimChatUpdatesPara
 	return next_update_id, err
 }
 
+const extendChatUpdates = `-- name: ExtendChatUpdates :execrows
+UPDATE chat_update_lease SET lease_expires_at = $5
+WHERE organization_id = $1 AND provider = $2 AND bot_id = $3 AND holder = $4
+`
+
+type ExtendChatUpdatesParams struct {
+	OrganizationID string
+	Provider       string
+	BotID          string
+	Holder         string
+	LeaseExpiresAt time.Time
+}
+
+// No row means that another process has taken over.
+func (q *Queries) ExtendChatUpdates(ctx context.Context, arg ExtendChatUpdatesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, extendChatUpdates,
+		arg.OrganizationID,
+		arg.Provider,
+		arg.BotID,
+		arg.Holder,
+		arg.LeaseExpiresAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const forgetChatUpdates = `-- name: ForgetChatUpdates :exec
 DELETE FROM chat_update_done
 WHERE organization_id = $1 AND provider = $2 AND bot_id = $3 AND received_at < $4

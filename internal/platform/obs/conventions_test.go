@@ -38,6 +38,7 @@ func allRoles(t *testing.T) *Metrics {
 	m.PoolAcquire("ingest")(time.Millisecond)
 	m.SetPartitions(true, 2)
 	m.ChatRefusals()("not_linked")
+	m.ChatLease()(true)
 	m.Ingest().Answered(SourceGeneric, 202, time.Millisecond)
 	m.Ingest().Rejected(RejectedTooLarge)
 	m.Ingest().Committed(1)
@@ -213,6 +214,24 @@ func TestAProcessReportsItsRolesOnly(t *testing.T) {
 	if body := scrape(m); !strings.Contains(body, "excubitor_inbox_partition_missing 1\n") || !strings.Contains(body, "excubitor_inbox_overdue_partitions 2\n") {
 		t.Errorf("no partitions in\n%s", body)
 	}
+}
+
+func TestTheLeaseOfTheChat(t *testing.T) {
+	m := NewMetrics()
+	if strings.Contains(scrape(m), "excubitor_chat_lease_held") {
+		t.Error("a process that cannot read chat updates reports the lease")
+	}
+	held := m.ChatLease()
+	for _, step := range []struct {
+		held bool
+		want string
+	}{{false, "0"}, {true, "1"}, {false, "0"}} {
+		held(step.held)
+		if body := scrape(m); !strings.Contains(body, "excubitor_chat_lease_held "+step.want+"\n") {
+			t.Errorf("held %t: no value %s in\n%s", step.held, step.want, body)
+		}
+	}
+	m.ChatLease() // the role starts again
 }
 
 // A role that starts again keeps its counters, and code without metrics

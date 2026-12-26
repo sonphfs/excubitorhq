@@ -173,6 +173,7 @@ In transaction mode PgBouncer gives every transaction another connection. Set `E
 
 - The loops look for work once a second and are not woken in between. An alert can reach Telegram up to about 2 seconds later than without PgBouncer.
 - The server cannot set its limits for a statement ([below](#connections-to-postgresql)). Set it yourself: `ALTER ROLE excubitor SET statement_timeout = '10s'`.
+- For the same reason, set `ALTER ROLE excubitor SET idle_in_transaction_session_timeout = '5s'`. Without it a server that hangs can keep its timers and messages from the other replicas. PgBouncer finds dead servers with its own settings `tcp_keepalive` and `tcp_keepidle`.
 
 `excubitor migrate` needs a direct connection to PostgreSQL. It limits how long it waits for a lock, with a setting that PgBouncer refuses.
 
@@ -186,6 +187,8 @@ Each role has its own connections and its own limit for a statement, so a slow q
 | `engine` | 6 | 10 s |
 | `notifier` | 4 | 5 s |
 | `api` | 6 | 10 s |
+
+A transaction that does nothing for 5 seconds is ended, and a connection whose other side is gone after about 10 seconds. So a replica that hangs or loses its network does not hold up the others. PostgreSQL then logs `terminating connection due to idle-in-transaction timeout`.
 
 Plan for one replica more than you run, because during an upgrade the old and the new one can overlap:
 

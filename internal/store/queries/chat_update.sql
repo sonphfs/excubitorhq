@@ -12,6 +12,11 @@ SET holder = excluded.holder, lease_expires_at = excluded.lease_expires_at,
 WHERE l.holder = excluded.holder OR l.lease_expires_at <= @present
 RETURNING next_update_id;
 
+-- No row means that another process has taken over.
+-- name: ExtendChatUpdates :execrows
+UPDATE chat_update_lease SET lease_expires_at = $5
+WHERE organization_id = $1 AND provider = $2 AND bot_id = $3 AND holder = $4;
+
 -- Marks an update as done. No row means that it is done already, or that
 -- another process has taken over.
 -- name: AcceptChatUpdate :execrows

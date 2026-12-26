@@ -3,6 +3,7 @@
 package db_test
 
 import (
+	"context"
 	"slices"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/platform/db"
 	"github.com/sonphfs/excubitorhq/internal/platform/db/dbtest"
 )
@@ -82,5 +84,58 @@ func TestAPartitionIsLeftToTheReplicaAtWork(t *testing.T) {
 	}
 	if state := maintain(t, pool, later); !slices.Equal(state.Dropped, []string{"alert_event_p20270103"}) {
 		t.Errorf("%+v", state)
+	}
+}
+
+// EXC-361: the network of a replica is cut in the middle of its work, and
+// PostgreSQL hears nothing of it.
+func TestAReplicaWithoutNetworkLosesItsLock(t *testing.T) {
+	t.Parallel()
+	databaseURL := dbtest.New(t)
+	link, throughLink := dbtest.NewLink(t, databaseURL)
+	cut, err := db.Open(t.Context(), throughLink, db.Options{Name: "cut", MaxConns: 1, StatementTimeout: 30 * time.Second, TransactionPause: 300 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cut.Close)
+	other := dbtest.Open(t, databaseURL)
+	took := func() bool {
+		alone, err := db.Alone(t.Context(), other, "work", func(pgx.Tx) error { return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return alone
+	}
+	if _, err := cut.Exec(t.Context(), "CREATE TABLE done (by text)"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Alone(t.Context(), cut, "work", func(tx pgx.Tx) error {
+		if _, err := tx.Exec(t.Context(), "INSERT INTO done VALUES ('the first')"); err != nil {
+			return err
+		}
+		if took() {
+			t.Error("two replicas have the lock")
+		}
+		link.Cut()
+		system := clock.NewSystem()
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+		for !took() {
+			if system.Sleep(ctx, 20*time.Millisecond) != nil {
+				t.Fatal("nobody else gets the lock")
+			}
+		}
+		link.Restore()
+		return nil
+	})
+	if err == nil {
+		t.Error("the replica believes that its work is stored")
+	}
+	var count int
+	if err := other.QueryRow(t.Context(), "SELECT count(*) FROM done").Scan(&count); err != nil || count != 0 {
+		t.Errorf("%d rows of the replica that was cut off, %v", count, err)
+	}
+	if _, err := cut.Exec(t.Context(), "SELECT 1"); err != nil {
+		t.Errorf("the replica does not come back: %v", err)
 	}
 }

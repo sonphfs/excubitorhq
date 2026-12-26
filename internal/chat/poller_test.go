@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -174,7 +175,9 @@ func TestAReaderThatDisappears(t *testing.T) {
 	tick(first)
 	c.Advance(leaseTime - time.Second)
 	tick(second) // too early
-	tick(first)
+	if err := first.tick(t.Context(), c.Now()); err != nil && !errors.Is(err, errLeaseLost) {
+		t.Fatal(err)
+	}
 	if want := []string{"10", "11", "12"}; !slices.Equal(got.all(), want) {
 		t.Errorf("handled %q, want %q", got.all(), want)
 	}
@@ -217,4 +220,84 @@ func TestAnUpdateThatFailsIsTriedAgain(t *testing.T) {
 	if want := []string{"10", "11"}; !slices.Equal(got.all(), want) {
 		t.Errorf("handled %q, want %q", got.all(), want)
 	}
+}
+
+// EXC-361: the reader loses the database, but not Telegram, while it waits
+// for updates.
+func TestAReaderWithoutDatabaseLosesTheLease(t *testing.T) {
+	t.Parallel()
+	databaseURL, c := dbtest.New(t), clock.NewFake(start)
+	link, throughLink := dbtest.NewLink(t, databaseURL)
+	pool := dbtest.Open(t, databaseURL)
+	s := store.New(pool)
+	if err := s.EnsureDefault(t.Context(), "generic", start); err != nil {
+		t.Fatal(err)
+	}
+	var got record
+	waiting := make(chan struct{})
+	first := newPoller(t, store.New(dbtest.Open(t, throughLink)), c, nil, &got)
+	first.Source = waitingSource(func(ctx context.Context) ([]telegram.Update, error) {
+		close(waiting)
+		<-ctx.Done()
+		return updates(10), nil // arrives all the same
+	})
+	second := newPoller(t, s, c, source(func(next int64) ([]telegram.Update, error) { return updates(max(next, 10)), nil }), &got)
+	var held [2]atomic.Bool
+	first.Held, second.Held = held[0].Store, held[1].Store
+	take := func() {
+		t.Helper()
+		if err := second.tick(t.Context(), c.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ended := make(chan error)
+	go func() { ended <- first.tick(t.Context(), start) }()
+	<-waiting
+	// While the database is there, one long wait for updates keeps the lease.
+	expires := func() (at time.Time) {
+		t.Helper()
+		if err := pool.QueryRow(t.Context(), "SELECT lease_expires_at FROM chat_update_lease").Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	for range 2 * leaseTime / renewInterval {
+		before := expires()
+		c.BlockUntil(2)
+		c.Advance(renewInterval)
+		for !expires().After(before) {
+			if clock.NewSystem().Sleep(t.Context(), time.Millisecond) != nil {
+				t.Fatal("the lease is not extended")
+			}
+		}
+	}
+	take()
+	if !held[0].Load() || held[1].Load() || len(got.all()) != 0 {
+		t.Fatalf("the first reader has the lease: %t, the second: %t; handled %q", held[0].Load(), held[1].Load(), got.all())
+	}
+
+	link.Cut()
+	c.Advance(leaseTime)
+	if err := <-ended; !errors.Is(err, errLeaseLost) {
+		t.Errorf("the first reader ends with %v", err)
+	}
+	take()
+	link.Restore()
+	if held[0].Load() || !held[1].Load() {
+		t.Errorf("the first reader has the lease: %t, the second: %t", held[0].Load(), held[1].Load())
+	}
+	if err := first.tick(t.Context(), c.Now()); err != nil { // finds the second at work
+		t.Error(err)
+	}
+	take()
+	if want := []string{"10", "11"}; !slices.Equal(got.all(), want) {
+		t.Errorf("handled %q, want %q", got.all(), want)
+	}
+}
+
+type waitingSource func(ctx context.Context) ([]telegram.Update, error)
+
+func (s waitingSource) Updates(ctx context.Context, _ int64) ([]telegram.Update, error) {
+	return s(ctx)
 }
