@@ -86,7 +86,7 @@ Excubitor has six differentiators; the first two are the main reasons to choose 
 
 - **Excubitor:** ack, resolve, snooze, shift swap and declare an incident directly in Telegram; each incident has its own topic in the team's supergroup.
 - **Existing systems:** none of the systems surveyed coordinates incidents in Telegram. GoAlert does not support it ([request open since November 2025](https://github.com/target/goalert/issues/4435)); OneUptime and Keep only send one way; Grafana Cloud IRM and IncidentRelay have ack buttons for alerts but stop there; PagerDuty, incident.io, Rootly, FireHydrant and Better Stack do not have it in their integration catalogs.
-- **Requirements that must hold:** B6, UC-02, C1, C3. Criterion: every ChatOps action available on Slack is also available on Telegram.
+- **Requirements that must hold:** B6, UC-02, C1, C3. Criterion: N3, checked with the [table of ChatOps actions](docs/specs/chatops.md).
 
 ### 3. Paging does not depend on the rest of the system
 

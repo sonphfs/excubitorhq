@@ -127,7 +127,7 @@ Release: "B6 (Telegram, email)" is a Must at M1a and "B6 (Slack)" a Must at M1b.
 - Telegram and Slack are two-way: the message carries ack, resolve and snooze buttons, and the message is updated after the action. A button press counts only when the chat account is linked and permitted (N9).
 - Email is one-way. It delivers the page and carries no button. This is **Proposed**: see the table below.
 - Email does not count as a verified paging channel (EXC-178).
-- "Equal footing" is checked from M1b by one parity suite that runs on both adapters (EXC-321). At M1a there is one chat adapter and nothing to compare.
+- "Equal footing" is checked from M1b by one parity suite that runs on both adapters (EXC-321), over the [actions of each release](chatops.md). At M1a there is one chat adapter and nothing to compare.
 - Message content is built by per-channel functions; that is N17 and has its own criteria in [requirements-n8-n25.md](requirements-n8-n25.md).
 
 | Topic | Source A | Source B | Followed here |

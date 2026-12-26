@@ -364,4 +364,4 @@ Proposed length limits. They are counted in characters of the text that people s
 | Whether the event counter in a sent message is refreshed while the group stays firing | No; it is refreshed only when the message is edited for a state change, to stay inside the rate limit | EXC-210 measures the rate limit |
 | Where a refused attempt is recorded | Log line and metric, not the event log of the alert group | EXC-215 |
 | Who may act on an alert group | Members of the owning team, people whom the group has paged, and admins | EXC-228 |
-| Slack messages and the action matrix per release | Not part of this page | EXC-315 (M1b) |
+| Slack messages and the action matrix per release | On their own page, [ChatOps actions and Slack messages](chatops.md) | EXC-315 (M1b) |
