@@ -58,6 +58,7 @@ The CI workflow [ci.yml](../.github/workflows/ci.yml) (EXC-063) calls the same M
 | `make lint test build` | The three required checks of a pull request, in order. On a clean machine this produces a binary that prints its version. `make lint` needs golangci-lint; `make lint-test` proves that its rules catch wrong samples | EXC-060, EXC-063, EXC-064 |
 | `make check` | Part of the `lint` check. Every source file in git has the line `SPDX-License-Identifier: Apache-2.0` near its top, and every link between Markdown files leads to a file and a heading in git. Links to other sites are not opened. No SQL reads the clock of the database, and every query stays inside one organization ([store.md](store.md)). Every row of the [escalation decision table](specs/escalation-decision-table.md) links to a test that names the row. It lists the quarantined tests and enforces their limits ([flaky test policy](#flaky-test-policy)). Needs Python 3. `python3 tools/check/links.py --local` also checks files that are not in git | EXC-069, EXC-076, EXC-114, EXC-116, EXC-266, EXC-380 |
 | `make test-escalation` | The state machine of an escalation: more than 60 scenarios, and random sequences of events that check that nobody is paged after an acknowledgement and that no group is left without a next step. Fails after 5 seconds. Needs `EXCUBITOR_TEST_DATABASE_URL` | EXC-384 |
+| `make coverage` | Quality gate 3, after `make test`: the coverage of the [core packages](#flaky-test-policy) is at least 90% and no less than on `origin/main`, or on another commit with `BASE=v0.3.0`. Part of the `test` check. Needs Python 3 | EXC-396 |
 | `make smoke` | The [end-to-end smoke test](#end-to-end-smoke-test-exc-268). Needs Go and Docker, and takes about three minutes | EXC-268 |
 | `go test -race -shuffle=on ./...` | What the `test` check runs: the race detector on, test order randomized, with a coverage report per package | EXC-063 |
 | `EXCUBITOR_TEST_MEASURE=1 go test -count=1 -v -run MeasureIngest ./cmd/excubitor` | Prints how long an alert waits for its 202. Proves nothing, so CI does not run it. Needs `EXCUBITOR_TEST_DATABASE_URL` with a database on a disk, not in memory. Without `-count=1`, Go repeats the last answer | EXC-152 |
@@ -209,7 +210,7 @@ A change is not complete without the test that proves it. The rule applies to ma
 
 Further rules:
 
-- Coverage is reported per package (EXC-063). The threshold for the core packages, at least 90% and not below the main branch, is quality gate 3 and is enforced from M1b (EXC-396). No global threshold is set.
+- Coverage is reported per package (EXC-063). The threshold for the core packages, at least 90% and not below the main branch, is quality gate 3 and is enforced by the `test` check (EXC-396). A package counts only what its own tests cover without a database. No global threshold is set.
 - Test names, test data and fixtures are in English and contain no real personal data. Migration fixtures pass an anonymization check before they are committed (EXC-052, EXC-053).
 - A pull request that only changes documents needs no test, but must keep the link check green once it exists (EXC-076).
 - The reviewer checks that the test would fail without the change. The pull request description says how to verify it, in the "How to verify" section.
@@ -245,7 +246,7 @@ Gates 8 to 10 are design targets until measured. If the job with 1 vCPU and 512 
 | --- | --- | --- | --- |
 | 1 | [postgres.yml](../.github/workflows/postgres.yml), on every pull request and on `main` | EXC-063, EXC-380 | Runs |
 | 2 | Nightly fuzz job | EXC-392, EXC-393 | No test yet |
-| 3 | Coverage check in CI | EXC-396 | Coverage is printed, not enforced |
+| 3 | `make coverage` in [ci.yml](../.github/workflows/ci.yml), on every pull request and on `main`; for a release also against the tag of the previous one | EXC-396 | Runs |
 | 4 | Nightly job | EXC-388 | No nightly job. A smaller test runs on every pull request (`alpha_test.go`) |
 | 5 | Importer tests | EXC-345 | No importer yet |
 | 6 | Upgrade test, on every pull request with a migration | EXC-271, EXC-411 | Waits for the first release |

@@ -76,6 +76,7 @@ check:
 	python3 tools/check/ddl.py
 	python3 tools/check/quarantine_test.py
 	python3 tools/check/quarantine.py
+	python3 tools/check/coverage_test.py
 	python3 tools/criticality/report_test.py
 	python3 tools/release/trains_test.py
 	python3 tools/release/trains.py --check
@@ -103,6 +104,14 @@ test:
 test-escalation:
 	$(GO) test -count=1 -timeout 5s ./internal/escalation
 	$(GO) test -count=1 -timeout 5s -run '^TestEscalation' ./internal/store
+
+# Quality gate 3 (docs/testing.md): the core packages have at least 90% of
+# their statements covered, and no less than another commit. Reads the profile
+# that "make test" wrote.
+.PHONY: coverage
+BASE ?= origin/main
+coverage:
+	python3 tools/check/coverage.py coverage.out $(BASE)
 
 # The development environment (docs/development.md). Needs Docker.
 dev-up dev-sample dev-logs dev-test dev-down dev-reset:
