@@ -6,6 +6,7 @@
 package faketelegram
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -27,7 +28,7 @@ type Request struct {
 	Status     int             `json:"status"` // the answer; 0 if there was none
 }
 
-// Fault changes the answer to the next requests.
+// Fault changes the answer to the next requests, except for getUpdates.
 type Fault struct {
 	// Times is how many requests the fault applies to. 0 means 1.
 	Times int `json:"times"`
@@ -56,14 +57,25 @@ type Server struct {
 	requests []Request
 	faults   []Fault
 	lastID   int
+	updates  []update
+	lastRead int           // the number of the last update
+	arrived  chan struct{} // closed when an update arrives
+	polling  bool          // somebody waits in getUpdates
+}
+
+type update struct {
+	id      int
+	content map[string]any
 }
 
 // New returns a server that takes its timestamps from c.
 func New(c clock.Clock) *Server {
-	s := &Server{clock: c, mux: http.NewServeMux()}
+	s := &Server{clock: c, mux: http.NewServeMux(), arrived: make(chan struct{})}
 	s.mux.HandleFunc("GET /_control/requests", s.listRequests)
 	s.mux.HandleFunc("DELETE /_control/requests", s.reset)
 	s.mux.HandleFunc("POST /_control/faults", s.addFault)
+	s.mux.HandleFunc("POST /_control/messages", s.addMessage)
+	s.mux.HandleFunc("POST /{bot}/getUpdates", s.getUpdates)
 	s.mux.HandleFunc("POST /{bot}/{method}", s.call)
 	return s
 }
@@ -73,7 +85,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mux.ServeHTTP(w, r)
 }
 
-// Requests returns the calls received so far, oldest first.
+// Requests returns the calls received so far, oldest first. Of getUpdates it
+// has only those that failed.
 func (s *Server) Requests() []Request {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -87,6 +100,26 @@ func (s *Server) Inject(f Fault) {
 	for range max(f.Times, 1) {
 		s.faults = append(s.faults, f)
 	}
+}
+
+// Write sends a private message to the bot, as the person with this ID.
+func (s *Server) Write(from int64, username, text string) {
+	person := map[string]any{"id": from, "is_bot": false, "first_name": "Somebody", "username": username}
+	s.Update(map[string]any{"message": map[string]any{
+		"message_id": 1, "date": s.clock.Now().Unix(), "from": person, "text": text,
+		"chat": map[string]any{"id": from, "type": "private"},
+	}})
+}
+
+// Update hands any update to the bot. Its number is added.
+func (s *Server) Update(content map[string]any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lastRead++
+	content["update_id"] = s.lastRead
+	s.updates = append(s.updates, update{s.lastRead, content})
+	close(s.arrived)
+	s.arrived = make(chan struct{})
 }
 
 // Reset forgets all requests and faults.
@@ -132,6 +165,70 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, status, answer)
+}
+
+// getUpdates waits for an update like Telegram, and like Telegram it lets
+// only one caller wait.
+func (s *Server) getUpdates(w http.ResponseWriter, r *http.Request) {
+	var parameters struct {
+		Offset  int `json:"offset"`
+		Limit   int `json:"limit"`
+		Timeout int `json:"timeout"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&parameters); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	s.mu.Lock()
+	if s.polling {
+		s.requests = append(s.requests, Request{ReceivedAt: s.clock.Now(), Token: strings.TrimPrefix(r.PathValue("bot"), "bot"), Method: "getUpdates", Status: http.StatusConflict})
+		s.mu.Unlock()
+		status, answer := failure(http.StatusConflict, "Conflict: terminated by other getUpdates request", 0)
+		writeJSON(w, status, answer)
+		return
+	}
+	s.polling = true
+	s.updates = slices.DeleteFunc(s.updates, func(u update) bool { return u.id < parameters.Offset })
+	arrived, empty := s.arrived, len(s.updates) == 0
+	s.mu.Unlock()
+
+	if empty && parameters.Timeout > 0 {
+		waiting, stop := context.WithCancel(r.Context())
+		go func() {
+			defer stop()
+			_ = s.clock.Sleep(waiting, time.Duration(parameters.Timeout)*time.Second)
+		}()
+		select {
+		case <-arrived:
+		case <-waiting.Done():
+		}
+		stop()
+	}
+	s.mu.Lock()
+	s.polling = false
+	found := []map[string]any{}
+	for _, u := range s.updates[:min(len(s.updates), max(parameters.Limit, 1))] {
+		found = append(found, u.content)
+	}
+	s.mu.Unlock()
+	status, answer := success(found)
+	writeJSON(w, status, answer)
+}
+
+func (s *Server) addMessage(w http.ResponseWriter, r *http.Request) {
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	var m struct {
+		From     int64  `json:"from"`
+		Username string `json:"username"`
+		Text     string `json:"text"`
+	}
+	if err := decoder.Decode(&m); err != nil || m.From <= 0 || m.Text == "" {
+		http.Error(w, "from must be a positive number, and text not empty", http.StatusBadRequest)
+		return
+	}
+	s.Write(m.From, m.Username, m.Text)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) nextFault() Fault {

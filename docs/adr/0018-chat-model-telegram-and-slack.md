@@ -34,6 +34,15 @@ The stack review compared four Go libraries on 2026-12-24:
 - Account linking uses a one-time code or a deep link and is recorded in `chat_identity`. Every callback checks that `from.id` is linked and has permission.
 - Sending uses a queue per chat and honours `retry_after`.
 
+**Long polling, as built with EXC-213.** Proposed until the spike (EXC-210) has run against the real Telegram.
+
+- The table `chat_update_lease` holds the reader of each bot, the end of its lease (30 seconds) and the number of the next update. Every replica with the role `api` tries each second to become the reader.
+- An update is marked as done in the transaction that makes its changes, and only by the holder of the lease. A process that loses the lease in the middle changes nothing. What the bot answers comes after that transaction and can be lost.
+- A process that stops gives the lease back. After a crash, updates wait up to 30 seconds; Telegram keeps them for a day.
+- After 5 days without an update the position is forgotten, because Telegram may continue with a lower number after a week.
+- The adapter calls the Bot API with `net/http`, not with `go-telegram/bot`: the library keeps the position in memory, and the lease needs it in the database. Whether the library is used for sending is open until EXC-212.
+- Webhook mode is not built yet.
+
 **Slack.**
 
 - Library: `slack-go/slack`, pinned. Slack has no official Go SDK.
