@@ -31,6 +31,7 @@ trap 'docker rm --force "$name" >/dev/null 2>&1' EXIT
 docker run --detach --name "$name" --read-only --cap-drop ALL --memory 256m \
 	--health-interval 1s --health-start-period 1ms --health-retries 1 \
 	--env EXCUBITOR_DATABASE_URL=postgres://nobody@127.0.0.1:1/none \
+	--env EXCUBITOR_MASTER_KEY="$(printf %064d 1)" \
 	--env EXCUBITOR_INGEST_TOKEN=a-made-up-token-of-32-characters \
 	--env EXCUBITOR_TELEGRAM_BOT_TOKEN=1:made-up --env EXCUBITOR_TELEGRAM_CHAT_ID=42 \
 	"$image" >/dev/null

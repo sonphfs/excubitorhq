@@ -39,6 +39,9 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// masterKey belongs to every test database.
+var masterKey = strings.Repeat("5a", 32)
+
 const ingestToken = "a-made-up-token-of-32-characters" //nolint:gosec // not a real token
 
 type server struct {
@@ -54,7 +57,7 @@ func startServer(t *testing.T, databaseURL, telegramURL, roles string, settings 
 	t.Helper()
 	command := exec.CommandContext(t.Context(), os.Args[0], "serve", "--roles", roles) //nolint:gosec // this test binary itself
 	command.Env = append(os.Environ(), asProgram+"=1",
-		config.DatabaseURL+"="+databaseURL, config.ListenAddress+"=127.0.0.1:0", config.APIAddress+"=127.0.0.1:0", config.InternalAddress+"=127.0.0.1:0", config.IngestToken+"="+ingestToken,
+		config.DatabaseURL+"="+databaseURL, config.MasterKey+"="+masterKey, config.ListenAddress+"=127.0.0.1:0", config.APIAddress+"=127.0.0.1:0", config.InternalAddress+"=127.0.0.1:0", config.IngestToken+"="+ingestToken,
 		config.TelegramBotToken+"=1:made-up", config.TelegramChatID+"=42", config.TelegramAPI+"="+telegramURL)
 	command.Env = append(command.Env, settings...)
 	stderr, err := command.StderrPipe()

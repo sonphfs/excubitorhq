@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-24. Acceptance is tracked by task EXC-100 (milestone M0), together with [ADR-0030](0030-authentication-in-first-releases.md) on authentication. The project has no code yet.
+Proposed, 2026-12-24. Acceptance is tracked by task EXC-100 (milestone M0), together with [ADR-0030](0030-authentication-in-first-releases.md) on authentication. The encryption is in `internal/platform/secret` (EXC-227), the tokens are in `internal/platform/token` (EXC-153, EXC-226).
 
 ## Context
 
@@ -30,19 +30,19 @@ Editable source: [secret-storage.drawio](../diagrams/secret-storage.drawio).
 **Secrets that must be read back: envelope encryption.**
 
 - Each secret value is encrypted with AES-256-GCM under its own random data key. The data key is encrypted with AES-256-GCM under the master key. The database stores the encrypted data key, the nonces, the ciphertext and the ID of the master key that was used.
-- The master key is 32 bytes and lives outside the database, in an environment variable or a file. `init` generates it into `.env` (EXC-254).
+- The master key is 32 bytes and lives outside the database, in the environment variable `EXCUBITOR_MASTER_KEY`, as 64 hexadecimal digits. `init` generates it into `.env` (EXC-254).
 - Without a usable master key the process does not start. It does not generate one on its own at `serve` time.
-- The additional authenticated data is built from the organization, table, column and row ID. A ciphertext copied to another row fails to decrypt.
-- Nonces come from `crypto/rand`. A data key encrypts one value and is replaced when the value changes.
+- The additional authenticated data is built from the organization and the name of the secret, which are the primary key of its row, and says whether the value or its data key is encrypted. A ciphertext copied to another row fails to decrypt.
+- Nonces come from `crypto/rand` and are stored in front of what they encrypt. A data key encrypts one value and is replaced when the value changes.
 - The API never returns a secret after it is created. A read returns only that a value is set.
 - Secrets are not written to logs, to audit records or, in raw form, to Terraform state (EXC-375, EXC-742).
 
 **Key ID and rotation.**
 
-- Every master key has an ID. Every stored secret records the ID of the key that wraps its data key.
-- The process can load more than one master key at a time: one current key for new writes, and older keys for reading.
+- Every master key has an ID: the first 8 bytes of a SHA-256 of the key. Nobody chooses it, so two keys cannot get the same ID by mistake. Every stored secret records the ID of the key that wraps its data key.
+- The process can load more than one master key at a time: one current key for new writes, and others for reading (`EXCUBITOR_OTHER_MASTER_KEYS`).
 - The command `keys rotate` re-encrypts every data key under the current master key. It does not touch the secret values themselves. When it has finished, no row refers to the old key ID and the old key can be removed from the configuration.
-- The command can be stopped and run again; rows already on the current key are skipped (proposed).
+- The command works in one transaction: it moves every secret or none. Run again, it skips rows that are on the current key.
 - Task EXC-227 is done when a rotation on test data succeeds.
 
 **Tokens that are only compared: prefix and hash.**
@@ -69,7 +69,7 @@ Token types and when they arrive. The prefix strings are proposed; the sources r
 
 **What this ADR does not cover.** Passwords use argon2id ([ADR-0030](0030-authentication-in-first-releases.md)). The opaque token in a chat button and the code that links a chat account are in [ADR-0018](0018-chat-model-telegram-and-slack.md). Signed acknowledge links are in the threat model.
 
-**Data model.** Schema v0 (EXC-103) uses a hash column in place of a token column, and one group of columns per encrypted secret: key ID, encrypted data key, nonce and ciphertext. The test of EXC-229 dumps the database after the test suite and finds no raw token and no raw secret.
+**Data model.** Schema v0 (EXC-103) uses a hash column in place of a token column. All encrypted secrets are in one table, `secret`, with the key ID, the encrypted data key and the ciphertext, so that a rotation cannot miss any. Schema v0 planned a group of columns in each table that has a secret; a rotation would then need a list of these tables. The test of EXC-229 dumps the database after the test suite and finds no raw token and no raw secret.
 
 **Open points.**
 
@@ -84,7 +84,7 @@ Token types and when they arrive. The prefix strings are proposed; the sources r
 - SHA-256 without a salt is enough here because the input is 256 random bits, and it keeps the token check on the ingest path to one indexed read. It would not be enough for passwords, which is why passwords use argon2id.
 - The installation needs two commands, `init` then `up`, instead of one (D29).
 - A token in a URL can still reach a proxy log. The header form is the documented default, and the URL form stays only for sources that need it.
-- A database restored onto a host that has a different master key cannot decrypt its secrets. How the process reports this at start is decided in EXC-227.
+- A database restored onto a host that has a different master key cannot decrypt its secrets. At start, each role compares the key IDs in the database with its keys. If one is missing, the process ends with an error that names the ID. So that this also works before the first real secret is stored, the first start stores a secret `key_check` that has no other use. It is the only encrypted value so far: channel credentials are still read from the environment.
 
 ## Alternatives considered
 

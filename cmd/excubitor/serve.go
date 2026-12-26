@@ -67,8 +67,12 @@ func runServe(ctx context.Context, args []string, getenv func(string) string, st
 	for _, name := range names {
 		roles[name] = role(name, settings, health.Role(name), metrics, logger.With("role", string(name)))
 	}
-	app.Supervisor{Clock: clock.NewSystem(), Logger: logger.With("component", "supervisor")}.Run(ctx, roles)
+	err = app.Supervisor{Clock: clock.NewSystem(), Logger: logger.With("component", "supervisor")}.Run(ctx, roles)
 	stopInternal() // last, so that /readyz answers while the roles finish
+	if err != nil {
+		mainLog.Error("server cannot run", "error", err.Error())
+		return exitFailure
+	}
 	mainLog.Info("server stopped")
 	return exitOK
 }

@@ -178,7 +178,7 @@ Secrets fall into two classes. Secrets that must be read back (bot tokens, provi
 | STRIDE | Threat | Control |
 | --- | --- | --- |
 | I | Secrets leak through database backups, logs, the API or Terraform state | AES-256-GCM with a 32-byte master key kept outside the database (environment variable or file); the process refuses to start without the key; the API never returns a secret after creation; sensitive attributes in the Terraform provider |
-| T | Ciphertext swapped between rows | Additional authenticated data built from organization, table, column and row ID |
+| T | Ciphertext swapped between rows | Additional authenticated data built from the organization and the name of the secret |
 | E | Someone with database read access takes the tokens of every channel | Master key outside the database; key ID and a `keys rotate` command |
 
 Delivered in: M1a (EXC-227, EXC-254), M3 (EXC-742).

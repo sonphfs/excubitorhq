@@ -48,6 +48,12 @@ func TestRun(t *testing.T) {
 		{name: "migrate with a stray argument", args: []string{"migrate", "down"}, wantCode: 2, wantStderr: "unexpected argument"},
 		{name: "healthcheck help", args: []string{"healthcheck", "-h"}, wantCode: 0, wantStderr: "EXCUBITOR_INTERNAL_ADDRESS"},
 		{name: "healthcheck with a stray argument", args: []string{"healthcheck", "ready"}, wantCode: 2, wantStderr: "unexpected argument"},
+		{name: "serve without a master key", args: []string{"serve"}, wantCode: 2, wantStderr: "EXCUBITOR_MASTER_KEY is not set"},
+		{name: "keys without a command", args: []string{"keys"}, wantCode: 2, wantStderr: "Usage:"},
+		{name: "keys help", args: []string{"keys", "help"}, wantCode: 0, wantStderr: "EXCUBITOR_OTHER_MASTER_KEYS"},
+		{name: "unknown keys command", args: []string{"keys", "delete"}, wantCode: 2, wantStderr: `unknown command "delete"`},
+		{name: "keys with a stray argument", args: []string{"keys", "new", "2"}, wantCode: 2, wantStderr: "unexpected argument"},
+		{name: "rotate without settings", args: []string{"keys", "rotate"}, wantCode: 2, wantStderr: "EXCUBITOR_DATABASE_URL"},
 		{name: "unknown command", args: []string{"nope"}, wantCode: 2, wantStderr: `unknown command "nope"`},
 	}
 
@@ -146,7 +152,7 @@ func TestServeRunsTheChosenRolesUntilStopped(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	stop()
 	getenv := func(name string) string {
-		return map[string]string{config.DatabaseURL: "postgres://127.0.0.1:1/x", config.TelegramChatID: "42", config.InternalAddress: "127.0.0.1:0"}[name]
+		return map[string]string{config.DatabaseURL: "postgres://127.0.0.1:1/x", config.MasterKey: strings.Repeat("5a", 32), config.TelegramChatID: "42", config.InternalAddress: "127.0.0.1:0"}[name]
 	}
 	var stderr bytes.Buffer
 	if code := run(ctx, []string{"serve", "--roles", "engine,api"}, getenv, nil, &stderr); code != exitOK {

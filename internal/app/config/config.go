@@ -16,12 +16,15 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/app"
 	"github.com/sonphfs/excubitorhq/internal/expr"
 	"github.com/sonphfs/excubitorhq/internal/notify/telegram"
+	"github.com/sonphfs/excubitorhq/internal/platform/secret"
 )
 
 // The environment variables.
 const (
 	DatabaseURL      = "EXCUBITOR_DATABASE_URL"
 	DatabasePollOnly = "EXCUBITOR_DATABASE_POLL_ONLY"
+	MasterKey        = "EXCUBITOR_MASTER_KEY"
+	OtherMasterKeys  = "EXCUBITOR_OTHER_MASTER_KEYS"
 	ListenAddress    = "EXCUBITOR_LISTEN_ADDRESS"
 	APIAddress       = "EXCUBITOR_API_ADDRESS"
 	IngestToken      = "EXCUBITOR_INGEST_TOKEN" //nolint:gosec // the name of the variable, not a token
@@ -39,6 +42,8 @@ const (
 // Help lists the variables for the usage text of a command.
 var Help = "  " + DatabaseURL + "\n    \tPostgreSQL, for example postgres://user:password@localhost:5432/excubitor\n" +
 	"  " + DatabasePollOnly + "\n    \ttrue if the database is behind PgBouncer in transaction mode (default \"false\")\n" +
+	"  " + MasterKey + "\n    \tkey that encrypts the secrets in the database, 64 hexadecimal digits.\n    \t\"excubitor keys new\" makes one. Keep a copy: nothing else can read them\n" +
+	"  " + OtherMasterKeys + "\n    \tfurther keys that can only decrypt, separated by commas, while you change the key\n" +
 	"  " + IngestToken + "\n    \ttoken that alert sources send, at least 32 characters (role ingest)\n" +
 	"  " + IngestSourceType + "\n    \tpreset that reads the alerts sent with this token: " + strings.Join(expr.Presets(), ", ") + "\n    \t(default \"generic\")\n" +
 	"  " + IngestMaxBody + "\n    \tlargest payload of an alert source, from 1024 to 16777216 (default \"1048576\", 1 MiB)\n" +
@@ -70,6 +75,7 @@ const (
 type Config struct {
 	DatabaseURL      string
 	DatabasePollOnly bool
+	MasterKeys       secret.Keys
 	ListenAddress    string
 	APIAddress       string
 	IngestToken      string
@@ -114,6 +120,12 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 	}
 
 	var problems []error
+	var err error
+	if getenv(MasterKey) == "" {
+		problems = append(problems, fmt.Errorf("%s is not set. \"excubitor keys new\" makes a key for a new installation; an existing one needs the key it had", MasterKey))
+	} else if c.MasterKeys, err = secret.ParseKeys(getenv(MasterKey), getenv(OtherMasterKeys)); err != nil {
+		problems = append(problems, fmt.Errorf("%s or %s is wrong: %w", MasterKey, OtherMasterKeys, err))
+	}
 	require := func(value, name string, role app.Role) {
 		if value == "" && slices.Contains(roles, role) {
 			problems = append(problems, fmt.Errorf("the role %s needs %s", role, name))

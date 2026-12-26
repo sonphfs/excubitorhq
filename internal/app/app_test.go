@@ -57,7 +57,7 @@ func start(t *testing.T, roles map[Role]RunFunc) (*clock.Fake, func() string) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		Supervisor{Clock: fake, Logger: slog.New(slog.NewJSONHandler(&log, nil))}.Run(ctx, roles)
+		_ = Supervisor{Clock: fake, Logger: slog.New(slog.NewJSONHandler(&log, nil))}.Run(ctx, roles)
 	}()
 	return fake, func() string {
 		cancel()
@@ -100,6 +100,21 @@ func TestAPanicRestartsOnlyItsOwnRole(t *testing.T) {
 		if !strings.Contains(log, want) {
 			t.Errorf("the log lacks %q:\n%s", want, log)
 		}
+	}
+}
+
+func TestAFatalErrorEndsEveryRole(t *testing.T) {
+	cause := errors.New("wrong key")
+	var log bytes.Buffer
+	err := Supervisor{Clock: clock.NewSystem(), Logger: slog.New(slog.NewJSONHandler(&log, nil))}.Run(t.Context(), map[Role]RunFunc{
+		Engine: untilStopped,
+		API:    func(context.Context) error { return errors.Join(Fatal(cause), errors.New("and more")) },
+	})
+	if !errors.Is(err, cause) {
+		t.Errorf("Run = %v, want %v", err, cause)
+	}
+	if strings.Contains(log.String(), "restarting") {
+		t.Errorf("a role was started again:\n%s", log.String())
 	}
 }
 

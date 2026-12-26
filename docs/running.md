@@ -10,6 +10,8 @@ The server reads environment variables. `excubitor serve -h` lists them too.
 | --- | --- | --- |
 | `EXCUBITOR_DATABASE_URL` | `migrate`, `serve` | PostgreSQL 16 or later |
 | `EXCUBITOR_DATABASE_POLL_ONLY` | `serve` | `true` if the database is behind PgBouncer in transaction mode. Default `false`. See [below](#behind-pgbouncer) |
+| `EXCUBITOR_MASTER_KEY` | `serve`, `keys rotate` | The [master key](#the-master-key): 64 hexadecimal digits, which are 32 random bytes. Without it the server does not start. All replicas need the same value |
+| `EXCUBITOR_OTHER_MASTER_KEYS` | `serve`, `keys rotate` | Further master keys that can only decrypt, separated by commas. Needed only while you [change the key](#change-the-master-key) |
 | `EXCUBITOR_INGEST_TOKEN` | role `ingest` | Token that alert sources send. At least 32 characters. The database keeps only its hash. All replicas need the same value: the one that starts last sets it, and the token before it stops working |
 | `EXCUBITOR_INGEST_SOURCE_TYPE` | role `ingest` | Preset that reads the alerts sent with the token: `generic`, `alertmanager` or `grafana`. Default `generic` |
 | `EXCUBITOR_INGEST_MAX_BODY_BYTES` | role `ingest` | Largest payload of an alert source, from 1024 to 16777216 bytes. Default `1048576`, which is 1 MiB |
@@ -24,6 +26,28 @@ The server reads environment variables. `excubitor serve -h` lists them too.
 | `EXCUBITOR_LOG_FORMAT` | `serve` | `json` (default) or `text` |
 
 The server speaks plain HTTP. Put a reverse proxy with TLS in front of it before a token crosses a network.
+
+## The master key
+
+The server encrypts every secret that it stores and has to read back. The key for this is not in the database, so a backup of the database gives nobody a secret. Make a key once for an installation, and put it into the environment of every server:
+
+```sh
+excubitor keys new
+```
+
+- **Keep a copy of the key, apart from the backups of the database.** Nothing else can decrypt the secrets.
+- The server never makes a key by itself. Without one, `serve` ends with a message that names the variable.
+- The first server that starts binds the database to its key. From then on, a server with another key ends with the message `the database needs another master key` and the ID of the right one. The ID is computed from the key and is not secret.
+
+So far, this binding is the only thing that is encrypted. The Telegram token is read from the environment and is not stored. Tokens, sessions and passwords are not encrypted either: the database holds only their hashes.
+
+### Change the master key
+
+1. Make a new key with `excubitor keys new`.
+2. With more than one server, add the new key to `EXCUBITOR_OTHER_MASTER_KEYS` of each and restart them one by one. This way, each can read what another one writes in the next step.
+3. Set `EXCUBITOR_MASTER_KEY` to the new key and `EXCUBITOR_OTHER_MASTER_KEYS` to the old one, and restart the servers.
+4. When all of them run with the new key, run `excubitor keys rotate` with the same two variables. It moves every secret to the new key, or none if it fails, and can be repeated. The servers can keep running.
+5. Remove `EXCUBITOR_OTHER_MASTER_KEYS` and restart. If a secret still needed the old key, the server would refuse to start. Keep the old key for as long as you keep backups from before the change.
 
 ## The first admin
 
@@ -96,6 +120,7 @@ PostgreSQL allows 100 connections by default and keeps 3 of them for superusers.
 ## Start it and send an alert
 
 ```sh
+export EXCUBITOR_MASTER_KEY=<the output of: excubitor keys new>
 excubitor migrate
 excubitor serve
 ```

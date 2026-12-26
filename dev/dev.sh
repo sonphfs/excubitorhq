@@ -13,10 +13,15 @@ cd "$(dirname "$0")"
 
 compose() { docker compose --file compose.yaml --env-file .env "$@"; }
 
-secret() { od -An -N24 -tx1 /dev/urandom | tr -d ' \n'; }
+# The argument is the number of random bytes.
+secret() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
 
 write_env() {
-	[ -f .env ] && return
+	if [ -f .env ]; then
+		# An environment from before the server needed this key.
+		grep -q '^DEV_MASTER_KEY=' .env || printf '\nDEV_MASTER_KEY=%s\n' "$(secret 32)" >>.env
+		return
+	fi
 	# A volume without its password would refuse every connection.
 	if docker volume inspect excubitor-dev_postgres >/dev/null 2>&1; then
 		echo "dev/.env is missing, but a database of an earlier environment exists." >&2
@@ -27,8 +32,9 @@ write_env() {
 		umask 077
 		cat >.env <<-EOF
 			# Written by dev/dev.sh for this machine only. Not in git.
-			DEV_DATABASE_PASSWORD=$(secret)
-			DEV_INGEST_TOKEN=$(secret)
+			DEV_DATABASE_PASSWORD=$(secret 24)
+			DEV_INGEST_TOKEN=$(secret 24)
+			DEV_MASTER_KEY=$(secret 32)
 
 			# Change a port here when it is taken.
 			DEV_SERVER_PORT=${DEV_SERVER_PORT:-8080}
@@ -115,7 +121,7 @@ run_tests() {
 
 reset() {
 	# Compose wants the variables even to delete.
-	DEV_DATABASE_PASSWORD=unused DEV_INGEST_TOKEN=unused \
+	DEV_DATABASE_PASSWORD=unused DEV_INGEST_TOKEN=unused DEV_MASTER_KEY=unused \
 		docker compose --file compose.yaml down --volumes --remove-orphans
 	rm -f .env
 }
