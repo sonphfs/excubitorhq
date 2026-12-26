@@ -97,7 +97,7 @@ internal/
 | --- | --- | --- | --- | --- |
 | 1 | Pure core: `schedule`, `escalation`, `routing`, `alert` | The standard library, `clock`, other pure core packages | pgx, `store`, `platform/*`, `net/http`, River | EXC-064 (pgx); the rest proposed |
 | 2 | Hot path packages | What the rule of their own group allows | `incident`, analytics, status page and AI packages | EXC-064, ADR-0002 |
-| 3 | `notify/*` and `importer/*` | `notify`, `clock`, `platform/outbound`, `platform/obs` | `escalation`, `store` | Implementation analysis, section 6.3 |
+| 3 | `notify/*` and `importer/*` | `notify`, `clock`, `platform/outbound`, `platform/obs`; `notify/slack` also slack-go and the WebSocket library it needs | `escalation`, `store` | Implementation analysis, section 6.3 |
 | 4 | Every package except `store`, `platform/db` and `platform/queue` | `store`, where rules 1 and 3 do not forbid it | pgx | Proposed |
 | 5 | Every package except `platform/queue` | The `platform/queue` interface | River | ADR-0003, ADR-0004 |
 | 6 | Every package except `clock` | `clock` | Calls to `time.Now`, `time.Sleep`, `time.After`; also `Since`, `Until`, `Tick`, `AfterFunc`, `NewTimer` and `NewTicker`, which read the same clock | EXC-116; the additions are proposed |

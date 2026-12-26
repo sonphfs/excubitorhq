@@ -132,11 +132,10 @@ func New(p Policy, timeout time.Duration) *http.Client {
 }
 
 func newClient(p Policy, timeout time.Duration, resolver *net.Resolver) *http.Client {
-	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second, ControlContext: p.control, Resolver: resolver}
 	return &http.Client{
 		Timeout: timeout,
 		Transport: &http.Transport{
-			DialContext:         dialer.DialContext,
+			DialContext:         p.dialer(resolver).DialContext,
 			ForceAttemptHTTP2:   true,
 			MaxIdleConns:        100,
 			IdleConnTimeout:     90 * time.Second,
@@ -144,4 +143,14 @@ func newClient(p Policy, timeout time.Duration, resolver *net.Resolver) *http.Cl
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
+}
+
+// Dial opens a connection for a protocol other than HTTP, such as a
+// WebSocket, with the same rules.
+func (p Policy) Dial(ctx context.Context, network, address string) (net.Conn, error) {
+	return p.dialer(nil).DialContext(ctx, network, address)
+}
+
+func (p Policy) dialer(resolver *net.Resolver) *net.Dialer {
+	return &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second, ControlContext: p.control, Resolver: resolver}
 }

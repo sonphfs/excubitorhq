@@ -75,6 +75,8 @@ linters:
             - github.com/sonphfs/excubitorhq/internal/clock
             - github.com/sonphfs/excubitorhq/internal/platform/outbound
             - github.com/sonphfs/excubitorhq/internal/platform/obs
+            - github.com/slack-go/slack
+            - github.com/gorilla/websocket # the connection of Socket Mode
         adapter-tests: # rule 3, where test libraries are allowed
           list-mode: lax
           files:
