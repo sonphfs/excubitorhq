@@ -335,7 +335,7 @@ Gates 8 to 10 are design targets until measured. If the job with 1 vCPU and 512 
 | 10 | Soak test per release candidate | EXC-523 | No test yet |
 | 11 | Parity suite in CI; weekly smoke test | EXC-321, EXC-397, EXC-488 | No test yet |
 | 12 | [security-scan.yml](../.github/workflows/security-scan.yml), on every pull request, on `main` and daily | EXC-067 | Runs |
-| 13 | Gate report attached to the release | EXC-395, EXC-526, EXC-564 | No report yet |
+| 13 | Gate report attached to the release | EXC-395, EXC-526, EXC-564 | `tools/release/gates.py` writes it for gates 1 to 6. No release yet |
 
 ### Rules for a gate result
 
@@ -345,6 +345,14 @@ Gates 8 to 10 are design targets until measured. If the job with 1 vCPU and 512 
 4. **A gate is not lowered to make it pass.** A changed threshold is a pull request of its own with a reason, before the release candidate and not after it has failed.
 5. **Every result links to its evidence:** the CI run, or the command, the machine and the date.
 6. **One command writes the report** of gates 1 to 6 and of the smoke test with real providers (EXC-395). It goes into the release.
+
+```sh
+gh workflow run reliability.yml --ref v0.3.0-rc.1   # gate 4, half an hour
+python3 tools/release/gates.py v0.3.0-rc.1 > quality-note.md
+gh release upload v0.3.0 quality-note.md
+```
+
+The script reads the checks of that commit from GitHub and puts the results, each with a link to its run, into the template [quality-note.md](quality-note.md). A person answers the questions in it before the upload. When a check has failed on the same commit before it passed, the report links to that failure too. The exit code is 1 as long as a gate has not passed.
 
 Beta also has exit criteria in [ROADMAP.md](../ROADMAP.md) that are parts of later gates: the chaos rounds with `kill -9`, the ChatOps parity suite, the weekly smoke test and "no known vulnerability of high severity or above". They are checked at beta, but the full gates 9, 11 and 12 count from v0.4.0.
 
