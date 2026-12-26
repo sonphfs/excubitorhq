@@ -116,7 +116,7 @@ Every feature that calls a URL entered by a user is an SSRF surface: the ntfy no
 
 | STRIDE | Threat | Control |
 | --- | --- | --- |
-| E, I | SSRF to cloud metadata, internal services or loopback; DNS rebinding; redirects | One shared outgoing HTTP client. It checks the IP at connect time, always blocks loopback, link-local and metadata addresses, blocks private ranges by default (opened only by an allow list in the configuration file, never through the UI), does not follow redirects, and never returns the response body to the user. A lint rule forbids `http.DefaultClient` outside this package |
+| E, I | SSRF to cloud metadata, internal services or loopback; DNS rebinding; redirects | One shared outgoing HTTP client. It checks the IP at connect time, always blocks loopback, link-local and metadata addresses, blocks private ranges by default (opened only by an allow list in the settings of the process, `EXCUBITOR_OUTBOUND_PRIVATE_NETWORKS`, never through the UI), does not follow redirects, and never returns the response body to the user. A lint rule forbids `http.DefaultClient` outside this package |
 | S | A receiver cannot tell a real webhook from a fake one | HMAC-SHA256 over ID, timestamp and body; secret rotation |
 | T | Replay of a captured webhook | The timestamp is part of the signature; sample verification code for receivers |
 | D | A slow destination holds a worker | Timeouts, a response size cap, and a separate send queue outside the hot path |

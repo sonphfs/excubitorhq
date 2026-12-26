@@ -19,6 +19,10 @@ It lays `m.Content` out in the markup of the provider and sends it to `m.Recipie
 | Sets a limit in time | `ctx` ends 30 seconds after the send began, also for the record of the result. Give a request its own limit of 10 seconds |
 | Sends twice in rare cases | If a replica dies after the provider took the message ([ADR-0006](adr/0006-notification-delivery-semantics-and-idempotency-key.md)) |
 
+## Requests
+
+Make the HTTP client with `outbound.New` of `internal/platform/outbound`. It does not reach the machine itself, a private network that is not open, or a metadata service, and it follows no redirect ([running](running.md#requests-to-other-machines)). The linter refuses `http.DefaultClient` and `http.Get`. `New` of the channel takes an `outbound.Policy` and passes it on. A test sets `Loopback` in it, to reach its imitation of the provider.
+
 ## Errors
 
 Return a `notify.SendError` when the provider refuses a message:
@@ -69,7 +73,7 @@ The suite checks that a text arrives unchanged, that a long one is cut, that mes
 
 ## Checklist
 
-- The package imports only the standard library and `internal/notify`. The linter checks this. A library needs an entry in [dependencies](dependencies.md) and in the linter rule.
+- The package imports only the standard library, `internal/notify` and `internal/platform/outbound`. The linter checks this. A library needs an entry in [dependencies](dependencies.md) and in the linter rule.
 - The name of the channel is a value of the column `notification.channel` and a key of `Channels` in `cmd/excubitor/roles.go`.
 - If the channel can wake a person, the query `ListPagingMethods` in `internal/store/queries/escalation.sql` has to know its contact methods. Email does not count.
 - The settings are in `internal/app/config` and in [running](running.md).

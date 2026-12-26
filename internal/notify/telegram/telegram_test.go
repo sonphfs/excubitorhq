@@ -16,6 +16,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/notify"
 	"github.com/sonphfs/excubitorhq/internal/notify/notifytest"
 	"github.com/sonphfs/excubitorhq/internal/notify/telegram/faketelegram"
+	"github.com/sonphfs/excubitorhq/internal/platform/outbound"
 )
 
 const token = "1:made-up"
@@ -25,7 +26,7 @@ func setup(t *testing.T) (*faketelegram.Server, *Channel) {
 	fake := faketelegram.New(clock.NewSystem())
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
-	return fake, New(server.URL+"/", token)
+	return fake, New(server.URL+"/", token, outbound.Policy{Loopback: true})
 }
 
 func TestSend(t *testing.T) {
@@ -81,9 +82,9 @@ func TestErrorsNeverShowTheToken(t *testing.T) {
 
 	for name, channel := range map[string]*Channel{
 		"timeout":        slow,
-		"nobody listens": New("http://127.0.0.1:1", token),
-		"bad address":    New("http://bad host", token),
-		"redirect":       New(elsewhere.URL, token),
+		"nobody listens": New("http://127.0.0.1:1", token, outbound.Policy{Loopback: true}),
+		"bad address":    New("http://bad host", token, outbound.Policy{Loopback: true}),
+		"redirect":       New(elsewhere.URL, token, outbound.Policy{Loopback: true}),
 	} {
 		_, err := channel.Send(t.Context(), notify.Message{Recipient: "42", Content: notify.Plain("x")})
 		if err == nil {

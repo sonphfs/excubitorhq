@@ -26,6 +26,7 @@ The server reads environment variables. `excubitor serve -h` lists them too.
 | `EXCUBITOR_TELEGRAM_API_URL` | roles `notifier`, `api` | Default `https://api.telegram.org`. Tests point it at the fake Telegram ([testing.md](testing.md)) |
 | `EXCUBITOR_TELEGRAM_WEBHOOK_URL` | role `api` | Turns on [webhook mode](#let-telegram-call-the-server) |
 | `EXCUBITOR_TELEGRAM_WEBHOOK_SECRET` | role `api` | The secret of the webhook |
+| `EXCUBITOR_OUTBOUND_PRIVATE_NETWORKS` | roles `notifier`, `api` | Private networks that the server may send requests to, such as `10.1.0.0/16,192.168.7.9`. Default: none. See [below](#requests-to-other-machines) |
 | `EXCUBITOR_SMTP_ADDRESS` | roles `engine`, `notifier` | Host and port of a mail server. Without it there is no email. See [below](#copies-by-email) for this and the next six |
 | `EXCUBITOR_SMTP_SECURITY` | role `notifier` | `starttls` (default), `tls` or `none` |
 | `EXCUBITOR_SMTP_USERNAME` | role `notifier` | Empty if the mail server asks for no sign-in |
@@ -166,6 +167,23 @@ FROM notification_attempt ORDER BY id DESC LIMIT 20;
 ```
 
 `accepted` means that the provider took the message, not that somebody has read it.
+
+## Requests to other machines
+
+The server sends HTTP requests only to services that you configure, such as Telegram. Each connection is checked when it is made, after the name is resolved:
+
+| Address | Reached? |
+| --- | --- |
+| Public | Yes |
+| Private, such as `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` or `fc00::/7` | Only if it is in `EXCUBITOR_OUTBOUND_PRIVATE_NETWORKS` |
+| The machine itself (loopback), link-local, and the metadata services of clouds | Never. No setting opens them |
+
+- List only the addresses that you need, for example the one of your own server for push messages. A service on the same machine is reached through the private address of the machine, not through `localhost`.
+- The server follows no redirect.
+- The server ignores `HTTP_PROXY` and `HTTPS_PROXY`, because it could not check where a proxy connects to. It needs a direct way out.
+- If an address is blocked, the log says `the address is blocked`, and the message is tried again like after an outage.
+
+The mail server and the database are not covered: only an operator can name them.
 
 ## Behind PgBouncer
 

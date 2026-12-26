@@ -102,7 +102,7 @@ func role(name app.Role, c config.Config, upgrade *autoMigrate, status *app.Stat
 				api.Logger.Warn("nobody can link a Telegram account: " + config.TelegramBotToken + " is not set")
 				return serveAPI(ctx, c.APIAddress, httpapi.New(api), dbClock, status, api.Logger)
 			}
-			channel := telegram.New(c.TelegramAPI, c.TelegramBotToken)
+			channel := telegram.New(c.TelegramAPI, c.TelegramBotToken, c.Outbound)
 			api.Telegram = channel
 			bot := &chat.Bot{OrganizationID: store.Default.OrganizationID, Clock: dbClock, Logger: logger.With("component", "chat"), Telegram: channel, Refused: metrics.ChatRefusals()}
 			handler, updates := httpapi.New(api), app.RunFunc(nil)
@@ -148,7 +148,7 @@ func role(name app.Role, c config.Config, upgrade *autoMigrate, status *app.Stat
 					metrics.Notifier().Sent(name, obs.SendResult(o), took)
 				})
 			}
-			channels := map[string]notify.Channel{"telegram": notify.Limited(observed(obs.ChannelTelegram, telegram.New(c.TelegramAPI, c.TelegramBotToken)), dbClock, telegram.Limit)}
+			channels := map[string]notify.Channel{"telegram": notify.Limited(observed(obs.ChannelTelegram, telegram.New(c.TelegramAPI, c.TelegramBotToken, c.Outbound)), dbClock, telegram.Limit)}
 			if c.SMTP.Address != "" {
 				channels["email"] = observed(obs.ChannelEmail, email.New(c.SMTP, dbClock))
 			}

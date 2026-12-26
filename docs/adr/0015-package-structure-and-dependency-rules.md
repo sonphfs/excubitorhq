@@ -105,6 +105,7 @@ internal/
 | 8 | `httpapi/gen`, `apiclient` | What the generator emits | Hand edits; these files are generated (ADR-0014) | EXC-115 |
 | 9 | `app/*`, `cmd/excubitor` | Any package | Business rules; wiring only | Proposed |
 | 10 | The whole module | Packages under `internal/` | A public package outside `cmd/`, except `migrations`, which only embeds the SQL files | Implementation analysis, section 6.3 |
+| 11 | Every package | `platform/outbound` for HTTP requests to other machines | `http.DefaultClient`, `http.DefaultTransport`, `http.Get`, `http.Head`, `http.Post` and `http.PostForm`. Tests may use them | EXC-330 (`http.DefaultClient`); the rest proposed |
 
 The diagram shows the allowed direction of imports. An arrow means "may import". No arrow leads from the pure core or from the channel adapters to `store`.
 
@@ -132,7 +133,7 @@ flowchart TD
 
 **Enforcement.**
 
-- golangci-lint runs depguard for rules 1 to 5 and 7, and forbidigo for rule 6. The rules are in `.golangci.yml` (EXC-064, EXC-116).
+- golangci-lint runs depguard for rules 1 to 5 and 7, and forbidigo for rules 6 and 11. The rules are in `.golangci.yml` (EXC-064, EXC-116).
 - Each of these rules has a deliberately failing sample in `tools/lint/testdata`, and `make lint-test` checks in CI that it is caught (EXC-064).
 - Rules 9 and 10 have no automatic check yet: neither is about an import that depguard can see.
 - Rule 8 is enforced by the regeneration check of EXC-115.

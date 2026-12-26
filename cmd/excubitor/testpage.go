@@ -58,7 +58,7 @@ func runTestPage(ctx context.Context, args []string, getenv func(string) string,
 	if err != nil {
 		return wrong("-email %v", err)
 	}
-	c, err := config.Load(getenv, nil)
+	c, err := loadConfig(getenv, nil)
 	if err != nil {
 		return wrong("%v", err)
 	}
@@ -68,7 +68,7 @@ func runTestPage(ctx context.Context, args []string, getenv func(string) string,
 		if c.TelegramBotToken == "" {
 			return wrong("the channel telegram is not configured: set %s", config.TelegramBotToken)
 		}
-		open = func(clock.Clock) notify.Channel { return telegram.New(c.TelegramAPI, c.TelegramBotToken) }
+		open = func(clock.Clock) notify.Channel { return telegram.New(c.TelegramAPI, c.TelegramBotToken, c.Outbound) }
 	case "email":
 		if c.SMTP.Address == "" {
 			return wrong("the channel email is not configured: set %s", config.SMTPAddress)
