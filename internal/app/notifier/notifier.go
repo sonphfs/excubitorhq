@@ -118,7 +118,7 @@ func (n *Notifier) send(ctx context.Context, item store.Notification) error {
 	began := n.Clock.Now()
 	channel, ok := n.Channels[item.Channel]
 	if ok {
-		id, err = channel.Send(ctx, notify.Message{Recipient: item.Recipient, Content: notify.Decode(item.Message), Buttons: n.buttons(ctx, &item, logger)})
+		id, err = channel.Send(ctx, notify.Message{Recipient: item.Recipient, Content: notify.Decode(item.Message), Buttons: n.buttons(ctx, &item, logger), Thread: item.GroupID})
 	} else {
 		err = errors.New("the channel is not configured in this process")
 	}

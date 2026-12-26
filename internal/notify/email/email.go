@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package email words the emails of the server. It does not send them yet
-// (backlog task EXC-217).
+// Package email words the emails of the server and sends them over SMTP.
 package email
 
 import (

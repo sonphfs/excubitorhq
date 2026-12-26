@@ -44,6 +44,11 @@ jobs:
           --health-interval 2s
           --health-timeout 5s
           --health-retries 30
+      mailpit: # a mailbox for the test of the email channel
+        image: axllent/mailpit:v1.27@sha256:e22dce5b36f93c77082e204a3942fb6b283b7896e057458400a4c88344c3df68
+        ports:
+          - 1025:1025
+          - 8025:8025
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -70,6 +75,7 @@ jobs:
           exit 1
       - name: Test
         env:
+          EXCUBITOR_TEST_MAILPIT_HOST: localhost
           EXCUBITOR_TEST_PGBOUNCER_URL: postgres://postgres@localhost:6432/postgres?sslmode=disable
           EXCUBITOR_TEST_DATABASE_URL: postgres://postgres@localhost:5432/postgres?sslmode=disable
         run: make test

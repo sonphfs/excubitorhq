@@ -82,12 +82,12 @@ UPDATE escalation_run SET ended_at = $3, end_reason = $4
 WHERE organization_id = $1 AND alert_group_id = $2 AND ended_at IS NULL;
 
 -- Whether a loop has paged somebody. A page that failed for good does not
--- count.
+-- count, and neither does a copy by email.
 -- name: HasPagedInLoop :one
 SELECT EXISTS (
     SELECT FROM notification
     WHERE organization_id = @organization_id AND escalation_run_id = @escalation_run_id AND loop_number = @loop_number
-      AND alert_group_id IS NOT NULL AND status <> 'failed'
+      AND alert_group_id IS NOT NULL AND status <> 'failed' AND channel <> 'email'
 );
 
 -- The names and time zones of people, and where to page them. A page goes through a
@@ -102,6 +102,12 @@ LEFT JOIN (
 ) ON m.organization_id = u.organization_id AND m.user_id = u.id AND m.type = 'telegram' AND m.verified_at IS NOT NULL
 WHERE u.organization_id = @organization_id AND u.id = ANY (@user_ids::uuid[])
 ORDER BY u.name, u.id, m.created_at, m.id;
+
+-- Where copies of the pages of some people go.
+-- name: ListVerifiedEmails :many
+SELECT user_id, coalesce(address, '')::text AS address FROM contact_method
+WHERE organization_id = @organization_id AND user_id = ANY (@user_ids::uuid[]) AND type = 'email' AND verified_at IS NOT NULL
+ORDER BY user_id, created_at, id;
 
 -- name: ListMemberIDs :many
 SELECT user_id FROM team_member WHERE organization_id = @organization_id AND team_id = @team_id ORDER BY user_id;
@@ -128,19 +134,19 @@ WHERE organization_id = $1 AND id = $2 AND status = 'firing'
 RETURNING id;
 
 -- Who a step has tried to page, if every one of its pages failed for good
--- (E09).
+-- (E09). Here and below, a copy by email does not count as a page.
 -- name: ListFailedRecipients :many
 SELECT DISTINCT coalesce(u.name, c.title, 'somebody')::text AS name
 FROM notification AS n
 LEFT JOIN users AS u ON u.organization_id = n.organization_id AND u.id = n.user_id
 LEFT JOIN chat_channel AS c ON c.organization_id = n.organization_id AND c.id = n.chat_channel_id
 WHERE n.organization_id = @organization_id AND n.escalation_run_id = @escalation_run_id
-  AND n.loop_number = @loop_number AND n.step_position = @step_position AND n.alert_group_id IS NOT NULL
+  AND n.loop_number = @loop_number AND n.step_position = @step_position AND n.alert_group_id IS NOT NULL AND n.channel <> 'email'
   AND NOT EXISTS (
       SELECT FROM notification AS o
       WHERE o.organization_id = n.organization_id AND o.escalation_run_id = n.escalation_run_id
         AND o.loop_number = n.loop_number AND o.step_position = n.step_position
-        AND o.alert_group_id IS NOT NULL AND o.status <> 'failed')
+        AND o.alert_group_id IS NOT NULL AND o.status <> 'failed' AND o.channel <> 'email')
 ORDER BY name;
 
 -- Locks the timer that ends the wait of the step of a page. Two pages of a
@@ -165,7 +171,7 @@ WHERE n.organization_id = $1 AND n.id = $2 AND n.alert_group_id IS NOT NULL
       SELECT FROM notification AS o
       WHERE o.organization_id = n.organization_id AND o.escalation_run_id = n.escalation_run_id
         AND o.loop_number = n.loop_number AND o.step_position = n.step_position
-        AND o.alert_group_id IS NOT NULL AND o.status <> 'failed');
+        AND o.alert_group_id IS NOT NULL AND o.status <> 'failed' AND o.channel <> 'email');
 
 -- name: SnoozeGroup :one
 UPDATE alert_group

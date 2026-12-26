@@ -50,7 +50,7 @@ RETURNING n.alert_group_id, (NOT EXISTS (
     SELECT FROM notification AS o
     WHERE o.organization_id = n.organization_id AND o.alert_group_id = n.alert_group_id AND o.escalation_run_id = n.escalation_run_id
       AND o.loop_number = n.loop_number AND o.step_position = n.step_position
-      AND o.user_id IS NOT DISTINCT FROM n.user_id AND o.id <> n.id AND o.status = 'sent'))::boolean AS first_accepted;
+      AND o.user_id IS NOT DISTINCT FROM n.user_id AND o.id <> n.id AND o.status = 'sent' AND o.channel <> 'email'))::boolean AS first_accepted;
 
 -- name: MarkNotificationPending :execrows
 UPDATE notification
@@ -63,7 +63,8 @@ SET status = 'failed', failed_at = $4, last_error = $5, lease_owner = NULL, leas
 WHERE organization_id = $1 AND id = $2 AND lease_owner = $3 AND status = 'sending';
 
 -- Drops a page if its group does not fire any more, if a new run pages for
--- it, or if the person has unlinked the account that it goes to. The end of a run by itself is no reason: the last step still
+-- it, or if the person has unlinked the account or removed the address that
+-- it goes to. The end of a run by itself is no reason: the last step still
 -- counts. The caller must hold the lease.
 -- name: CancelUnwantedPage :one
 UPDATE notification AS n
@@ -77,7 +78,11 @@ WHERE n.organization_id = $1 AND n.id = $2 AND n.lease_owner = $3 AND n.status =
     OR n.user_id IS NOT NULL AND NOT EXISTS (
       SELECT FROM chat_identity AS c
       WHERE c.organization_id = n.organization_id AND c.user_id = n.user_id AND c.provider = n.channel
-        AND c.external_user_id = n.recipient AND c.unlinked_at IS NULL))
+        AND c.external_user_id = n.recipient AND c.unlinked_at IS NULL)
+      AND NOT EXISTS (
+      SELECT FROM contact_method AS m
+      WHERE m.organization_id = n.organization_id AND m.user_id = n.user_id AND m.type = n.channel
+        AND m.address = n.recipient AND m.verified_at IS NOT NULL))
 RETURNING (SELECT CASE
         WHEN h.status <> 'firing' THEN 'not_firing'
         WHEN h.suppressed THEN 'suppressed'

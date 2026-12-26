@@ -27,7 +27,7 @@ Return a `notify.SendError` when the provider refuses a message:
 | --- | --- |
 | An outage, a timeout, status 5xx | Nothing: it is tried again |
 | The message can never arrive: the recipient does not exist or has blocked the sender | `Permanent: true`. The escalation then goes to the next step at once |
-| Too many messages | `RetryAfter`, with the time that the provider names |
+| Too many messages | `RetryAfter`, with the time that the provider names. SMTP has no field for it, so the email channel looks for it in the text of the answer |
 | A wrong password or token | Nothing. An operator can correct it while the message waits |
 
 `Reason` is stored in the database and written to the log. It must not hold a secret. An error of `net/http` contains the URL, so take care if the URL holds a token.

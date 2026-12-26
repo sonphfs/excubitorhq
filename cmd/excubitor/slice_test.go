@@ -22,6 +22,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/app/ingest"
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/escalation"
+	"github.com/sonphfs/excubitorhq/internal/notify/email/fakesmtp"
 	"github.com/sonphfs/excubitorhq/internal/notify/notifytest"
 	"github.com/sonphfs/excubitorhq/internal/notify/telegram/faketelegram"
 	"github.com/sonphfs/excubitorhq/internal/platform/db/dbtest"
@@ -465,5 +466,75 @@ func TestAnAckThroughTelegram(t *testing.T) {
 	answer, edit := requestsOf(fake, "answerCallbackQuery"), requestsOf(fake, "editMessageText")[0]
 	if len(answer) != 1 || !strings.Contains(string(answer[0].Body), "Acknowledged.") || edit.Status != http.StatusOK || !strings.Contains(string(edit.Body), "ACKNOWLEDGED by Ann at ") {
 		t.Errorf("answers %+v, edit %+v", answer, edit)
+	}
+}
+
+// AC-B6-07 on the real program: a page of a person also goes to their email
+// address. A temporary error is tried again, a permanent one is not.
+func TestAPageByEmail(t *testing.T) {
+	t.Parallel()
+	fake, telegramURL := startTelegram(t)
+	mails := fakesmtp.New(t, fakesmtp.Options{})
+	databaseURL := dbtest.New(t)
+	server := startServer(t, databaseURL, telegramURL, "ingest,engine,notifier",
+		config.SMTPAddress+"="+mails.Address, config.SMTPSecurity+"=none", config.SMTPFrom+"=pager@example.org", config.InstallationName+"=pager.example")
+	pool := dbtest.Open(t, databaseURL)
+	s, org, now := store.New(pool), store.Default.OrganizationID, clock.NewSystem().Now()
+
+	user, err := s.CreateUser(t.Context(), org, store.User{Email: "ann@example.com", Name: "Ann", Role: "user", TimeZone: "UTC"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := s.CreateLinkCode(t.Context(), org, user.ID, "telegram", now, now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.LinkChatAccount(t.Context(), org, code, store.ChatAccount{Provider: "telegram", ID: "5"}, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddEmail(t.Context(), org, user.ID, "ann@example.com", now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), "UPDATE contact_method SET verified_at = created_at"); err != nil {
+		t.Fatal(err)
+	}
+	team, err := s.CreateTeam(t.Context(), org, "Core", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := s.CreatePolicy(t.Context(), org, store.Policy{TeamID: team.ID, Name: "P", Policy: escalation.Policy{
+		Steps: []escalation.Step{{Kind: escalation.User, TargetID: user.ID, Wait: time.Hour}},
+	}}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), "UPDATE integration SET escalation_policy_id = $1", policy.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	mails.Inject(fakesmtp.Fault{Command: "RCPT", Answer: "451 4.3.0 Come back later"})
+	server.sendAlert(t, `{"title":"Disk is full"}`)
+	waitForMessages(t, fake, 1)
+	waitUntil(t, "the mail arrives", func() bool { return len(mails.Mails()) > 0 })
+	m := mails.Mails()[0]
+	if m.To != "ann@example.com" || m.Subject != "[FIRING][critical] Disk is full" || !strings.Contains(m.Text, "Sent by Excubitor at pager.example.") || m.Header.Get("References") == "" {
+		t.Errorf("mail %+v", m)
+	}
+
+	state := func() (state string) {
+		if err := pool.QueryRow(t.Context(), `SELECT string_agg(concat_ws(' ', status, attempt_count, last_error), ', ' ORDER BY created_at)
+			FROM notification WHERE channel = 'email'`).Scan(&state); err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+	waitUntil(t, "the first mail is recorded", func() bool { return state() == "sent 2" })
+	mails.Inject(fakesmtp.Fault{Command: "RCPT", Answer: "550 5.1.1 No such user"})
+	server.sendAlert(t, `{"title":"Disk is gone"}`)
+	waitUntil(t, "the second mail has failed for good", func() bool {
+		return state() == "sent 2, failed 1 email: recipient: status 550: 5.1.1 No such user"
+	})
+	if got := len(mails.Mails()); got != 1 {
+		t.Errorf("%d mails, want 1", got)
 	}
 }

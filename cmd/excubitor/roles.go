@@ -21,6 +21,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/httpapi"
 	"github.com/sonphfs/excubitorhq/internal/notify"
+	"github.com/sonphfs/excubitorhq/internal/notify/email"
 	"github.com/sonphfs/excubitorhq/internal/notify/telegram"
 	"github.com/sonphfs/excubitorhq/internal/platform/db"
 	"github.com/sonphfs/excubitorhq/internal/platform/obs"
@@ -116,7 +117,7 @@ func role(name app.Role, c config.Config, upgrade *autoMigrate, status *app.Stat
 			return (&engine.Engine{
 				Metrics: metrics.Engine(),
 				Inbox:   s, Timers: s, Clock: dbClock, Logger: logger.With("component", "inbox"), Status: status, OrganizationID: store.Default.OrganizationID,
-				ChatID: c.TelegramChatID, RecordShifts: s.RecordShifts, Hints: hints(db.InboxChannel),
+				ChatID: c.TelegramChatID, EmailCopies: c.SMTP.Address != "", RecordShifts: s.RecordShifts, Hints: hints(db.InboxChannel),
 				MaintainPartitions: func(ctx context.Context, now time.Time) error {
 					state, err := db.MaintainPartitions(ctx, pool, now, c.EventRetention)
 					reportPartitions(state, metrics, logger.With("component", "inbox"))
@@ -125,16 +126,20 @@ func role(name app.Role, c config.Config, upgrade *autoMigrate, status *app.Stat
 			}).Run(ctx)
 		case app.Notifier:
 			defer watchQueue(metrics, obs.Outbox, s.OutboxBacklog, dbClock, logger.With("component", "outbox"))()
-			// limited keeps a channel to a limit, and counts its requests.
-			limited := func(name obs.Channel, channel notify.Channel, limit notify.Limit) notify.Channel {
-				return notify.Limited(notify.Observed(channel, dbClock, func(o notify.Outcome, took time.Duration) {
+			// observed counts the requests of a channel, without the wait for its limit.
+			observed := func(name obs.Channel, channel notify.Channel) notify.Channel {
+				return notify.Observed(channel, dbClock, func(o notify.Outcome, took time.Duration) {
 					metrics.Notifier().Sent(name, obs.SendResult(o), took)
-				}), dbClock, limit)
+				})
+			}
+			channels := map[string]notify.Channel{"telegram": notify.Limited(observed(obs.ChannelTelegram, telegram.New(c.TelegramAPI, c.TelegramBotToken)), dbClock, telegram.Limit)}
+			if c.SMTP.Address != "" {
+				channels["email"] = observed(obs.ChannelEmail, email.New(c.SMTP, dbClock))
 			}
 			return (&notifier.Notifier{
 				Metrics: metrics.Notifier(),
 				Outbox:  s, Clock: dbClock, Logger: logger.With("component", "notifier"), Status: status, OrganizationID: store.Default.OrganizationID,
-				Channels: map[string]notify.Channel{"telegram": limited(obs.ChannelTelegram, telegram.New(c.TelegramAPI, c.TelegramBotToken), telegram.Limit)},
+				Channels: channels,
 				Paces:    map[string]func(string) notify.Pace{"telegram": telegram.Pace},
 				Hints:    hints(db.OutboxChannel),
 			}).Run(ctx)

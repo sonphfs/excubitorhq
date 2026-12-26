@@ -121,6 +121,17 @@ docker run --rm -p 8081:8081 excubitor-fake-telegram
 | `DELETE /_control/requests` | Forgets the calls and the faults |
 | `POST /_control/faults` | Queues a fault for the next calls, except `getUpdates`: `status` (400 to 599), `retry_after_seconds`, `delay_ms`, `no_answer`, `times` |
 
+### Fake mail server (EXC-217)
+
+`internal/notify/email/fakesmtp` is a mail server inside a Go test. It keeps the mails, taken apart as a mail program does it, and gives any answer to any command on request. It never sends a mail on.
+
+One test sends a mail to [Mailpit](https://mailpit.axllent.org), a mailbox that this project has not written, and reads it back. CI runs it. Without the variable it is skipped:
+
+```sh
+docker run --rm -d -p 1025:1025 -p 8025:8025 axllent/mailpit:v1.27
+EXCUBITOR_TEST_MAILPIT_HOST=localhost go test -run Mailbox ./internal/notify/email
+```
+
 ### Fake notifier and two-replica helper (EXC-118)
 
 - `internal/notify/notifytest` is the fake notifier. It records every send, and can fail or hang on request. Tests of escalation and of the outbox assert on that record. Its function `Contract` is the test suite that every channel has to pass; see [notification channels](notification-channels.md).

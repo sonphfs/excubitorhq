@@ -292,6 +292,7 @@ func TestEngineMetrics(t *testing.T) {
 		`excubitor_timer_fired_total{kind="escalation_step"} 0`,
 		`excubitor_timer_lateness_seconds_sum{kind="snooze_expiry"} 0.7`,
 		`excubitor_outbox_notifications_created_total{channel="telegram"} 3`,
+		`excubitor_outbox_notifications_created_total{channel="email"} 0`,
 	} {
 		if !strings.Contains(body, want+"\n") {
 			t.Errorf("no line %s in\n%s", want, body)
@@ -320,6 +321,7 @@ func TestNotifierMetrics(t *testing.T) {
 		`excubitor_notifier_skipped_total{reason="suppressed"} 0`,
 		`excubitor_channel_send_attempts_total{channel="telegram",result="timeout"} 1`,
 		`excubitor_channel_send_attempts_total{channel="telegram",result="accepted"} 0`,
+		`excubitor_channel_send_attempts_total{channel="email",result="accepted"} 0`,
 		`excubitor_channel_send_duration_seconds_sum{channel="telegram"} 20`,
 	} {
 		if !strings.Contains(body, want+"\n") {

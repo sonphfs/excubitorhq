@@ -14,11 +14,12 @@ type Channel string
 // The values of the label channel.
 const (
 	ChannelTelegram Channel = "telegram"
+	ChannelEmail    Channel = "email" // copies of pages only
 )
 
 // channels are those that this version can send through. Their counters exist
 // from the start.
-var channels = []Channel{ChannelTelegram}
+var channels = []Channel{ChannelTelegram, ChannelEmail}
 
 // SendResult is how a provider answered. The values are those of
 // notify.Outcome.
@@ -88,8 +89,8 @@ func (m *Metrics) Notifier() *NotifierMetrics {
 				Buckets: providerBuckets,
 			}, []string{"channel"}),
 		}
+		m.notifier.firstAttempt.WithLabelValues(string(ChannelTelegram))
 		for _, channel := range channels {
-			m.notifier.firstAttempt.WithLabelValues(string(channel))
 			m.notifier.sendDuration.WithLabelValues(string(channel))
 			for _, result := range []SendResult{SendAccepted, SendRateLimited, SendTimedOut, SendTemporaryFailure, SendPermanentFailure} {
 				m.notifier.sends.WithLabelValues(string(channel), string(result))

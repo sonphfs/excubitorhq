@@ -4,10 +4,13 @@ package config
 
 import (
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/sonphfs/excubitorhq/internal/app"
+	"github.com/sonphfs/excubitorhq/internal/notify/email"
 )
 
 func from(values map[string]string) func(string) string {
@@ -78,8 +81,51 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+func TestLoadSMTP(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "password")
+	if err := os.WriteFile(file, []byte("from-a-file\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	load := func(values map[string]string) (email.Settings, error) {
+		values[DatabaseURL], values[MasterKey] = "postgres://x", strings.Repeat("ab", 32)
+		c, err := Load(from(values), []app.Role{app.API})
+		return c.SMTP, err
+	}
+	if s, err := load(map[string]string{SMTPUsername: "left over"}); err != nil || s != (email.Settings{}) {
+		t.Errorf("without a server: %+v, %v", s, err)
+	}
+	s, err := load(map[string]string{SMTPAddress: "mail.example:587", SMTPFrom: "pager@example.org", SMTPUsername: "u", SMTPPasswordFile: file})
+	if want := (email.Settings{Address: "mail.example:587", Security: email.StartTLS, Username: "u", Password: "from-a-file", From: "pager@example.org", Installation: "example.org"}); err != nil || s != want {
+		t.Errorf("settings %+v, %v", s, err)
+	}
+	s, err = load(map[string]string{SMTPAddress: "[::1]:1025", SMTPFrom: "a@b.example", SMTPSecurity: "none", InstallationName: "Pager"})
+	if err != nil || s.Security != email.None || s.Installation != "Pager" {
+		t.Errorf("settings %+v, %v", s, err)
+	}
+
+	for name, tt := range map[string]map[string]string{
+		"no port":                 {SMTPAddress: "mail.example"},
+		"no sender":               {SMTPFrom: ""},
+		"a sender with a name":    {SMTPFrom: "Pager <a@b.example>"},
+		"an unknown security":     {SMTPSecurity: "ssl"},
+		"a user without password": {SMTPPassword: ""},
+		"a password without user": {SMTPUsername: ""},
+		"two passwords":           {SMTPPasswordFile: file},
+		"a password without TLS":  {SMTPSecurity: "none"},
+		"a file that is missing":  {SMTPPassword: "", SMTPPasswordFile: file + "x"},
+	} {
+		values := map[string]string{SMTPAddress: "mail.example:587", SMTPFrom: "a@b.example", SMTPUsername: "u", SMTPPassword: "short-secret"}
+		for variable, value := range tt {
+			values[variable] = value
+		}
+		if _, err := load(values); err == nil || !strings.Contains(err.Error(), "EXCUBITOR_SMTP_") || strings.Contains(err.Error(), "short-secret") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestHelpNamesEveryVariable(t *testing.T) {
-	for _, name := range []string{DatabaseURL, AutoMigrate, MasterKey, OtherMasterKeys, ListenAddress, APIAddress, IngestToken, TelegramBotToken, TelegramChatID, TelegramAPI, InternalAddress, LogLevel, LogFormat, DatabasePollOnly, IngestMaxBody, IngestSourceType, EventRetention} {
+	for _, name := range []string{DatabaseURL, AutoMigrate, MasterKey, OtherMasterKeys, ListenAddress, APIAddress, IngestToken, TelegramBotToken, TelegramChatID, TelegramAPI, InternalAddress, LogLevel, LogFormat, DatabasePollOnly, IngestMaxBody, IngestSourceType, EventRetention, SMTPAddress, SMTPSecurity, SMTPUsername, SMTPPassword, SMTPPasswordFile, SMTPFrom, InstallationName} {
 		if !strings.Contains(Help, name) {
 			t.Errorf("the help text lacks %s", name)
 		}

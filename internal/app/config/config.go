@@ -8,13 +8,17 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/mail"
 	"net/url"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/sonphfs/excubitorhq/internal/app"
 	"github.com/sonphfs/excubitorhq/internal/expr"
+	"github.com/sonphfs/excubitorhq/internal/notify/email"
 	"github.com/sonphfs/excubitorhq/internal/notify/telegram"
 	"github.com/sonphfs/excubitorhq/internal/platform/secret"
 )
@@ -35,6 +39,13 @@ const (
 	TelegramBotToken = "EXCUBITOR_TELEGRAM_BOT_TOKEN" //nolint:gosec // the name of the variable, not a token
 	TelegramChatID   = "EXCUBITOR_TELEGRAM_CHAT_ID"
 	TelegramAPI      = "EXCUBITOR_TELEGRAM_API_URL"
+	SMTPAddress      = "EXCUBITOR_SMTP_ADDRESS"
+	SMTPSecurity     = "EXCUBITOR_SMTP_SECURITY"
+	SMTPUsername     = "EXCUBITOR_SMTP_USERNAME"
+	SMTPPassword     = "EXCUBITOR_SMTP_PASSWORD"      //nolint:gosec // the name of the variable, not a password
+	SMTPPasswordFile = "EXCUBITOR_SMTP_PASSWORD_FILE" //nolint:gosec // the name of the variable, not a password
+	SMTPFrom         = "EXCUBITOR_SMTP_FROM"
+	InstallationName = "EXCUBITOR_INSTALLATION_NAME"
 	InternalAddress  = "EXCUBITOR_INTERNAL_ADDRESS"
 	LogLevel         = "EXCUBITOR_LOG_LEVEL"
 	LogFormat        = "EXCUBITOR_LOG_FORMAT"
@@ -52,6 +63,12 @@ var Help = "  " + DatabaseURL + "\n    \tPostgreSQL, for example postgres://user
 	"  " + EventRetention + "\n    \tdays to keep received payloads, from 1 to 3650 (default \"90\", role engine).\n    \tOlder ones are deleted for good\n" +
 	"  " + TelegramBotToken + "\n    \ttoken of the Telegram bot (role notifier). The role api needs it to let\n    \tpeople link their accounts\n" +
 	"  " + TelegramChatID + "\n    \tTelegram chat for alerts without an escalation policy (role engine)\n" +
+	"  " + SMTPAddress + "\n    \tmail server, for example smtp.example.com:587 (roles engine and notifier).\n    \tWithout it nobody gets a copy of a page by email\n" +
+	"  " + SMTPSecurity + "\n    \tstarttls, tls, or none for a server on the same machine (default \"starttls\")\n" +
+	"  " + SMTPUsername + "\n    \tto sign in at the mail server; empty if it asks for nothing\n" +
+	"  " + SMTPPassword + ", " + SMTPPasswordFile + "\n    \tthe password, or a file that holds it\n" +
+	"  " + SMTPFrom + "\n    \taddress of the sender of an email\n" +
+	"  " + InstallationName + "\n    \tname of this server in an email (default: the domain of the sender)\n" +
 	"  " + ListenAddress + "\n    \taddress of the server for alert sources (default \":8080\")\n" +
 	"  " + APIAddress + "\n    \taddress of the REST API (role api, default \"127.0.0.1:8082\").\n    \tPut a proxy with TLS in front of it: a browser sends the session over HTTPS only\n" +
 	"  " + InternalAddress + "\n    \taddress of /healthz, /readyz and /metrics (default \"127.0.0.1:9464\").\n    \tIt has no password: keep it on a private network\n" +
@@ -88,6 +105,7 @@ type Config struct {
 	TelegramBotToken string
 	TelegramChatID   string
 	TelegramAPI      string
+	SMTP             email.Settings // without an address there is no email
 	InternalAddress  string
 	LogLevel         slog.Level
 	LogText          bool
@@ -164,6 +182,9 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 	if u, err := url.Parse(c.TelegramAPI); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
 		problems = append(problems, fmt.Errorf("%s is not an http or https URL", TelegramAPI))
 	}
+	var wrong []error
+	c.SMTP, wrong = loadSMTP(getenv)
+	problems = append(problems, wrong...)
 	if level := getenv(LogLevel); level != "" && c.LogLevel.UnmarshalText([]byte(level)) != nil {
 		problems = append(problems, fmt.Errorf("%s must be debug, info, warn or error", LogLevel))
 	}
@@ -195,4 +216,49 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 		problems = append(problems, fmt.Errorf("%s must be json or text", LogFormat))
 	}
 	return c, errors.Join(problems...)
+}
+
+func loadSMTP(getenv func(string) string) (s email.Settings, problems []error) {
+	s = email.Settings{
+		Address: getenv(SMTPAddress), Security: email.Security(getenv(SMTPSecurity)), Username: getenv(SMTPUsername),
+		Password: getenv(SMTPPassword), From: getenv(SMTPFrom), Installation: getenv(InstallationName),
+	}
+	if s.Address == "" {
+		return email.Settings{}, nil
+	}
+	wrong := func(format string, names ...any) { problems = append(problems, fmt.Errorf(format, names...)) }
+	if host, port, err := net.SplitHostPort(s.Address); err != nil || host == "" || port == "" {
+		wrong("%s must be a host and a port, such as smtp.example.com:587", SMTPAddress)
+	}
+	if s.Security == "" {
+		s.Security = email.StartTLS
+	}
+	if s.Security != email.StartTLS && s.Security != email.TLS && s.Security != email.None {
+		wrong("%s must be starttls, tls or none", SMTPSecurity)
+	}
+	if path := getenv(SMTPPasswordFile); path != "" {
+		content, err := os.ReadFile(path) //nolint:gosec // the operator names the file
+		switch {
+		case s.Password != "":
+			wrong("set only one of %s and %s", SMTPPassword, SMTPPasswordFile)
+		case err != nil:
+			wrong("%s names a file that cannot be read", SMTPPasswordFile)
+		}
+		if s.Password == "" {
+			s.Password = strings.TrimRight(string(content), "\r\n")
+		}
+	}
+	if (s.Username == "") != (s.Password == "") {
+		wrong("%s and a password belong together: set both or none", SMTPUsername)
+	}
+	if s.Username != "" && s.Security == email.None {
+		wrong("%s: a password is never sent without TLS", SMTPSecurity)
+	}
+	if a, err := mail.ParseAddress(s.From); err != nil || a.Address != s.From {
+		wrong("%s must be an email address, because %s is set", SMTPFrom, SMTPAddress)
+	}
+	if s.Installation == "" {
+		s.Installation = s.From[strings.LastIndex(s.From, "@")+1:]
+	}
+	return s, problems
 }

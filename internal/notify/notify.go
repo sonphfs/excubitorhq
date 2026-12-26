@@ -15,6 +15,9 @@ type Message struct {
 	Recipient string
 	Content   Content
 	Buttons   [][]Button // rows below the text; a channel without buttons leaves them out
+	// Thread is the same for messages that belong together. A channel that
+	// cannot group messages ignores it.
+	Thread string
 	// Replaces is the identifier of a message that was sent before, and that
 	// becomes this one. Such a change makes no sound.
 	Replaces string

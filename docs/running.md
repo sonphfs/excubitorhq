@@ -22,6 +22,13 @@ The server reads environment variables. `excubitor serve -h` lists them too.
 | `EXCUBITOR_LISTEN_ADDRESS` | role `ingest` | Default `:8080` |
 | `EXCUBITOR_API_ADDRESS` | role `api` | Listener of the REST API. Default `127.0.0.1:8082`, so only the machine itself reaches it |
 | `EXCUBITOR_TELEGRAM_API_URL` | roles `notifier`, `api` | Default `https://api.telegram.org`. Tests point it at the fake Telegram ([testing.md](testing.md)) |
+| `EXCUBITOR_SMTP_ADDRESS` | roles `engine`, `notifier` | Host and port of a mail server. Without it there is no email. See [below](#copies-by-email) for this and the next six |
+| `EXCUBITOR_SMTP_SECURITY` | role `notifier` | `starttls` (default), `tls` or `none` |
+| `EXCUBITOR_SMTP_USERNAME` | role `notifier` | Empty if the mail server asks for no sign-in |
+| `EXCUBITOR_SMTP_PASSWORD` | role `notifier` | The password |
+| `EXCUBITOR_SMTP_PASSWORD_FILE` | role `notifier` | A file that holds the password, in place of the variable above |
+| `EXCUBITOR_SMTP_FROM` | role `notifier` | Address of the sender |
+| `EXCUBITOR_INSTALLATION_NAME` | role `notifier` | Name of this server in the last line of an email. Default: the domain of the sender |
 | `EXCUBITOR_INTERNAL_ADDRESS` | `serve` | Listener of `/healthz`, `/readyz` and `/metrics` ([observability.md](observability.md)). Default `127.0.0.1:9464`. It has no password: keep it private |
 | `EXCUBITOR_LOG_LEVEL` | `serve` | `debug`, `info` (default), `warn` or `error` |
 | `EXCUBITOR_LOG_FORMAT` | `serve` | `json` (default) or `text` |
@@ -86,6 +93,23 @@ A step of an escalation policy that names a person pages their Telegram account.
 To end the link, send `/unlink` to the bot, or delete the contact method through the API. It counts at once, also for pages that are waiting to be sent.
 
 A bot belongs to one installation. If a second one uses the same token, or the bot has a webhook, Telegram refuses and the log says `Conflict`.
+
+## Copies by email
+
+If a mail server is set, every page of a person also goes to their verified email addresses. Give the settings to every process with the role `engine` or `notifier`:
+
+```sh
+EXCUBITOR_SMTP_ADDRESS=smtp.example.com:587
+EXCUBITOR_SMTP_USERNAME=pager
+EXCUBITOR_SMTP_PASSWORD_FILE=/run/secrets/smtp_password
+EXCUBITOR_SMTP_FROM=pager@example.com
+```
+
+- **An email is a copy, not a page.** It wakes nobody and has no buttons. A person who has only an email address is skipped, and an email that arrives does not count when every Telegram message of a step fails.
+- `starttls` is for port 587 and `tls` for port 465. Without TLS nothing is sent, and the certificate must be valid for the host. `none` is for a mail server on the same machine that asks for no sign-in.
+- The server signs in with the method PLAIN. A mail server that offers only LOGIN or OAuth does not work.
+- A status 4xx, an outage and a refused password or sender are tried again, like a message to Telegram. If the server refuses the recipient or the mail with 5xx, the email is given up and an error is logged.
+- The emails of one alert group are in one thread.
 
 ## Behind PgBouncer
 
