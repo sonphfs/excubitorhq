@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# Release build (backlog tasks EXC-080 and EXC-081). Try it without publishing
+# Release build (backlog tasks EXC-080, EXC-081 and EXC-251). Try it without publishing
 # anything:  make release-snapshot
 version: 2
 
@@ -64,6 +64,52 @@ sboms:
     artifacts: archive
     documents:
       - "{{ .ArtifactName }}.spdx.json"
+
+# The image for users, with the Linux binaries from above. A snapshot builds
+# one image for each platform and pushes nothing.
+dockers_v2:
+  - id: excubitor
+    dockerfile: Dockerfile
+    images:
+      - ghcr.io/sonphfs/excubitorhq
+    # The tag of the release and no other: see "Image tags" in
+    # docs/versioning.md.
+    tags:
+      - "v{{ .Version }}"
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    extra_files:
+      - LICENSE
+      - NOTICE
+      - THIRD_PARTY_LICENSES
+    labels: &image_facts
+      org.opencontainers.image.title: Excubitor
+      org.opencontainers.image.description: On-call and paging server
+      org.opencontainers.image.source: https://github.com/sonphfs/excubitorhq
+      org.opencontainers.image.licenses: Apache-2.0
+      org.opencontainers.image.version: "v{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.created: "{{ .CommitDate }}"
+    annotations: *image_facts
+    # BuildKit would fetch a scanner without a pinned version for the SBOM,
+    # and the release workflow attests the provenance itself.
+    sbom: "false"
+    flags:
+      - --provenance=false
+
+# Would write the digest to a file that nothing signs.
+docker_digest:
+  disable: "true"
+
+# Keyless signature of the image, by digest. Runs only after a push.
+docker_signs:
+  - id: cosign-image
+    cmd: cosign
+    args:
+      - sign
+      - --yes
+      - "${artifact}@${digest}"
 
 # Keyless signature of the checksum file, which covers every other file.
 signs:

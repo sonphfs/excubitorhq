@@ -102,8 +102,17 @@ jobs:
         run: ./bin/excubitor version
 
   image:
-    name: Image
-    runs-on: ubuntu-latest
+    name: Image (${{ matrix.arch }})
+    # Each platform on a machine of its own kind, so that nothing is emulated.
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - name: Check out the repository
@@ -144,6 +153,13 @@ jobs:
           install-only: true
       - name: Build the release files
         run: make release-snapshot
+      - name: Check the images of the release
+        run: |
+          jq --exit-status '[.[] | select(.type == "Docker Image") | .name] | length == 2' dist/artifacts.json
+          image=$(jq --raw-output '.[] | select(.type == "Docker Image") | .name | select(endswith("-amd64"))' dist/artifacts.json)
+          ./tools/image/check.sh "$image"
+          other=${image%-amd64}-arm64
+          test "$(docker image inspect --format '{{.Architecture}}' "$other")" = arm64
 
   development-environment:
     name: Development environment

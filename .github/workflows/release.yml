@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Builds, signs and attests a release from a v* tag, and leaves it as a draft
-# (backlog task EXC-081). A person verifies the files and publishes the draft:
+# (backlog tasks EXC-081 and EXC-251). The image has no draft: it is pushed
+# to ghcr.io here. A person verifies the files and publishes the draft:
 # see RELEASING.md. The name of this file is part of the signing identity that
 # users verify, so renaming it breaks the documented command.
 name: Release
@@ -31,6 +32,7 @@ jobs:
       contents: write # create the draft release and upload its files
       id-token: write # keyless signing
       attestations: write # store the build provenance
+      packages: write # push the image, its signature and its provenance
     steps:
       - name: Check out the tag with its history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -58,18 +60,36 @@ jobs:
         with:
           version: v2.20.7
           install-only: true
-      - name: Build, sign and upload to a draft release
+      - name: Create the image builder
+        env:
+          # The default builder cannot push one image for two platforms.
+          BUILDKIT: moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+        run: docker buildx create --use --bootstrap --driver docker-container --driver-opt "image=$BUILDKIT"
+      - name: Sign in to the image registry
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Build, sign, push the image and upload to a draft release
         id: build
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           goreleaser release --clean
           echo "checksums=dist/excubitor_${GITHUB_REF_NAME#v}_checksums.txt" >> "$GITHUB_OUTPUT"
+          digest=$(jq --raw-output '.[] | select(.type == "Docker Image") | .extra.Digest' dist/artifacts.json)
+          case $digest in sha256:*) ;; *) echo "No single image digest: $digest" >&2; exit 1 ;; esac
+          echo "image-digest=$digest" >> "$GITHUB_OUTPUT"
       - name: Attest the build provenance
         id: provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-checksums: ${{ steps.build.outputs.checksums }}
+      - name: Attest the build provenance of the image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ steps.build.outputs.image-digest }}
+          push-to-registry: true
       - name: Attach the provenance to the draft release
         env:
           GH_TOKEN: ${{ github.token }}
