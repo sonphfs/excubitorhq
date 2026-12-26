@@ -1,0 +1,711 @@
+{
+  "schema_version": "1.0",
+  "exported_at": "2027-01-04T00:10:00Z",
+  "source": {
+    "system": "opsgenie",
+    "api_base_url": "https://api.opsgenie.com",
+    "captured_at": "2027-01-04T00:00:00Z",
+    "tool": {
+      "name": "made by hand",
+      "version": "0"
+    }
+  },
+  "users": [
+    {
+      "id": "u1",
+      "login_email": "ann@example.com",
+      "display_name": "Ann",
+      "time_zone": "Europe/Berlin",
+      "contacts": [
+        {
+          "channel": "email",
+          "address": "ann@example.com"
+        },
+        {
+          "channel": "sms",
+          "address": "0-0000000000"
+        }
+      ]
+    },
+    {
+      "id": "u2",
+      "login_email": "bob@example.com",
+      "display_name": "Bob",
+      "time_zone": "Europe/Berlin",
+      "contacts": []
+    },
+    {
+      "id": "u3",
+      "login_email": "cid@example.com",
+      "display_name": "Cid",
+      "time_zone": "America/New_York",
+      "contacts": []
+    },
+    {
+      "id": "u4",
+      "login_email": "dee@example.com",
+      "display_name": "Dee",
+      "time_zone": "Asia/Tokyo",
+      "contacts": []
+    },
+    {
+      "id": "u5",
+      "login_email": "eve@example.com",
+      "display_name": "Eve",
+      "contacts": []
+    },
+    {
+      "id": "u6",
+      "login_email": "former@example.com",
+      "display_name": "Former",
+      "time_zone": "UTC",
+      "blocked": true,
+      "contacts": []
+    }
+  ],
+  "teams": [
+    {
+      "id": "t1",
+      "name": "Core",
+      "members": [
+        {
+          "user_id": "u1",
+          "role": "admin"
+        },
+        {
+          "user_id": "u2",
+          "role": "member"
+        },
+        {
+          "user_id": "u6",
+          "role": "member"
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "name": "Data",
+      "members": [
+        {
+          "user_id": "u3",
+          "role": "admin"
+        },
+        {
+          "user_id": "u4",
+          "role": "member"
+        },
+        {
+          "user_id": "u5",
+          "role": "member"
+        }
+      ]
+    }
+  ],
+  "schedules": [
+    {
+      "id": "s1",
+      "name": "Primary",
+      "time_zone": "Europe/Berlin",
+      "enabled": true,
+      "owner_team_id": "t1",
+      "layer_combination": "union",
+      "layers": [
+        {
+          "id": "s1a",
+          "name": "week",
+          "position": 0,
+          "starts_at": "2026-11-02T08:00:00Z",
+          "ends_at": null,
+          "rotation": {
+            "unit": "weekly",
+            "length": 1
+          },
+          "participants": [
+            {
+              "type": "user",
+              "id": "u1"
+            },
+            {
+              "type": "user",
+              "id": "u2"
+            }
+          ],
+          "restrictions": []
+        }
+      ],
+      "overrides": [
+        {
+          "id": "o1",
+          "participant": {
+            "type": "user",
+            "id": "u3"
+          },
+          "starts_at": "2027-01-13T12:00:00Z",
+          "ends_at": "2027-01-14T07:30:00Z",
+          "layer_ids": []
+        },
+        {
+          "id": "o2",
+          "participant": {
+            "type": "user",
+            "id": "u2"
+          },
+          "starts_at": "2026-12-24T08:00:00Z",
+          "ends_at": "2026-12-26T08:00:00Z",
+          "layer_ids": []
+        },
+        {
+          "id": "o3",
+          "participant": {
+            "type": "user",
+            "id": "u1"
+          },
+          "starts_at": "2027-01-20T17:00:00Z",
+          "ends_at": "2027-01-21T07:00:00Z",
+          "layer_ids": [
+            "s1a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "name": "Two at once",
+      "time_zone": "Europe/Berlin",
+      "enabled": true,
+      "owner_team_id": "t1",
+      "layer_combination": "union",
+      "layers": [
+        {
+          "id": "s2a",
+          "name": "first",
+          "position": 0,
+          "starts_at": "2026-12-07T08:00:00Z",
+          "ends_at": null,
+          "rotation": {
+            "unit": "daily",
+            "length": 1
+          },
+          "participants": [
+            {
+              "type": "user",
+              "id": "u1"
+            },
+            {
+              "type": "user",
+              "id": "u2"
+            },
+            {
+              "type": "user",
+              "id": "u3"
+            }
+          ],
+          "restrictions": []
+        },
+        {
+          "id": "s2b",
+          "name": "office",
+          "position": 1,
+          "starts_at": "2026-12-07T08:00:00Z",
+          "ends_at": null,
+          "rotation": {
+            "unit": "daily",
+            "length": 2
+          },
+          "participants": [
+            {
+              "type": "user",
+              "id": "u4"
+            },
+            {
+              "type": "user",
+              "id": "u5"
+            }
+          ],
+          "restrictions": [
+            {
+              "start_weekday": "monday",
+              "start_time": "09:00",
+              "end_weekday": "monday",
+              "end_time": "17:00"
+            },
+            {
+              "start_weekday": "tuesday",
+              "start_time": "09:00",
+              "end_weekday": "tuesday",
+              "end_time": "17:00"
+            },
+            {
+              "start_weekday": "wednesday",
+              "start_time": "09:00",
+              "end_weekday": "wednesday",
+              "end_time": "17:00"
+            },
+            {
+              "start_weekday": "thursday",
+              "start_time": "09:00",
+              "end_weekday": "thursday",
+              "end_time": "17:00"
+            },
+            {
+              "start_weekday": "friday",
+              "start_time": "09:00",
+              "end_weekday": "friday",
+              "end_time": "17:00"
+            }
+          ]
+        }
+      ],
+      "overrides": []
+    },
+    {
+      "id": "s3",
+      "name": "Follow the sun",
+      "time_zone": "UTC",
+      "enabled": true,
+      "owner_team_id": null,
+      "layer_combination": "priority",
+      "layers": [
+        {
+          "id": "s3a",
+          "name": "world",
+          "position": 0,
+          "starts_at": "2026-12-01T00:00:00Z",
+          "ends_at": null,
+          "rotation": {
+            "unit": "hourly",
+            "length": 8
+          },
+          "participants": [
+            {
+              "type": "user",
+              "id": "u4"
+            },
+            {
+              "type": "user",
+              "id": "u1"
+            },
+            {
+              "type": "user",
+              "id": "u3"
+            }
+          ],
+          "restrictions": []
+        },
+        {
+          "id": "s3b",
+          "name": "weekend",
+          "position": 1,
+          "starts_at": "2026-12-04T18:00:00Z",
+          "ends_at": null,
+          "rotation": {
+            "unit": "weekly",
+            "length": 1
+          },
+          "participants": [
+            {
+              "type": "user",
+              "id": "u2"
+            },
+            {
+              "type": "user",
+              "id": "u5"
+            }
+          ],
+          "restrictions": [
+            {
+              "start_weekday": "friday",
+              "start_time": "18:00",
+              "end_weekday": "monday",
+              "end_time": "06:00"
+            }
+          ]
+        }
+      ],
+      "overrides": []
+    },
+    {
+      "id": "s4",
+      "name": "Handed over",
+      "time_zone": "America/New_York",
+      "enabled": true,
+      "owner_team_id": "t2",
+      "layer_combination": "priority",
+      "layers": [
+        {
+          "id": "s4a",
+          "name": "old",
+          "position": 0,
+          "starts_at": "2026-10-05T13:00:00Z",
+          "ends_at": "2027-01-18T14:00:00Z",
+          "rotation": {
+            "unit": "weekly",
+            "length": 2
+          },
+          "participants": [
+            {
+              "type": "user",
+              "id": "u3"
+            }
+          ],
+          "restrictions": []
+        },
+        {
+          "id": "s4b",
+          "name": "new",
+          "position": 0,
+          "starts_at": "2027-01-18T14:00:00Z",
+          "ends_at": null,
+          "rotation": {
+            "unit": "weekly",
+            "length": 1
+          },
+          "participants": [
+            {
+              "type": "user",
+              "id": "u4"
+            },
+            {
+              "type": "user",
+              "id": "u5"
+            }
+          ],
+          "restrictions": []
+        },
+        {
+          "id": "s4c",
+          "name": "nights",
+          "position": 1,
+          "starts_at": "2026-12-01T01:00:00Z",
+          "ends_at": null,
+          "rotation": {
+            "unit": "daily",
+            "length": 3
+          },
+          "participants": [
+            {
+              "type": "user",
+              "id": "u1"
+            },
+            {
+              "type": "user",
+              "id": "u2"
+            }
+          ],
+          "restrictions": [
+            {
+              "start_time": "20:00",
+              "end_time": "06:00"
+            }
+          ]
+        }
+      ],
+      "overrides": []
+    },
+    {
+      "id": "s5",
+      "name": "Partly",
+      "time_zone": "UTC",
+      "enabled": true,
+      "owner_team_id": "t1",
+      "layer_combination": "union",
+      "layers": [
+        {
+          "id": "s5a",
+          "name": "day",
+          "position": 0,
+          "starts_at": "2026-12-01T06:00:00Z",
+          "ends_at": null,
+          "rotation": {
+            "unit": "daily",
+            "length": 1
+          },
+          "participants": [
+            {
+              "type": "user",
+              "id": "u1"
+            },
+            {
+              "type": "user",
+              "id": "u2"
+            }
+          ],
+          "restrictions": []
+        },
+        {
+          "id": "s5b",
+          "name": "gap",
+          "position": 1,
+          "starts_at": "2026-12-01T06:00:00Z",
+          "ends_at": null,
+          "rotation": {
+            "unit": "daily",
+            "length": 1
+          },
+          "participants": [
+            {
+              "type": "user",
+              "id": "u3"
+            },
+            {
+              "type": "nobody",
+              "id": null
+            }
+          ],
+          "restrictions": []
+        },
+        {
+          "id": "s5c",
+          "name": "past",
+          "position": 2,
+          "starts_at": "2026-01-01T06:00:00Z",
+          "ends_at": "2026-06-01T06:00:00Z",
+          "rotation": {
+            "unit": "daily",
+            "length": 1
+          },
+          "participants": [
+            {
+              "type": "user",
+              "id": "u4"
+            }
+          ],
+          "restrictions": []
+        }
+      ],
+      "overrides": []
+    },
+    {
+      "id": "s6",
+      "name": "Needs a blocked user",
+      "time_zone": "UTC",
+      "enabled": true,
+      "owner_team_id": "t1",
+      "layer_combination": "priority",
+      "layers": [
+        {
+          "id": "s6a",
+          "name": "all",
+          "position": 0,
+          "starts_at": "2026-12-01T06:00:00Z",
+          "ends_at": null,
+          "rotation": {
+            "unit": "daily",
+            "length": 1
+          },
+          "participants": [
+            {
+              "type": "user",
+              "id": "u1"
+            },
+            {
+              "type": "user",
+              "id": "u6"
+            }
+          ],
+          "restrictions": []
+        }
+      ],
+      "overrides": []
+    },
+    {
+      "id": "s7",
+      "name": "Turned off",
+      "time_zone": "UTC",
+      "enabled": false,
+      "owner_team_id": "t1",
+      "layer_combination": "union",
+      "layers": [
+        {
+          "id": "s7a",
+          "name": "all",
+          "position": 0,
+          "starts_at": "2026-12-01T06:00:00Z",
+          "ends_at": null,
+          "rotation": {
+            "unit": "daily",
+            "length": 1
+          },
+          "participants": [
+            {
+              "type": "user",
+              "id": "u1"
+            }
+          ],
+          "restrictions": []
+        }
+      ],
+      "overrides": []
+    }
+  ],
+  "escalation_policies": [
+    {
+      "id": "e1",
+      "name": "Core default",
+      "owner_team_id": "t1",
+      "steps": [
+        {
+          "position": 0,
+          "delay_minutes": 0,
+          "condition": "if_not_acknowledged",
+          "target": {
+            "type": "schedule",
+            "id": "s1"
+          },
+          "target_selection": "on_call"
+        },
+        {
+          "position": 1,
+          "delay_minutes": 5,
+          "condition": "if_not_acknowledged",
+          "target": {
+            "type": "schedule",
+            "id": "s2"
+          },
+          "target_selection": "on_call"
+        },
+        {
+          "position": 2,
+          "delay_minutes": 20,
+          "condition": "if_not_acknowledged",
+          "target": {
+            "type": "team",
+            "id": "t1"
+          },
+          "target_selection": "team_all"
+        }
+      ],
+      "repeat": {
+        "wait_minutes": 10,
+        "count": 3
+      }
+    },
+    {
+      "id": "e2",
+      "name": "Data default",
+      "owner_team_id": "t2",
+      "steps": [
+        {
+          "position": 0,
+          "delay_minutes": 0,
+          "condition": "if_not_acknowledged",
+          "target": {
+            "type": "schedule",
+            "id": "s4"
+          },
+          "target_selection": "on_call"
+        },
+        {
+          "position": 1,
+          "delay_minutes": 90,
+          "condition": "if_not_acknowledged",
+          "target": {
+            "type": "user",
+            "id": "u3"
+          },
+          "target_selection": "team_all"
+        }
+      ]
+    },
+    {
+      "id": "e3",
+      "name": "Nothing left",
+      "owner_team_id": "t2",
+      "steps": [
+        {
+          "position": 0,
+          "delay_minutes": 0,
+          "condition": "if_not_acknowledged",
+          "target": {
+            "type": "schedule",
+            "id": "s6"
+          },
+          "target_selection": "on_call"
+        },
+        {
+          "position": 1,
+          "delay_minutes": 10,
+          "condition": "if_not_acknowledged",
+          "target": {
+            "type": "schedule",
+            "id": "s4"
+          },
+          "target_selection": "next_on_call"
+        }
+      ]
+    }
+  ],
+  "integrations": [
+    {
+      "id": "i1",
+      "name": "Alertmanager",
+      "type": "Prometheus",
+      "enabled": true,
+      "owner_team_id": "t1",
+      "responders": [
+        {
+          "type": "escalation_policy",
+          "id": "e1"
+        }
+      ]
+    },
+    {
+      "id": "i2",
+      "name": "Dashboards",
+      "type": "Grafana",
+      "enabled": true,
+      "owner_team_id": "t2",
+      "responders": [
+        {
+          "type": "escalation_policy",
+          "id": "e2"
+        }
+      ]
+    },
+    {
+      "id": "i3",
+      "name": "Checks",
+      "type": "API",
+      "enabled": true,
+      "owner_team_id": "t1",
+      "responders": [
+        {
+          "type": "user",
+          "id": "u1"
+        },
+        {
+          "type": "schedule",
+          "id": "s3"
+        }
+      ]
+    },
+    {
+      "id": "i4",
+      "name": "Broken",
+      "type": "API",
+      "enabled": true,
+      "owner_team_id": "t2",
+      "responders": [
+        {
+          "type": "escalation_policy",
+          "id": "e3"
+        }
+      ]
+    },
+    {
+      "id": "i5",
+      "name": "Mail",
+      "type": "Email",
+      "enabled": false,
+      "owner_team_id": "t2"
+    }
+  ],
+  "skipped": [
+    {
+      "id": "s1x",
+      "type": "schedule_layer",
+      "reason": "The rotation type \"custom\" is not one of hourly, daily or weekly.",
+      "parent_id": "s1"
+    }
+  ]
+}

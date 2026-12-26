@@ -13,6 +13,7 @@ Related documents: the QA decisions and the 13 gates come from [implementation-a
 - [How to run the tests](#how-to-run-the-tests)
 - [Test infrastructure](#test-infrastructure)
 - [Property tests for schedules](#property-tests-for-schedules)
+- [Importer tests](#importer-tests)
 - [Flaky test policy](#flaky-test-policy)
 - [New features come with tests](#new-features-come-with-tests)
 - [The 13 quality gates](#the-13-quality-gates)
@@ -197,6 +198,15 @@ The check "No telemetry" runs step 2 for a minute on every pull request and for 
 `scheduletest.Check` runs a property on random cases and prints the smallest failing one with its seed. The seeds are the same on every run, so that a pull request does not fail by chance; `EXCUBITOR_SCHEDULE_SEED` moves them.
 
 The property is: for a generated schedule and any instant, the calculator and the oracle name the same person. Every run compares them on 300 cases, and checks on 1,000 cases that the answer does not depend on the window asked for, up to 11 years ahead. Property tests are also planned for routing and dedup (implementation-analysis.md, section 6.4). The 47 hand-written cases of EXC-179 are the worked examples of the [DST specification](specs/schedule-dst.md). They do not replace the property tests.
+
+## Importer tests
+
+An import must keep who is on call ([rules](specs/import.md#schedules)). Two calculations check that, and neither shares code with the importers:
+
+- `internal/importertest` says who is on call by the imported schedules, with the calculator of this project, and by the model of the source, in the slowest and plainest way. The common part of the importers is compared on random schedules.
+- `TestThirtyDays` of each importer compares a whole file with what the source says, at every half hour for 30 days. `TestNothingIsSkippedSilently` counts the objects of the file: each is imported or in the report.
+
+The fixtures were made by hand. The README next to them says how, and what a fixture from a real team needs before it is added.
 
 ## Flaky test policy
 

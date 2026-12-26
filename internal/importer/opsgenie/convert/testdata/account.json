@@ -1,0 +1,289 @@
+{
+  "schema_version": "1.0",
+  "exported_at": "0001-01-01T00:00:00Z",
+  "source": {
+    "system": "opsgenie",
+    "api_base_url": "https://api.opsgenie.com",
+    "captured_at": "2027-01-31T12:00:00Z",
+    "capture_manifest_sha256": "990520ec3b23609bba44d9e17dff8fcca9a1e7f2d319c6db140c1a1fce8db5d0",
+    "tool": {
+      "name": "excubitor",
+      "version": "test"
+    }
+  },
+  "users": [
+    {
+      "id": "u1",
+      "login_email": "one@example.com",
+      "display_name": "User One",
+      "account_role": {
+        "id": "Admin",
+        "name": "Admin"
+      },
+      "time_zone": "Europe/Berlin",
+      "locale": "en_US",
+      "blocked": false,
+      "verified": true,
+      "tags": [
+        "example"
+      ],
+      "created_at": "2026-01-01T00:00:00.5Z",
+      "contacts": [
+        {
+          "id": "c1",
+          "channel": "email",
+          "source_channel": "email",
+          "address": "one@example.com",
+          "enabled": true
+        },
+        {
+          "id": "c2",
+          "channel": "mobile_push",
+          "source_channel": "mobile",
+          "address": "a phone",
+          "enabled": false
+        },
+        {
+          "id": "c3",
+          "channel": "other",
+          "source_channel": "pigeon",
+          "address": "the roof",
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "id": "u2",
+      "login_email": "two@example.com",
+      "display_name": "User Two",
+      "contacts": []
+    }
+  ],
+  "teams": [
+    {
+      "id": "t1",
+      "name": "team-one",
+      "description": "First",
+      "members": [
+        {
+          "user_id": "u1",
+          "role": "admin",
+          "source_role": "admin"
+        },
+        {
+          "user_id": "u2",
+          "role": "member",
+          "source_role": "user"
+        }
+      ]
+    }
+  ],
+  "schedules": [
+    {
+      "id": "s1",
+      "name": "primary",
+      "description": "Main",
+      "time_zone": "Europe/Berlin",
+      "enabled": true,
+      "owner_team_id": "t1",
+      "layer_combination": "union",
+      "layers": [
+        {
+          "id": "r1",
+          "name": "weekly",
+          "position": 0,
+          "starts_at": "2026-06-01T07:00:00Z",
+          "ends_at": null,
+          "rotation": {
+            "unit": "weekly",
+            "length": 2
+          },
+          "participants": [
+            {
+              "type": "user",
+              "id": "u1",
+              "name": "one@example.com"
+            },
+            {
+              "type": "nobody",
+              "id": null
+            },
+            {
+              "type": "escalation_policy",
+              "id": "e1",
+              "name": "default"
+            }
+          ],
+          "restrictions": []
+        },
+        {
+          "id": "r2",
+          "name": "nights",
+          "position": 1,
+          "starts_at": "2026-06-01T07:00:00Z",
+          "ends_at": "2027-06-01T07:00:00Z",
+          "rotation": {
+            "unit": "daily",
+            "length": 1
+          },
+          "participants": [
+            {
+              "type": "team",
+              "id": "t1",
+              "name": "team-one"
+            }
+          ],
+          "restrictions": [
+            {
+              "start_weekday": "monday",
+              "start_time": "18:30",
+              "end_weekday": "tuesday",
+              "end_time": "08:00"
+            }
+          ]
+        },
+        {
+          "id": "r3",
+          "position": 2,
+          "starts_at": "2026-06-01T07:00:00Z",
+          "ends_at": null,
+          "rotation": {
+            "unit": "hourly",
+            "length": 12
+          },
+          "participants": [],
+          "restrictions": [
+            {
+              "start_time": "22:00",
+              "end_time": "00:00"
+            }
+          ]
+        }
+      ],
+      "overrides": [
+        {
+          "id": "o1",
+          "participant": {
+            "type": "user",
+            "id": "u2",
+            "name": "two@example.com"
+          },
+          "starts_at": "2026-12-24T09:00:00Z",
+          "ends_at": "2026-12-25T09:00:00Z",
+          "layer_ids": [
+            "r1"
+          ]
+        },
+        {
+          "id": "o2",
+          "participant": {
+            "type": "nobody",
+            "id": null
+          },
+          "starts_at": "2026-12-31T00:00:00Z",
+          "ends_at": "2027-01-01T00:00:00Z",
+          "layer_ids": []
+        }
+      ]
+    }
+  ],
+  "escalation_policies": [
+    {
+      "id": "e1",
+      "name": "default",
+      "description": "First",
+      "owner_team_id": "t1",
+      "steps": [
+        {
+          "position": 0,
+          "delay_minutes": 0,
+          "condition": "if_not_acknowledged",
+          "target": {
+            "type": "schedule",
+            "id": "s1",
+            "name": "primary"
+          },
+          "target_selection": "on_call"
+        },
+        {
+          "position": 1,
+          "delay_minutes": 120,
+          "condition": "if_not_closed",
+          "target": {
+            "type": "team",
+            "id": "t1",
+            "name": "team-one"
+          },
+          "target_selection": "team_admins"
+        }
+      ],
+      "repeat": {
+        "wait_minutes": 5,
+        "count": 2,
+        "reset_recipient_states": true,
+        "close_alert_after_all": false
+      }
+    },
+    {
+      "id": "e2",
+      "name": "empty",
+      "owner_team_id": null,
+      "steps": []
+    }
+  ],
+  "integrations": [
+    {
+      "id": "i1",
+      "name": "monitoring",
+      "type": "API",
+      "enabled": true,
+      "owner_team_id": "t1",
+      "global": false,
+      "suppress_notifications": false,
+      "ignore_responders_from_payload": true,
+      "ignore_teams_from_payload": false,
+      "responders": [
+        {
+          "type": "team",
+          "id": "t1",
+          "name": "team-one"
+        },
+        {
+          "type": "user",
+          "id": "u2",
+          "name": "two@example.com"
+        }
+      ],
+      "has_unconverted_rules": true
+    },
+    {
+      "id": "i2",
+      "name": "mail",
+      "type": "Email",
+      "enabled": false,
+      "owner_team_id": null,
+      "has_unconverted_rules": false
+    }
+  ],
+  "on_call_history": [
+    {
+      "schedule_id": "s1",
+      "range_start": "2026-12-01T00:00:00Z",
+      "range_end": "2026-12-31T00:00:00Z",
+      "periods": [
+        {
+          "starts_at": "2026-12-21T08:00:00Z",
+          "ends_at": "2026-12-28T08:00:00Z",
+          "kind": "rotation",
+          "layer_id": "r1",
+          "on_call": {
+            "type": "user",
+            "id": "u1",
+            "name": "one@example.com"
+          }
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}
