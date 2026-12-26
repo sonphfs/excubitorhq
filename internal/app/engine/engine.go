@@ -172,34 +172,12 @@ func (e *Engine) decide(ctx context.Context, event store.Event) store.Decision {
 }
 
 func (e *Engine) read(ctx context.Context, event store.Event) (expr.Alert, error) {
-	expression := event.MappingExpression
-	if expression == "" {
-		var found bool
-		if expression, found = expr.Preset(event.SourceType); !found {
-			return expr.Alert{}, errors.New("this version of the server has no preset for the source type " + event.SourceType)
-		}
-	}
-	mapping, err := e.mappings.Compile(expression)
-	if err != nil {
-		return expr.Alert{}, err
-	}
-	return mapping.Read(ctx, event.Payload)
+	return e.mappings.Read(ctx, event.SourceType, event.MappingExpression, event.Payload)
 }
-
-// maxRouting is the time for all rules of an alert together.
-const maxRouting = time.Second
 
 // route finds the first rule that an alert meets.
 func (e *Engine) route(ctx context.Context, event store.Event, a expr.Alert, rules []routing.Rule, atWork bool) routing.Choice {
-	ctx, cancel := context.WithTimeout(ctx, maxRouting)
-	defer cancel()
-	choice := routing.Choose(rules, func(text string) (bool, error) {
-		condition, err := e.conditions.Compile(text)
-		if err != nil {
-			return false, err
-		}
-		return condition.Met(ctx, expr.Facts{Title: a.Title, Severity: a.Severity, Labels: a.Labels, WorkingHours: atWork})
-	})
+	choice := e.conditions.Choose(ctx, a, rules, atWork)
 	for _, failure := range choice.Failures {
 		if !errors.Is(failure.Err, expr.ErrNoLabel) {
 			// Without the reason, which can quote the alert.

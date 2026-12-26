@@ -76,6 +76,7 @@ var examples = map[string]example{
 	"updateIntegration":      {body: `{"service_id": "{service_id}", "escalation_policy_id": "{escalation_policy_id}", "routes": [` + route + `]}`},
 	"createIntegrationToken": {body: `{}`, makes: "token_id"},
 	"testMapping":            {body: `{"mapping_expression": "Alert{title: payload.title}", "payload": "{\"title\": \"x\"}"}`},
+	"previewAlert":           {body: `{"payload": "{}"}`},
 	"applyConfiguration":     {body: `{"configuration": {"version": 1, "teams": [{"name": "Payments", "members": []}]}}`},
 }
 

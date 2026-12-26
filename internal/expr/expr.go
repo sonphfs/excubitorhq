@@ -24,6 +24,8 @@ import (
 	"cel.dev/cel-go/common/types/ref"
 	"cel.dev/cel-go/ext"
 	"cel.dev/cel-go/interpreter"
+
+	"github.com/sonphfs/excubitorhq/internal/routing"
 )
 
 // The limits of an expression (ADR-0016). TestMeasure prints what they cost.
@@ -279,11 +281,45 @@ type Cache struct{ cache[Mapping] }
 // Compile is the function Compile, done once per expression.
 func (c *Cache) Compile(text string) (*Mapping, error) { return c.get(text, Compile) }
 
+// Read reads a payload as an integration does: with its expression, or with
+// the preset of its source type if it has none. The error can be shown to a
+// person.
+func (c *Cache) Read(ctx context.Context, sourceType, expression string, payload []byte) (Alert, error) {
+	if expression == "" {
+		var found bool
+		if expression, found = Preset(sourceType); !found {
+			return Alert{}, errors.New("this version of the server has no preset for the source type " + sourceType)
+		}
+	}
+	mapping, err := c.Compile(expression)
+	if err != nil {
+		return Alert{}, err
+	}
+	return mapping.Read(ctx, payload)
+}
+
 // Conditions keeps compiled conditions. The zero value is ready.
 type Conditions struct{ cache[Condition] }
 
 // Compile is the function CompileCondition, done once per expression.
 func (c *Conditions) Compile(text string) (*Condition, error) { return c.get(text, CompileCondition) }
+
+// maxRouting is the time for all rules of an alert together.
+const maxRouting = time.Second
+
+// Choose returns the first rule that an alert meets. The team may be at work
+// or not.
+func (c *Conditions) Choose(ctx context.Context, a Alert, rules []routing.Rule, atWork bool) routing.Choice {
+	ctx, cancel := context.WithTimeout(ctx, maxRouting)
+	defer cancel()
+	return routing.Choose(rules, func(text string) (bool, error) {
+		condition, err := c.Compile(text)
+		if err != nil {
+			return false, err
+		}
+		return condition.Met(ctx, Facts{Title: a.Title, Severity: a.Severity, Labels: a.Labels, WorkingHours: atWork})
+	})
+}
 
 type cache[T any] struct {
 	mu       sync.Mutex

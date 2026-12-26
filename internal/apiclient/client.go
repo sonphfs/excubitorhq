@@ -16,6 +16,30 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AlertPreviewOutcome.
+const (
+	Pages         AlertPreviewOutcome = "pages"
+	ReachesNobody AlertPreviewOutcome = "reaches_nobody"
+	Resolves      AlertPreviewOutcome = "resolves"
+	Unreadable    AlertPreviewOutcome = "unreadable"
+)
+
+// Valid indicates whether the value is a known member of the AlertPreviewOutcome enum.
+func (e AlertPreviewOutcome) Valid() bool {
+	switch e {
+	case Pages:
+		return true
+	case ReachesNobody:
+		return true
+	case Resolves:
+		return true
+	case Unreadable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ApiTokenScope.
 const (
 	ApiTokenScopeRead  ApiTokenScope = "read"
@@ -586,6 +610,60 @@ func (e UserUpdateRole) Valid() bool {
 	}
 }
 
+// AlertPreview defines model for AlertPreview.
+type AlertPreview struct {
+	Alert *NormalizedAlert `json:"alert,omitempty"`
+	At    time.Time        `json:"at"`
+
+	// ChatChannelId The chat channel that the step pages, if it points to one.
+	ChatChannelId *openapi_types.UUID `json:"chat_channel_id,omitempty"`
+
+	// Error Why the payload is unreadable.
+	Error              *string             `json:"error,omitempty"`
+	EscalationPolicyId *openapi_types.UUID `json:"escalation_policy_id,omitempty"`
+
+	// FailedRoutes Routes before the one that decides whose condition could not be evaluated. They count as not met.
+	FailedRoutes []FailedRoute `json:"failed_routes"`
+
+	// HeldUntil When the escalation begins, for an alert that waits for the working hours of the team.
+	HeldUntil *time.Time `json:"held_until,omitempty"`
+
+	// IncompleteSteps Steps that do not reach everybody they point to.
+	IncompleteSteps []IncompleteStep `json:"incomplete_steps"`
+
+	// Outcome `pages`: a step pages somebody. `reaches_nobody`: no step of the
+	// policy reaches anybody, so the shared channel of the team hears
+	// it. `resolves`: the alert says that a problem is over.
+	// `unreadable`: the payload gives no alert, so the shared channel
+	// hears that.
+	Outcome AlertPreviewOutcome `json:"outcome"`
+
+	// Route The number of the route that decides. The first one is 1. Absent for the default route.
+	Route *int32 `json:"route,omitempty"`
+
+	// Step The number of the step that pages first. The first one is 1.
+	Step *int32 `json:"step,omitempty"`
+
+	// UserIds The people whom that step pages.
+	UserIds []openapi_types.UUID `json:"user_ids"`
+}
+
+// AlertPreviewOutcome `pages`: a step pages somebody. `reaches_nobody`: no step of the
+// policy reaches anybody, so the shared channel of the team hears
+// it. `resolves`: the alert says that a problem is over.
+// `unreadable`: the payload gives no alert, so the shared channel
+// hears that.
+type AlertPreviewOutcome string
+
+// AlertPreviewRequest defines model for AlertPreviewRequest.
+type AlertPreviewRequest struct {
+	// At When the alert arrives, between now and 90 days from now. By default now.
+	At *time.Time `json:"at,omitempty"`
+
+	// Payload The body as the source sends it.
+	Payload string `json:"payload"`
+}
+
 // ApiToken defines model for ApiToken.
 type ApiToken struct {
 	CreatedAt time.Time `json:"created_at"`
@@ -1076,6 +1154,17 @@ type EscalationStep struct {
 // EscalationStepTargetType Whom the step pages. A schedule stands for the person on call at that moment, a team for every member.
 type EscalationStepTargetType string
 
+// FailedRoute defines model for FailedRoute.
+type FailedRoute struct {
+	Detail string `json:"detail"`
+
+	// MissingLabel Whether the reason is only that the alert lacks a label.
+	MissingLabel bool `json:"missing_label"`
+
+	// Route The number of the route. The first one is 1.
+	Route int32 `json:"route"`
+}
+
 // FieldError defines model for FieldError.
 type FieldError struct {
 	// Detail What is wrong with the field.
@@ -1085,6 +1174,15 @@ type FieldError struct {
 	//
 	// Examples: /name
 	Pointer string `json:"pointer"`
+}
+
+// IncompleteStep defines model for IncompleteStep.
+type IncompleteStep struct {
+	// Step The number of the step. The first one is 1.
+	Step int32 `json:"step"`
+
+	// UserIds The people without a verified paging channel. Empty if nobody is on call.
+	UserIds []openapi_types.UUID `json:"user_ids"`
 }
 
 // IngestAccepted defines model for IngestAccepted.
@@ -2309,6 +2407,9 @@ type CreateIntegrationJSONRequestBody = IntegrationCreate
 // UpdateIntegrationJSONRequestBody defines body for UpdateIntegration for application/json ContentType.
 type UpdateIntegrationJSONRequestBody = IntegrationUpdate
 
+// PreviewAlertJSONRequestBody defines body for PreviewAlert for application/json ContentType.
+type PreviewAlertJSONRequestBody = AlertPreviewRequest
+
 // CreateIntegrationTokenJSONRequestBody defines body for CreateIntegrationToken for application/json ContentType.
 type CreateIntegrationTokenJSONRequestBody = IntegrationTokenCreate
 
@@ -2781,6 +2882,32 @@ type ClientInterface interface {
 	//
 	// Corresponds with PATCH /integrations/{integration_id} (the `UpdateIntegration` operationId).
 	UpdateIntegration(ctx context.Context, integrationId IntegrationId, params *UpdateIntegrationParams, body UpdateIntegrationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PreviewAlertWithBody Say who an alert would page
+	//
+	// Reads the payload as this integration does, chooses the route and
+	// finds the people that the first step pages, with the configuration
+	// of now. It takes the alert for a new one: an alert of a group that
+	// is open already pages nobody. Nothing is stored and nobody is
+	// paged, so there is no `Idempotency-Key`.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /integrations/{integration_id}/alert_previews (the `PreviewAlert` operationId).
+	PreviewAlertWithBody(ctx context.Context, integrationId IntegrationId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PreviewAlert Say who an alert would page
+	//
+	// Reads the payload as this integration does, chooses the route and
+	// finds the people that the first step pages, with the configuration
+	// of now. It takes the alert for a new one: an alert of a group that
+	// is open already pages nobody. Nothing is stored and nobody is
+	// paged, so there is no `Idempotency-Key`.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /integrations/{integration_id}/alert_previews (the `PreviewAlert` operationId).
+	PreviewAlert(ctx context.Context, integrationId IntegrationId, body PreviewAlertJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListIntegrationTokens List the tokens of an integration
 	//
@@ -4014,6 +4141,52 @@ func (c *Client) UpdateIntegrationWithBody(ctx context.Context, integrationId In
 // Corresponds with PATCH /integrations/{integration_id} (the `UpdateIntegration` operationId).
 func (c *Client) UpdateIntegration(ctx context.Context, integrationId IntegrationId, params *UpdateIntegrationParams, body UpdateIntegrationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateIntegrationRequest(c.Server, integrationId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PreviewAlertWithBody Say who an alert would page
+//
+// Reads the payload as this integration does, chooses the route and
+// finds the people that the first step pages, with the configuration
+// of now. It takes the alert for a new one: an alert of a group that
+// is open already pages nobody. Nothing is stored and nobody is
+// paged, so there is no `Idempotency-Key`.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /integrations/{integration_id}/alert_previews (the `PreviewAlert` operationId).
+func (c *Client) PreviewAlertWithBody(ctx context.Context, integrationId IntegrationId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPreviewAlertRequestWithBody(c.Server, integrationId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PreviewAlert Say who an alert would page
+//
+// Reads the payload as this integration does, chooses the route and
+// finds the people that the first step pages, with the configuration
+// of now. It takes the alert for a new one: an alert of a group that
+// is open already pages nobody. Nothing is stored and nobody is
+// paged, so there is no `Idempotency-Key`.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /integrations/{integration_id}/alert_previews (the `PreviewAlert` operationId).
+func (c *Client) PreviewAlert(ctx context.Context, integrationId IntegrationId, body PreviewAlertJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPreviewAlertRequest(c.Server, integrationId, body)
 	if err != nil {
 		return nil, err
 	}
@@ -6314,6 +6487,53 @@ func NewUpdateIntegrationRequestWithBody(server string, integrationId Integratio
 		}
 
 	}
+
+	return req, nil
+}
+
+// NewPreviewAlertRequest calls the generic PreviewAlert builder with application/json body
+func NewPreviewAlertRequest(server string, integrationId IntegrationId, body PreviewAlertJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPreviewAlertRequestWithBody(server, integrationId, "application/json", bodyReader)
+}
+
+// NewPreviewAlertRequestWithBody constructs an http.Request for the PreviewAlert method, with any body, and a specified content type
+func NewPreviewAlertRequestWithBody(server string, integrationId IntegrationId, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "integration_id", integrationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/integrations/" + pathParam0 + "/alert_previews"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -8935,6 +9155,32 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with PATCH /integrations/{integration_id} (the `UpdateIntegration` operationId).
 	UpdateIntegrationWithResponse(ctx context.Context, integrationId IntegrationId, params *UpdateIntegrationParams, body UpdateIntegrationJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateIntegrationResponse, error)
+
+	// PreviewAlertWithBodyWithResponse Say who an alert would page
+	//
+	// Reads the payload as this integration does, chooses the route and
+	// finds the people that the first step pages, with the configuration
+	// of now. It takes the alert for a new one: an alert of a group that
+	// is open already pages nobody. Nothing is stored and nobody is
+	// paged, so there is no `Idempotency-Key`.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /integrations/{integration_id}/alert_previews (the `PreviewAlert` operationId).
+	PreviewAlertWithBodyWithResponse(ctx context.Context, integrationId IntegrationId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PreviewAlertResponse, error)
+
+	// PreviewAlertWithResponse Say who an alert would page
+	//
+	// Reads the payload as this integration does, chooses the route and
+	// finds the people that the first step pages, with the configuration
+	// of now. It takes the alert for a new one: an alert of a group that
+	// is open already pages nobody. Nothing is stored and nobody is
+	// paged, so there is no `Idempotency-Key`.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /integrations/{integration_id}/alert_previews (the `PreviewAlert` operationId).
+	PreviewAlertWithResponse(ctx context.Context, integrationId IntegrationId, body PreviewAlertJSONRequestBody, reqEditors ...RequestEditorFn) (*PreviewAlertResponse, error)
 
 	// ListIntegrationTokensWithResponse List the tokens of an integration
 	//
@@ -11989,6 +12235,117 @@ func (r UpdateIntegrationResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r UpdateIntegrationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// PreviewAlertResponse429Headers the declared response headers of an HTTP 429 response for PreviewAlert
+type PreviewAlertResponse429Headers struct {
+	RetryAfter *int32
+}
+
+// PreviewAlertResponse503Headers the declared response headers of an HTTP 503 response for PreviewAlert
+type PreviewAlertResponse503Headers struct {
+	RetryAfter *int32
+}
+
+type PreviewAlertResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AlertPreview
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON413 the response for an HTTP 413 `application/problem+json` response
+	ApplicationproblemJSON413 *ContentTooLarge
+	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
+	ApplicationproblemJSON422 *UnprocessableContent
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *TooManyRequests
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *ServiceUnavailable
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *PreviewAlertResponse429Headers
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *PreviewAlertResponse503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PreviewAlertResponse) GetJSON200() *AlertPreview {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r PreviewAlertResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r PreviewAlertResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r PreviewAlertResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r PreviewAlertResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON413 returns the response for an HTTP 413 `application/problem+json` response
+func (r PreviewAlertResponse) GetApplicationproblemJSON413() *ContentTooLarge {
+	return r.ApplicationproblemJSON413
+}
+
+// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
+func (r PreviewAlertResponse) GetApplicationproblemJSON422() *UnprocessableContent {
+	return r.ApplicationproblemJSON422
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r PreviewAlertResponse) GetApplicationproblemJSON429() *TooManyRequests {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r PreviewAlertResponse) GetApplicationproblemJSON503() *ServiceUnavailable {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r PreviewAlertResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PreviewAlertResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PreviewAlertResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PreviewAlertResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -17011,6 +17368,44 @@ func (c *ClientWithResponses) UpdateIntegrationWithResponse(ctx context.Context,
 	return ParseUpdateIntegrationResponse(rsp)
 }
 
+// PreviewAlertWithBodyWithResponse Say who an alert would page
+//
+// Reads the payload as this integration does, chooses the route and
+// finds the people that the first step pages, with the configuration
+// of now. It takes the alert for a new one: an alert of a group that
+// is open already pages nobody. Nothing is stored and nobody is
+// paged, so there is no `Idempotency-Key`.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /integrations/{integration_id}/alert_previews (the `PreviewAlert` operationId).
+func (c *ClientWithResponses) PreviewAlertWithBodyWithResponse(ctx context.Context, integrationId IntegrationId, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PreviewAlertResponse, error) {
+	rsp, err := c.PreviewAlertWithBody(ctx, integrationId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePreviewAlertResponse(rsp)
+}
+
+// PreviewAlertWithResponse Say who an alert would page
+//
+// Reads the payload as this integration does, chooses the route and
+// finds the people that the first step pages, with the configuration
+// of now. It takes the alert for a new one: an alert of a group that
+// is open already pages nobody. Nothing is stored and nobody is
+// paged, so there is no `Idempotency-Key`.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /integrations/{integration_id}/alert_previews (the `PreviewAlert` operationId).
+func (c *ClientWithResponses) PreviewAlertWithResponse(ctx context.Context, integrationId IntegrationId, body PreviewAlertJSONRequestBody, reqEditors ...RequestEditorFn) (*PreviewAlertResponse, error) {
+	rsp, err := c.PreviewAlert(ctx, integrationId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePreviewAlertResponse(rsp)
+}
+
 // ListIntegrationTokensWithResponse List the tokens of an integration
 //
 // Returns a wrapper object for the known response body format(s).
@@ -20290,6 +20685,111 @@ func ParseUpdateIntegrationResponse(rsp *http.Response) (*UpdateIntegrationRespo
 		response.Headers429 = &headers
 	case rsp.StatusCode == 503:
 		var headers UpdateIntegrationResponse503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParsePreviewAlertResponse parses an HTTP response from a PreviewAlertWithResponse call
+func ParsePreviewAlertResponse(rsp *http.Response) (*PreviewAlertResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PreviewAlertResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AlertPreview
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest ContentTooLarge
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest UnprocessableContent
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest TooManyRequests
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers PreviewAlertResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	case rsp.StatusCode == 503:
+		var headers PreviewAlertResponse503Headers
 		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
 			var value int32
 			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
