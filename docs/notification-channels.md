@@ -1,6 +1,6 @@
 # Write a notification channel
 
-A channel hands finished messages to one provider, such as Telegram or a mail server. This page is for people who add one.
+A channel lays messages out for one provider and hands them over, such as Telegram or a mail server. This page is for people who add one.
 
 ## What a channel does
 
@@ -10,7 +10,7 @@ A channel is a package under `internal/notify/`. It implements one method:
 Send(ctx context.Context, m notify.Message) (providerMessageID string, err error)
 ```
 
-It sends `m.Text` to `m.Recipient` once. It does not know who is on call, does not write to the database, does not retry and does not keep a queue. The notifier does that:
+It lays `m.Content` out in the markup of the provider and sends it to `m.Recipient` once. It does not know who is on call, does not write to the database, does not retry and does not keep a queue. The notifier does that:
 
 | The notifier | How |
 | --- | --- |
@@ -32,7 +32,14 @@ Return a `notify.SendError` when the provider refuses a message:
 
 `Reason` is stored in the database and written to the log. It must not hold a secret. An error of `net/http` contains the URL, so take care if the URL holds a token.
 
-If a text is too long for the provider, cut it. A refused message is a lost page.
+## Content
+
+`notify.Content` has the parts of a message and no markup ([ADR-0017](adr/0017-message-rendering-and-escaping.md)). Write one function that turns it into the format of the provider:
+
+1. Call `Content.Fit` with the size limit of the provider. It cleans every part and cuts what is too long. A refused message is a lost page.
+2. Call `Content.Layout` with three functions: for the first line, for what comes from the server and its users, and for what comes from a payload. Each one escapes the text it gets and may add markup around it. The provider must make no mention and no link out of a text from a payload.
+
+`render` in `internal/notify/telegram` and `Render` in `internal/notify/email` are examples.
 
 ## Rate limits
 
@@ -56,6 +63,7 @@ notifytest.Contract(t, func(t *testing.T) notifytest.Provider { ... })
 The suite checks that a text arrives unchanged, that a long one is cut, that messages can be sent at the same time, that each kind of failure gives the right advice, that `Send` returns when its context ends, and that no error shows the secret.
 
 3. Test the format of the requests in the package itself.
+4. Send the 30 texts of `notifytest.Hostile` through the channel with `notifytest.HostileContent`, and check that the imitation shows each as plain text: no mention, no link, no markup and no additional line.
 
 ## Checklist
 

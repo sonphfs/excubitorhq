@@ -277,7 +277,7 @@ func (c *Cluster) Sent() map[string]int {
 	count := map[string]int{}
 	for _, r := range c.Replicas {
 		for _, sent := range r.Channel.Sent() {
-			count[sent.Text]++
+			count[sent.Content.Text()]++
 		}
 	}
 	return count

@@ -4,6 +4,7 @@ package telegram
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -29,7 +30,7 @@ func setup(t *testing.T) (*faketelegram.Server, *Channel) {
 
 func TestSend(t *testing.T) {
 	fake, channel := setup(t)
-	id, err := channel.Send(t.Context(), notify.Message{Recipient: "42", Text: "<b>Disk</b> & more"})
+	id, err := channel.Send(t.Context(), notify.Message{Recipient: "42", Content: notify.Plain("<b>Disk</b> & more")})
 	if err != nil || id != "1" {
 		t.Fatalf("id %q, error %v", id, err)
 	}
@@ -38,7 +39,7 @@ func TestSend(t *testing.T) {
 	if len(got) != 1 || got[0].Token != token || json.Unmarshal(got[0].Body, &body) != nil {
 		t.Fatalf("requests = %+v", got)
 	}
-	if body["chat_id"] != "42" || body["text"] != "<b>Disk</b> & more" || body["parse_mode"] != nil {
+	if body["chat_id"] != "42" || body["text"] != "&lt;b&gt;Disk&lt;/b&gt; &amp; more" || body["parse_mode"] != "HTML" {
 		t.Errorf("body = %v", body)
 	}
 }
@@ -57,7 +58,7 @@ func TestErrorsSayHowToGoOn(t *testing.T) {
 	} {
 		fake, channel := setup(t)
 		fake.Inject(tt.fault)
-		_, err := channel.Send(t.Context(), notify.Message{Recipient: "42", Text: "x"})
+		_, err := channel.Send(t.Context(), notify.Message{Recipient: "42", Content: notify.Plain("x")})
 		if err == nil {
 			t.Fatalf("%+v: no error", tt.fault)
 		}
@@ -83,7 +84,7 @@ func TestErrorsNeverShowTheToken(t *testing.T) {
 		"bad address":    New("http://bad host", token),
 		"redirect":       New(elsewhere.URL, token),
 	} {
-		_, err := channel.Send(t.Context(), notify.Message{Recipient: "42", Text: "x"})
+		_, err := channel.Send(t.Context(), notify.Message{Recipient: "42", Content: notify.Plain("x")})
 		if err == nil {
 			t.Errorf("%s: no error", name)
 			continue
@@ -97,18 +98,49 @@ func TestErrorsNeverShowTheToken(t *testing.T) {
 	}
 }
 
-func TestLongTextsAreCut(t *testing.T) {
-	for _, text := range []string{strings.Repeat("a", 5000), strings.Repeat("🔥", 5000), "a" + strings.Repeat("🔥", 5000)} {
-		got := shorten(text)
-		if n := len(utf16.Encode([]rune(got))); n > maxText || n < maxText-1 {
-			t.Errorf("%d UTF-16 units, want about %d", n, maxText)
+// AC-N17-01 and AC-N17-02 for Telegram: people see a hostile text as it is,
+// in the places where it belongs, and Telegram makes nothing out of it.
+func TestHostilePayloads(t *testing.T) {
+	fake, channel := setup(t)
+	if len(notifytest.Hostile) != 30 {
+		t.Errorf("%d hostile texts, want 30", len(notifytest.Hostile))
+	}
+	for _, text := range notifytest.Hostile {
+		content := notifytest.HostileContent(text)
+		if _, err := channel.Send(t.Context(), notify.Message{Recipient: "42", Content: content}); err != nil {
+			t.Errorf("%q: %v", text, err)
+			continue
 		}
-		if !strings.HasSuffix(got, "…") || strings.ContainsRune(got, '\uFFFD') {
-			t.Errorf("badly cut: %q", got[len(got)-12:])
+		requests := fake.Requests()
+		shown := requests[len(requests)-1].Shown
+		if want := content.Fit(maxText, func(notify.Content) int { return 0 }).Text(); shown.Text != want {
+			t.Errorf("%q: people see\n%s\nwant\n%s", text, shown.Text, want)
+		}
+		if lines := strings.Split(shown.Text, "\n"); len(lines) != 6 || lines[5] != "Alert group: g1" {
+			t.Errorf("%q: the lines are %q", text, lines)
+		}
+		var types []string
+		for _, e := range shown.Entities {
+			types = append(types, e.Type)
+		}
+		if got := strings.Join(types, " "); got != "bold code code code" {
+			t.Errorf("%q: Telegram shows %+v", text, shown.Entities)
 		}
 	}
-	if exact := strings.Repeat("a", maxText); shorten(exact) != exact {
-		t.Error("a text of the maximum length was cut")
+}
+
+func TestLongMessagesAreCut(t *testing.T) {
+	fire := strings.Repeat("🔥", 600) // two UTF-16 units each
+	labels := map[string]string{}
+	for i := range 20 {
+		labels[fmt.Sprint(i, fire)] = fire
+	}
+	got := render(notify.Content{Head: "FIRING", Title: fire, Labels: notify.Labels(labels)})
+	if n := len(utf16.Encode([]rune(got))); n > maxText+200 || n < maxText-400 {
+		t.Errorf("%d UTF-16 units, want about %d", n, maxText)
+	}
+	if !strings.HasSuffix(got, "</code>, and 12 more") {
+		t.Errorf("the end is %q", got[len(got)-40:])
 	}
 }
 
@@ -118,11 +150,10 @@ func TestTheContractOfAChannel(t *testing.T) {
 		fake, channel := setup(t)
 		return notifytest.Provider{
 			Channel: channel, Recipient: "42", Secret: token,
-			Delivered: func() (all []notify.Message) {
+			Delivered: func() (all []notifytest.Delivered) {
 				for _, request := range fake.Requests() {
 					var body struct {
 						ChatID string `json:"chat_id"`
-						Text   string `json:"text"`
 					}
 					if request.Status != http.StatusOK {
 						continue
@@ -130,7 +161,7 @@ func TestTheContractOfAChannel(t *testing.T) {
 					if err := json.Unmarshal(request.Body, &body); err != nil {
 						t.Error(err)
 					}
-					all = append(all, notify.Message{Recipient: body.ChatID, Text: body.Text})
+					all = append(all, notifytest.Delivered{Recipient: body.ChatID, Text: request.Shown.Text})
 				}
 				return all
 			},

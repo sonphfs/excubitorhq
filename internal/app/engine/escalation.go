@@ -5,12 +5,13 @@ package engine
 import (
 	"context"
 	"fmt"
-	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/sonphfs/excubitorhq/internal/escalation"
+	"github.com/sonphfs/excubitorhq/internal/notify"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
@@ -24,76 +25,72 @@ func (e *Engine) fire(ctx context.Context, tx *store.Store, t store.Timer, now t
 	return tx.Fire(ctx, e.OrganizationID, t, now, e.voice())
 }
 
-// texts words the messages T1, T2, T4 and T5 of docs/specs/messages.md. The
-// buttons and the rest of the layout follow with EXC-216.
+// texts words the messages T1, T2, T4 and T5 of docs/specs/messages.md.
 type texts struct{}
 
 func (texts) Page(g store.GroupDetails) string {
-	var text strings.Builder
-	fmt.Fprintf(&text, "FIRING %s\n%s\n\n", g.Severity, g.Title)
-	about(&text, g)
-	writeLabels(&text, g.Labels)
-	fmt.Fprintf(&text, "Escalation: step %d of %d, loop %d of %d\n", g.At.Step, g.Steps, g.At.Loop, g.Loops)
-	text.WriteString("Alert group: " + g.ID)
-	return text.String()
+	c := about(g, "FIRING")
+	c.Labels = notify.Labels(g.Labels)
+	c.More = append([]notify.Field{{Name: "Escalation", Value: position(g, g.At)}}, c.More...)
+	return c.Encode()
 }
 
 func (texts) Skipped(g store.GroupDetails, skipped []store.Skip) string {
-	var text strings.Builder
-	text.WriteString("STEP SKIPPED\n" + g.Title + "\n\n")
-	reasons(&text, g, skipped)
-	if g.Service != "" {
-		text.WriteString("Service: " + g.Service + "\n")
-	}
-	text.WriteString("Alert group: " + g.ID)
-	return text.String()
+	c := about(g, "")
+	c.Head, c.Notes = "STEP SKIPPED", reasons(g, skipped)
+	c.About = slices.DeleteFunc(c.About, func(f notify.Field) bool { return f.Name != "Service" })
+	return c.Encode()
 }
 
 func (texts) Unclaimed(g store.GroupDetails, skipped []store.Skip) string {
-	var text strings.Builder
-	fmt.Fprintf(&text, "UNCLAIMED %s\n%s\n\n", g.Severity, g.Title)
-	if g.Policy == "" {
-		text.WriteString("No escalation policy pages anybody for this alert.\n")
-	} else {
-		fmt.Fprintf(&text, "Nobody acknowledged. Policy %s ended in loop %d of %d.\n", g.Policy, min(g.At.Loop, g.Loops), g.Loops)
+	c := about(g, "UNCLAIMED")
+	end := "No escalation policy pages anybody for this alert."
+	if g.Policy != "" {
+		end = fmt.Sprintf("Nobody acknowledged. Policy %s ended in loop %d of %d.", name(g.Policy), min(g.At.Loop, g.Loops), g.Loops)
 	}
-	reasons(&text, g, skipped)
-	about(&text, g)
-	text.WriteString("Alert group: " + g.ID)
-	return text.String()
+	c.Notes = append([]string{end}, reasons(g, skipped)...)
+	return c.Encode()
 }
 
-func about(text *strings.Builder, g store.GroupDetails) {
+// about returns the lines that most messages have.
+func about(g store.GroupDetails, status string) notify.Content {
+	c := notify.Content{Head: status + " " + g.Severity, Title: g.Title, More: []notify.Field{{Name: "Alert group", Value: g.ID}}}
 	if g.Service != "" {
-		text.WriteString("Service: " + g.Service + "\n")
+		c.About = append(c.About, notify.Field{Name: "Service", Value: g.Service})
 	}
-	fmt.Fprintf(text, "Started: %s\nEvents: %d\n", g.StartedAt.UTC().Format(timeFormat), g.Events)
+	c.About = append(c.About,
+		notify.Field{Name: "Started", Value: g.StartedAt.UTC().Format(timeFormat)},
+		notify.Field{Name: "Events", Value: strconv.FormatInt(g.Events, 10)})
+	return c
 }
 
-func reasons(text *strings.Builder, g store.GroupDetails, skipped []store.Skip) {
+func position(g store.GroupDetails, at escalation.Position) string {
+	return fmt.Sprintf("step %d of %d, loop %d of %d", at.Step, g.Steps, at.Loop, g.Loops)
+}
+
+func name(s string) string { return notify.Cut(s, notify.MaxName) }
+
+func reasons(g store.GroupDetails, skipped []store.Skip) []string {
+	var lines []string
 	for _, skip := range skipped {
-		reason := strings.Join(skip.People, ", ") + " has no usable paging channel"
+		var names []string
+		for _, person := range skip.People {
+			names = append(names, name(person))
+		}
+		people := strings.Join(names, ", ")
+		reason := people + " has no usable paging channel"
 		switch {
 		case skip.Failed:
-			reason = "delivery to " + strings.Join(skip.People, ", ") + " failed on every channel"
-		case len(skip.People) > 1:
-			reason = strings.Join(skip.People, ", ") + " have no usable paging channel"
-		case len(skip.People) == 0 && skip.Kind == escalation.Schedule:
-			reason = "nobody is on call in schedule " + skip.Target
-		case len(skip.People) == 0:
-			reason = "nobody is in team " + skip.Target
+			reason = "delivery to " + people + " failed on every channel"
+		case len(names) > 1:
+			reason = people + " have no usable paging channel"
+		case len(names) == 0 && skip.Kind == escalation.Schedule:
+			reason = "nobody is on call in schedule " + name(skip.Target)
+		case len(names) == 0:
+			reason = "nobody is in team " + name(skip.Target)
 		}
-		fmt.Fprintf(text, "Step %d of %d, loop %d of %d: %s\n", skip.At.Step, g.Steps, skip.At.Loop, g.Loops, reason)
+		at := position(g, skip.At)
+		lines = append(lines, strings.ToUpper(at[:1])+at[1:]+": "+reason)
 	}
-}
-
-func writeLabels(text *strings.Builder, all map[string]string) {
-	if len(all) == 0 {
-		return
-	}
-	var labels []string
-	for _, name := range slices.Sorted(maps.Keys(all)) {
-		labels = append(labels, name+"="+all[name])
-	}
-	text.WriteString("Labels: " + strings.Join(labels, ", ") + "\n")
+	return lines
 }

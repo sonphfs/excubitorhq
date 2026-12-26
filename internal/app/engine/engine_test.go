@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sonphfs/excubitorhq/internal/clock"
+	"github.com/sonphfs/excubitorhq/internal/notify"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
@@ -36,7 +37,7 @@ func TestEveryPayloadBecomesAMessage(t *testing.T) {
 		{"mistake", `{}`, "could not be read", "", "line 1, column 1: undeclared reference"}, // a new version of CEL may refuse what is stored
 	} {
 		d := e.decide(t.Context(), store.Event{ReceivedAt: start, Payload: []byte(tt.payload), SourceType: "generic", MappingExpression: tt.mapping})
-		if d.Recipient != "42" || d.Channel != "telegram" || !strings.Contains(d.Message, tt.want) {
+		if d.Recipient != "42" || d.Channel != "telegram" || !strings.Contains(notify.Decode(d.Message).Text(), tt.want) {
 			t.Errorf("%s: %+v", tt.payload, d)
 		}
 		if (d.MappingError == "") != (tt.wantProblem == "") || !strings.Contains(d.MappingError, tt.wantProblem) {
@@ -54,7 +55,7 @@ func TestEveryPayloadBecomesAMessage(t *testing.T) {
 
 func TestAnUnknownPresetStillPages(t *testing.T) {
 	d := (&Engine{}).decide(t.Context(), store.Event{SourceType: "removed", Payload: []byte(`{"title":"x"}`)})
-	if !strings.Contains(d.MappingError, "no preset for the source type removed") || !strings.HasPrefix(d.Message, "FIRING critical") {
+	if !strings.Contains(d.MappingError, "no preset for the source type removed") || !strings.HasPrefix(notify.Decode(d.Message).Text(), "FIRING critical") {
 		t.Errorf("%+v", d)
 	}
 }

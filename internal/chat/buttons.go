@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/sonphfs/excubitorhq/internal/auth"
@@ -41,9 +40,9 @@ func Keyboard(status string, buttons []store.Button) [][]notify.Button {
 // Updated returns a message as it is after a change of its alert group: a new
 // first line, and the buttons that fit. An alert that fires again has a new
 // message, so the old one has no buttons.
-func Updated(message string, state store.GroupDescription, buttons []store.Button) (string, [][]notify.Button) {
+func Updated(message notify.Content, state store.GroupDescription, buttons []store.Button) (notify.Content, [][]notify.Button) {
 	const timeFormat = "2006-01-02 15:04:05 UTC"
-	person, since := state.Person, state.Since.UTC().Format(timeFormat)
+	person, since := notify.Cut(state.Person, notify.MaxName), state.Since.UTC().Format(timeFormat)
 	switch {
 	case state.BySource:
 		person = "the alert source"
@@ -61,8 +60,8 @@ func Updated(message string, state store.GroupDescription, buttons []store.Butto
 	default:
 		line, keyboard = "FIRING AGAIN since "+since+", see the new message", nil
 	}
-	_, rest, _ := strings.Cut(message, "\n")
-	return line + "\n" + rest, keyboard
+	message.Head = line
+	return message, keyboard
 }
 
 // row picks the buttons with these actions, in this order.

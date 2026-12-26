@@ -38,7 +38,7 @@ The security review added that "CEL is safe" holds only with a budget, and that 
 - **Sandbox.** Limits on cost, input size, nesting depth and output length, listed below. No function performs I/O.
 - **Measured at the real ceiling.** The time limit was measured with a payload at the default body limit of 1 MiB. The proposed 50 ms was too tight: an ordinary mapping takes up to that long.
 - **Presets.** Ready-made presets ship for generic webhooks, Alertmanager and Grafana. Adding a preset needs one CEL file and one golden test, with no Go change (EXC-157).
-- **No user-written templates for messages.** Message content is built by per-channel functions in code that escape their output. Users choose fields through CEL; they do not write raw markup (ADR-0017, planned).
+- **No user-written templates for messages.** Message content is built by per-channel functions in code that escape their output. Users choose fields through CEL; they do not write raw markup ([ADR-0017](0017-message-rendering-and-escaping.md)).
 
 ### Limits
 

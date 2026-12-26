@@ -63,15 +63,15 @@ func New(api, token string) *Channel {
 	return &Channel{api: strings.TrimRight(api, "/"), token: token, client: client(requestTimeout), poller: client(MaxPoll)}
 }
 
-// Send implements notify.Channel. The text is sent as it is, without markup,
-// so nothing in an alert can change the look of a message.
+// Send implements notify.Channel.
 func (c *Channel) Send(ctx context.Context, m notify.Message) (string, error) {
 	var sent struct {
 		MessageID int64 `json:"message_id"`
 	}
 	parameters := map[string]any{
 		"chat_id":              m.Recipient,
-		"text":                 shorten(m.Text),
+		"text":                 render(m.Content),
+		"parse_mode":           "HTML",
 		"link_preview_options": map[string]bool{"is_disabled": true},
 	}
 	if len(m.Buttons) > 0 {
@@ -147,17 +147,19 @@ func withoutURL(err error) string {
 	return err.Error()
 }
 
-// shorten cuts a long text; a refused message would be a lost page.
-func shorten(text string) string {
-	units, end := 0, 0 // end: where the text is cut to leave room for "…"
-	for i, r := range text {
-		if units <= maxText-1 {
-			end = i
+// render lays a message out in the HTML of Telegram. What comes from a payload
+// is code: there Telegram makes no mention and no link out of a text. No value
+// is ever in an attribute, so quotes need no escape.
+func render(c notify.Content) string {
+	escape := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace
+	tag := func(name string) func(string) string {
+		return func(s string) string { return "<" + name + ">" + escape(s) + "</" + name + ">" }
+	}
+	return c.Fit(maxText, func(c notify.Content) int {
+		units := 0
+		for _, r := range c.Text() {
+			units += utf16.RuneLen(r)
 		}
-		units += utf16.RuneLen(r)
-	}
-	if units <= maxText {
-		return text
-	}
-	return text[:end] + "…"
+		return units
+	}).Layout(tag("b"), escape, tag("code"))
 }

@@ -36,9 +36,15 @@ type Provider struct {
 	// if there is none.
 	Secret string
 	// Delivered returns the messages that the provider has accepted.
-	Delivered func() []notify.Message
+	Delivered func() []Delivered
 	// Fail makes the provider treat the next message this way.
 	Fail func(Failure)
+}
+
+// Delivered is a message as a person sees it.
+type Delivered struct {
+	Recipient string
+	Text      string // without markup
 }
 
 // Contract checks what the notifier expects of every channel (backlog task
@@ -53,18 +59,18 @@ func Contract(t *testing.T, create func(t *testing.T) Provider) {
 	}
 
 	run("a message arrives as it is", func(t *testing.T, p Provider) {
-		message := notify.Message{Recipient: p.Recipient, Text: "FIRING critical\n<b>Disk</b> & *more* _x_ [a](b) \\ {{.}} %s\n\nĠ 日本 🔥"}
-		id, err := p.Channel.Send(t.Context(), message)
+		const text = "FIRING critical\n<b>Disk</b> & *more* _x_ [a](b) \\ {{.}} %s\n\nĠ 日本 🔥"
+		id, err := p.Channel.Send(t.Context(), notify.Message{Recipient: p.Recipient, Content: notify.Plain(text)})
 		if err != nil || id == "" {
 			t.Fatalf("id %q, error %v", id, err)
 		}
-		if got := p.Delivered(); len(got) != 1 || got[0].Recipient != message.Recipient || got[0].Text != message.Text {
-			t.Errorf("delivered %+v, want %+v", got, message)
+		if got := p.Delivered(); len(got) != 1 || got[0].Recipient != p.Recipient || got[0].Text != text {
+			t.Errorf("delivered %+v, want %q", got, text)
 		}
 	})
 
 	run("a long text is cut, not refused", func(t *testing.T, p Provider) {
-		if _, err := p.Channel.Send(t.Context(), notify.Message{Recipient: p.Recipient, Text: "FIRING critical\n" + strings.Repeat("🔥 long ", 20_000)}); err != nil {
+		if _, err := p.Channel.Send(t.Context(), notify.Message{Recipient: p.Recipient, Content: notify.Plain("FIRING critical\n" + strings.Repeat("🔥 long ", 20_000) + strings.Repeat("\n🔥 lines", 20_000))}); err != nil {
 			t.Fatal(err)
 		}
 		if got := p.Delivered(); len(got) != 1 || !strings.HasPrefix(got[0].Text, "FIRING critical\n") {
@@ -79,7 +85,7 @@ func Contract(t *testing.T, create func(t *testing.T) Provider) {
 		var all sync.WaitGroup
 		for i := range messages {
 			all.Go(func() {
-				id, err := p.Channel.Send(t.Context(), notify.Message{Recipient: p.Recipient, Text: fmt.Sprint("message ", i)})
+				id, err := p.Channel.Send(t.Context(), notify.Message{Recipient: p.Recipient, Content: notify.Plain(fmt.Sprint("message ", i))})
 				if err != nil {
 					t.Error(err)
 				}
@@ -117,7 +123,7 @@ func Contract(t *testing.T, create func(t *testing.T) Provider) {
 				defer cancel()
 			}
 			began := clock.NewSystem().Now()
-			_, err := p.Channel.Send(ctx, notify.Message{Recipient: p.Recipient, Text: "x"})
+			_, err := p.Channel.Send(ctx, notify.Message{Recipient: p.Recipient, Content: notify.Plain("x")})
 			if err == nil {
 				t.Fatal("no error")
 			}
@@ -131,7 +137,7 @@ func Contract(t *testing.T, create func(t *testing.T) Provider) {
 				t.Error("the error shows the secret")
 			}
 			// The channel works on.
-			if _, err := p.Channel.Send(t.Context(), notify.Message{Recipient: p.Recipient, Text: "next"}); err != nil {
+			if _, err := p.Channel.Send(t.Context(), notify.Message{Recipient: p.Recipient, Content: notify.Plain("next")}); err != nil {
 				t.Error("the next message:", err)
 			}
 		})

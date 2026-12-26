@@ -54,11 +54,11 @@ func (n *Notifier) edit(ctx context.Context, e store.Edit) error {
 	if err != nil {
 		return err
 	}
-	text, keyboard := chat.Updated(e.Message, group, buttons)
+	content, keyboard := chat.Updated(notify.Decode(e.Message), group, buttons)
 
 	err = errors.New("the channel is not configured in this process")
 	if channel, ok := n.Channels[e.Channel]; ok {
-		_, err = channel.Send(ctx, notify.Message{Recipient: e.Recipient, Text: text, Buttons: keyboard, Replaces: e.ProviderMessageID})
+		_, err = channel.Send(ctx, notify.Message{Recipient: e.Recipient, Content: content, Buttons: keyboard, Replaces: e.ProviderMessageID})
 	}
 	if err != nil {
 		advice := notify.Advice(err)

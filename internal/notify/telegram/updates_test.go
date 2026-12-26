@@ -59,7 +59,7 @@ func TestBotID(t *testing.T) {
 func TestButtons(t *testing.T) {
 	fake, channel := setup(t)
 	buttons := [][]notify.Button{{{Label: "Ack", Data: "a"}, {Label: "Resolve", Data: "r"}}, {{Label: "More", Data: "m"}}}
-	if _, err := channel.Send(t.Context(), notify.Message{Recipient: "42", Text: "x", Buttons: buttons}); err != nil {
+	if _, err := channel.Send(t.Context(), notify.Message{Recipient: "42", Content: notify.Plain("x"), Buttons: buttons}); err != nil {
 		t.Fatal(err)
 	}
 	const markup = `"reply_markup":{"inline_keyboard":[[{"callback_data":"a","text":"Ack"},{"callback_data":"r","text":"Resolve"}],[{"callback_data":"m","text":"More"}]]}`
@@ -91,12 +91,12 @@ func TestButtons(t *testing.T) {
 	if err := channel.SetButtons(t.Context(), p.ChatID, 99, nil); err == nil {
 		t.Error("a message that does not exist was changed")
 	}
-	id, err := channel.Send(t.Context(), notify.Message{Recipient: "42", Text: "y", Replaces: "1"})
+	id, err := channel.Send(t.Context(), notify.Message{Recipient: "42", Content: notify.Plain("y"), Replaces: "1"})
 	if last := fake.Requests()[len(fake.Requests())-1]; err != nil || id != "1" || last.Method != "editMessageText" || !strings.Contains(string(last.Body), `"message_id":1`) {
 		t.Errorf("%q, %v after %s %s", id, err, last.Method, last.Body)
 	}
 	for _, id := range []string{"99", "x"} {
-		if _, err := channel.Send(t.Context(), notify.Message{Recipient: "42", Text: "y", Replaces: id}); err == nil || !notify.Advice(err).Permanent {
+		if _, err := channel.Send(t.Context(), notify.Message{Recipient: "42", Content: notify.Plain("y"), Replaces: id}); err == nil || !notify.Advice(err).Permanent {
 			t.Errorf("message %s was changed: %v", id, err)
 		}
 	}

@@ -17,7 +17,9 @@ import (
 
 var start = time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC)
 
-func to(recipient string) notify.Message { return notify.Message{Recipient: recipient, Text: "x"} }
+func to(recipient string) notify.Message {
+	return notify.Message{Recipient: recipient, Content: notify.Plain("x")}
+}
 
 func TestALimitSpacesTheMessages(t *testing.T) {
 	fake := clock.NewFake(start)

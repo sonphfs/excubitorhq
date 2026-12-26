@@ -84,7 +84,7 @@ func (f *botFixture) sendAtOnce(t *testing.T, m telegram.Message) (recipient, te
 	if len(sent) != before+1 {
 		t.Fatalf("%d messages sent, want 1", len(sent)-before)
 	}
-	return sent[before].Recipient, sent[before].Text
+	return sent[before].Recipient, sent[before].Content.Text()
 }
 
 func private(from int64, text string) telegram.Message {
