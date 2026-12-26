@@ -43,7 +43,7 @@ func (a *api) ApplyConfiguration(ctx context.Context, r gen.ApplyConfigurationRe
 	}
 	err := a.Store.InTx(ctx, func(tx *store.Store) error {
 		c.tx = tx
-		if err := c.apply(r.Body.Configuration); err != nil {
+		if err := c.apply(r.Body.Configuration, items(r.Body.Overrides)); err != nil {
 			return err
 		}
 		if preview {
@@ -58,7 +58,7 @@ func (a *api) ApplyConfiguration(ctx context.Context, r gen.ApplyConfigurationRe
 		}
 		entryOf(ctx).record.Detail = map[string]any{"objects": c.changed}
 		return gen.ApplyConfiguration200JSONResponse(c.result), nil
-	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrTaken), errors.Is(err, store.ErrNoReference), errors.Is(err, store.ErrInUse):
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrTaken), errors.Is(err, store.ErrNoReference), errors.Is(err, store.ErrInUse), errors.Is(err, store.ErrOverlap):
 		// The checks have found every object, so somebody has just changed one.
 		return nil, newProblem(ctx, http.StatusConflict, "changed_meanwhile", "Another request has changed an object at the same time. Nothing was applied. Send the request again.")
 	}
@@ -93,7 +93,7 @@ type configurator struct {
 	result  gen.ConfigurationResult
 }
 
-func (c *configurator) apply(in gen.Configuration) error {
+func (c *configurator) apply(in gen.Configuration, overrides []gen.ConfigurationOverride) error {
 	if err := c.tx.LockConfiguration(c.ctx, c.organization); err != nil {
 		return err
 	}
@@ -103,10 +103,14 @@ func (c *configurator) apply(in gen.Configuration) error {
 	if err := c.check(in); err != nil {
 		return err
 	}
+	c.checkOverrides(overrides)
 	if err := c.fields.problem(c.ctx); err != nil {
 		return err
 	}
 	if err := c.write(in); err != nil {
+		return err
+	}
+	if err := c.writeOverrides(overrides); err != nil {
 		return err
 	}
 	c.keepOthers()

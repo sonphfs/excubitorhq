@@ -3912,6 +3912,36 @@ components:
         preview:
           type: boolean
           description: Do everything, check everything, and then undo it. The answer says what would change.
+        overrides:
+          type: array
+          description: |
+            Overrides for schedules, which are not part of a configuration
+            file. One that exists is not created again. Another one of the
+            same schedule that it overlaps is replaced. The rest stay.
+          items:
+            $ref: '#/components/schemas/ConfigurationOverride'
+
+    ConfigurationOverride:
+      type: object
+      description: Puts one person on call in a schedule.
+      required: [team, schedule, user, start, end]
+      properties:
+        team:
+          type: string
+          description: Name of the team that the schedule belongs to.
+        schedule:
+          type: string
+          description: Name of the schedule, in the configuration or on the server.
+        user:
+          type: string
+          description: Email address.
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+          description: After start and in the future.
 
     Configuration:
       type: object
@@ -4200,7 +4230,7 @@ components:
       properties:
         objects:
           type: array
-          description: Every object of the configuration, and then the others that the server has.
+          description: Every object of the configuration, and then the others that the server has, without their overrides.
           items:
             $ref: '#/components/schemas/ConfigurationObject'
         tokens:
@@ -4219,10 +4249,10 @@ components:
       properties:
         type:
           type: string
-          enum: [user, chat_channel, team, schedule, escalation_policy, service, integration]
+          enum: [user, chat_channel, team, schedule, override, escalation_policy, service, integration]
         name:
           type: string
-          description: The name, the email address of a user, the title of a chat channel, or the name of a schedule with its team in brackets.
+          description: The name, the email address of a user, the title of a chat channel, or the name of a schedule with its team in brackets. For an override, the schedule and the time.
         action:
           type: string
           description: What happened to it. The value kept means that it is not in the configuration.
