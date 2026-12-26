@@ -479,7 +479,7 @@ The requirements are defined, but these details are not. Each needs a decision b
 | O5 | N9 | Lifetime of the linking code; how a user requests a code when the alpha has no web UI | Proposed and built: 15 minutes; `POST /telegram_link_codes` with a session | EXC-211, EXC-214 |
 | O6 | N10 | Whether dead-man and break-glass are mandatory at install time | Owner decision Q11 is open; this page follows its recommendation | Project owner (Q11) |
 | O7 | N10 | Period of the reminder in the team's shared channel | EXC-355 says "periodic" | EXC-355 |
-| O8 | N11 | Retention of the delivery log; whether it is read through the API at M1a | Not given | EXC-218 |
+| O8 | N11 | Retention of the delivery log; whether it is read through the API at M1a | Built in EXC-218: every row is kept, and the log is read with SQL. Proposed: the API comes with the web UI, and a retention period before beta | EXC-456 |
 | O9 | N12 | The RTO per profile that the restore drill must meet | EXC-414 says "the RTO of the profile"; the SLO document (EXC-430) is not written | EXC-430 |
 | O10 | N14 | Whether the SMTP server an admin configures falls under the outbound policy | threat-model.md lists it as a known gap; EXC-101 must state it | Threat model (EXC-101) |
 | O11 | N15 | Default values of the rate limits, the JSON depth limit and the daily byte quota | Only the 1 MiB body limit has a value | EXC-154, EXC-357 |

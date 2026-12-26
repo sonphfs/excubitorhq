@@ -315,6 +315,19 @@ The reason line is empty for a new page and is the "Not acknowledged", "Snooze e
 
 Proposed email rules: the message has a plain text part and an HTML part with the same content and no remote image; the subject has no line break; all emails of one alert group carry the same thread headers so that mail clients group them. Built in EXC-217: `In-Reply-To` and `References` name an identifier made from the alert group and the domain of the sender.
 
+## Test page
+
+`excubitor test-page` sends this text, by Telegram without buttons, and by email with the subject `[TEST] Test page for <person>` (proposed):
+
+```text
+TEST
+Test page for <person>
+
+Nothing is wrong, and you do not have to do anything.
+Messages about real alerts reach you in the same way.
+Channel: <channel>
+```
+
 ## Escaping and truncation
 
 | Channel | Rule | Status |

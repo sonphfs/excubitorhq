@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -43,6 +44,19 @@ type fakeOutbox struct {
 	seen bool
 	// attempts is what the last retry has stored.
 	attempts int
+	// log has the tries to send, and unlogged makes it fail.
+	log      []string
+	unlogged bool
+}
+
+func (o *fakeOutbox) LogAttempt(_ context.Context, _ string, n store.Notification, a store.Attempt) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.unlogged {
+		return errors.New("no database")
+	}
+	o.log = append(o.log, fmt.Sprintf("%s %d %s %q", n.ID, n.Attempt, a.Outcome, a.Error))
+	return nil
 }
 
 func (o *fakeOutbox) ClaimNotifications(_ context.Context, _ string, _ time.Time, _ time.Duration, limit int32) ([]store.Notification, error) {
@@ -160,9 +174,24 @@ func TestResultsAreRecorded(t *testing.T) {
 			t.Errorf("%s: %+v, want %+v", name, got, w)
 		}
 	}
+	logged := []string{
+		`blocked 3 permanent_failure "blocked"`, `down 3 temporary_failure "no connection"`, `limited 3 rate_limited "slow down"`,
+		`ok 3 accepted ""`, `pigeon 1 temporary_failure "the channel is not configured in this process"`,
+	}
+	if slices.Sort(o.log); !slices.Equal(o.log, logged) {
+		t.Errorf("log of sends %q, want %q", o.log, logged)
+	}
+
 	o.lost = true
-	if err := n.send(t.Context(), store.Notification{Slot: store.Slot{Channel: "telegram", Recipient: "ok"}}); err != nil {
+	if err := n.send(t.Context(), store.Notification{Slot: store.Slot{Channel: "telegram", Recipient: "ok"}, ID: "late"}); err != nil {
 		t.Errorf("a lost lease stopped the notifier: %v", err)
+	}
+	if len(o.log) != 6 {
+		t.Errorf("a send without its lease is missing in the log: %q", o.log)
+	}
+	o.lost, o.unlogged = false, true
+	if err := n.send(t.Context(), store.Notification{Slot: store.Slot{Channel: "telegram", Recipient: "ok"}, ID: "unlogged"}); err != nil || o.results["unlogged"].status != "sent" {
+		t.Errorf("a log that fails kept the result back: %v, %+v", err, o.results["unlogged"])
 	}
 }
 
@@ -216,8 +245,8 @@ func TestMeasuredTimes(t *testing.T) {
 			}
 			// Held back by the limit of this process: the provider has seen
 			// no attempt, so the next one is the first again.
-			if errors.Is(tt.answer, held) && o.attempts != 0 {
-				t.Errorf("%d attempts are stored, want 0", o.attempts)
+			if errors.Is(tt.answer, held) && (o.attempts != 0 || len(o.log) != 0) {
+				t.Errorf("%d attempts are stored and %q logged, want none", o.attempts, o.log)
 			}
 		})
 	}
