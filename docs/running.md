@@ -10,6 +10,7 @@ The server reads environment variables. `excubitor serve -h` lists them too.
 | --- | --- | --- |
 | `EXCUBITOR_DATABASE_URL` | `migrate`, `serve` | PostgreSQL 16 or later |
 | `EXCUBITOR_DATABASE_POLL_ONLY` | `serve` | `true` if the database is behind PgBouncer in transaction mode. Default `false`. See [below](#behind-pgbouncer) |
+| `EXCUBITOR_AUTO_MIGRATE` | `serve` | `true` upgrades the schema at start. Only for an installation with one process that has all roles. Default `false`. See [Upgrade](#upgrade) |
 | `EXCUBITOR_MASTER_KEY` | `serve`, `keys rotate` | The [master key](#the-master-key): 64 hexadecimal digits, which are 32 random bytes. Without it the server does not start. All replicas need the same value |
 | `EXCUBITOR_OTHER_MASTER_KEYS` | `serve`, `keys rotate` | Further master keys that can only decrypt, separated by commas. Needed only while you [change the key](#change-the-master-key) |
 | `EXCUBITOR_INGEST_TOKEN` | role `ingest` | Token that alert sources send. At least 32 characters. The database keeps only its hash. All replicas need the same value: the one that starts last sets it, and the token before it stops working |
@@ -143,6 +144,21 @@ curl -i http://localhost:8080/v1/ingest/generic \
 - A failed send is repeated after 2 seconds, then after longer waits of up to 5 minutes, or as long as Telegram asks. If Telegram answers 400 or 403 (no such chat, bot blocked), the server gives up on that message and logs an error.
 - A chat gets one message at a time. In a storm a private chat gets one a second after the first 10, and a group one in 4 seconds after the first 5. The others wait in the database.
 - After a crash in the middle of a send, the same message can arrive twice ([ADR-0006](adr/0006-notification-delivery-semantics-and-idempotency-key.md)).
+
+## Upgrade
+
+1. Back up the database.
+2. Run `excubitor migrate` of the new release. The servers of the old release keep running.
+3. Replace the servers, one by one.
+
+`migrate` needs a direct connection to PostgreSQL.
+
+- Two `migrate` commands at the same time are safe. One waits for the other and then finds nothing to do.
+- A change that waits longer than 2 seconds for a table gives up, so that alerts do not queue up behind it. The command then ends with an error. What it applied before stays, and you can run it again.
+- `serve` does not change the schema. If the schema lacks a change that the server needs, the server ends with `the database schema is too old for this program` and both versions. Run `migrate` then.
+- A server keeps running with a newer schema, until a release takes away something that the server uses. From then on, it ends at its next start with `the database schema is too new for this program`. Install the newer release then.
+
+With only one server you can leave out step 2: set `EXCUBITOR_AUTO_MIGRATE=true`, and the server upgrades the schema when it starts. The process must have all roles. If another server is connected to the database, the schema stays as it is, and you have to run `migrate`.
 
 ## Stop it
 

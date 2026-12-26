@@ -25,6 +25,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/platform/db"
 	"github.com/sonphfs/excubitorhq/internal/platform/obs"
 	"github.com/sonphfs/excubitorhq/internal/store"
+	"github.com/sonphfs/excubitorhq/migrations"
 )
 
 // clockInterval is how often a role without a loop of its own compares its
@@ -34,10 +35,15 @@ const clockInterval = 5 * time.Second
 
 // role returns the work of one role. It opens its own connections each time
 // it starts, so a database that is down at first only delays it.
-func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metrics, logger *slog.Logger) app.RunFunc {
+func role(name app.Role, c config.Config, upgrade *autoMigrate, status *app.Status, metrics *obs.Metrics, logger *slog.Logger) app.RunFunc {
 	return func(ctx context.Context) error {
 		ctx, cancel := context.WithCancel(ctx) // ends db.Hints when the role fails
 		defer cancel()
+		if c.AutoMigrate {
+			if err := upgrade.run(ctx); err != nil {
+				return fmt.Errorf("upgrade the schema: %w", err)
+			}
+		}
 		pool, err := db.Open(ctx, c.DatabaseURL, poolOptions(name, c))
 		if err != nil {
 			return err
@@ -47,6 +53,14 @@ func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metri
 			stat := pool.Stat()
 			return stat.IdleConns(), stat.AcquiredConns()
 		})()
+		switch err := db.CheckSchema(ctx, pool, migrations.FS); {
+		case errors.Is(err, db.ErrSchemaOld):
+			return app.Fatal(fmt.Errorf("%w. Run \"excubitor migrate\"", err))
+		case errors.Is(err, db.ErrSchemaNew):
+			return app.Fatal(fmt.Errorf("%w. Install a newer release", err))
+		case err != nil:
+			return err
+		}
 		dbClock, err := clock.New(ctx, db.TimeSource(pool))
 		if err != nil {
 			return fmt.Errorf("read the time of the database: %w", err)

@@ -20,7 +20,8 @@ import (
 type Options struct {
 	Name             string // shown by PostgreSQL as part of application_name
 	MaxConns         int32
-	StatementTimeout time.Duration
+	StatementTimeout time.Duration // 0 is none
+	LockTimeout      time.Duration // 0 is the default of the server; not with PollOnly
 
 	// PollOnly is for a database behind PgBouncer in transaction mode, where
 	// two transactions may use two connections. Nothing may then depend on
@@ -42,7 +43,10 @@ func Open(ctx context.Context, url string, o Options) (*pgxpool.Pool, error) {
 	if o.PollOnly {
 		config.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeCacheDescribe
 	} else {
-		params["statement_timeout"] = strconv.FormatInt(o.StatementTimeout.Milliseconds(), 10)
+		params["statement_timeout"] = milliseconds(o.StatementTimeout)
+		if o.LockTimeout > 0 {
+			params["lock_timeout"] = milliseconds(o.LockTimeout)
+		}
 	}
 
 	pool, err := pgxpool.NewWithConfig(ctx, config)
@@ -55,6 +59,8 @@ func Open(ctx context.Context, url string, o Options) (*pgxpool.Pool, error) {
 	}
 	return pool, nil
 }
+
+func milliseconds(d time.Duration) string { return strconv.FormatInt(d.Milliseconds(), 10) }
 
 // TimeSource reads the time of PostgreSQL, the only authority for business
 // time (ADR-0012).

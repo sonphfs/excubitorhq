@@ -23,6 +23,7 @@ import (
 const (
 	DatabaseURL      = "EXCUBITOR_DATABASE_URL"
 	DatabasePollOnly = "EXCUBITOR_DATABASE_POLL_ONLY"
+	AutoMigrate      = "EXCUBITOR_AUTO_MIGRATE"
 	MasterKey        = "EXCUBITOR_MASTER_KEY"
 	OtherMasterKeys  = "EXCUBITOR_OTHER_MASTER_KEYS"
 	ListenAddress    = "EXCUBITOR_LISTEN_ADDRESS"
@@ -42,6 +43,7 @@ const (
 // Help lists the variables for the usage text of a command.
 var Help = "  " + DatabaseURL + "\n    \tPostgreSQL, for example postgres://user:password@localhost:5432/excubitor\n" +
 	"  " + DatabasePollOnly + "\n    \ttrue if the database is behind PgBouncer in transaction mode (default \"false\")\n" +
+	"  " + AutoMigrate + "\n    \ttrue to upgrade the schema at start, if this is the only process (default\n    \t\"false\"). Otherwise run \"excubitor migrate\"\n" +
 	"  " + MasterKey + "\n    \tkey that encrypts the secrets in the database, 64 hexadecimal digits.\n    \t\"excubitor keys new\" makes one. Keep a copy: nothing else can read them\n" +
 	"  " + OtherMasterKeys + "\n    \tfurther keys that can only decrypt, separated by commas, while you change the key\n" +
 	"  " + IngestToken + "\n    \ttoken that alert sources send, at least 32 characters (role ingest)\n" +
@@ -75,6 +77,7 @@ const (
 type Config struct {
 	DatabaseURL      string
 	DatabasePollOnly bool
+	AutoMigrate      bool
 	MasterKeys       secret.Keys
 	ListenAddress    string
 	APIAddress       string
@@ -170,6 +173,19 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 		c.DatabasePollOnly = true
 	default:
 		problems = append(problems, fmt.Errorf("%s must be true or false", DatabasePollOnly))
+	}
+	switch getenv(AutoMigrate) {
+	case "", "false":
+	case "true":
+		c.AutoMigrate = true
+		if len(roles) < len(app.AllRoles()) {
+			problems = append(problems, fmt.Errorf("%s works only in a process with all roles", AutoMigrate))
+		}
+		if c.DatabasePollOnly {
+			problems = append(problems, fmt.Errorf("%s does not work through PgBouncer", AutoMigrate))
+		}
+	default:
+		problems = append(problems, fmt.Errorf("%s must be true or false", AutoMigrate))
 	}
 	switch getenv(LogFormat) {
 	case "", "json":
