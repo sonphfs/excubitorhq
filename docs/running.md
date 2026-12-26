@@ -278,4 +278,4 @@ With only one server you can leave out step 2: set `EXCUBITOR_AUTO_MIGRATE=true`
 
 ## Stop it
 
-On SIGTERM or Ctrl+C the server takes no new alerts and finishes the requests and sends that have begun. This takes at most about 30 seconds, so give it that long before you kill it. A second signal ends it at once. Alerts that were answered with `202` are not lost either way.
+On SIGTERM or Ctrl+C the server takes no new alerts and finishes the requests and sends that have begun. This takes at most 25 seconds. What is not finished by then is left behind: the server logs `server stopped too early` and ends with exit code 1. Give it 30 seconds before you kill it. A second signal ends it at once. Alerts that were answered with `202` are not lost either way.

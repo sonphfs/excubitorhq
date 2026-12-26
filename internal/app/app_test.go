@@ -184,3 +184,41 @@ func TestAFailureWhileStoppingIsLogged(t *testing.T) {
 		t.Errorf("the log lacks the failure:\n%s", log)
 	}
 }
+
+// EXC-412: the work in progress has 25 seconds after SIGTERM, and no more.
+func TestTheTimeToStopIsLimited(t *testing.T) {
+	for name, tt := range map[string]struct {
+		takes time.Duration
+		want  error
+	}{
+		"done in time": {DrainLimit - time.Millisecond, nil},
+		"too long":     {DrainLimit + time.Millisecond, ErrDrain},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := clock.NewFake(time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC))
+			ctx, sigterm := context.WithCancel(t.Context())
+			result := make(chan error, 1)
+			go func() {
+				result <- Supervisor{Clock: fake, Logger: slog.New(slog.DiscardHandler), Drain: DrainLimit}.Run(ctx, map[Role]RunFunc{
+					Engine: untilStopped,
+					Notifier: func(ctx context.Context) error {
+						<-ctx.Done()
+						return fake.Sleep(context.WithoutCancel(ctx), tt.takes) // a send that nothing stops
+					},
+				})
+			}()
+			sigterm()
+			fake.BlockUntil(2) // the send, and the limit
+			fake.Advance(min(tt.takes, DrainLimit) - time.Millisecond)
+			select {
+			case err := <-result:
+				t.Fatalf("stopped before the work was done: %v", err)
+			default:
+			}
+			fake.Advance(time.Millisecond)
+			if err := <-result; !errors.Is(err, tt.want) {
+				t.Errorf("error = %v, want %v", err, tt.want)
+			}
+		})
+	}
+}

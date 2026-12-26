@@ -75,7 +75,17 @@ const (
 type Supervisor struct {
 	Clock  clock.Clock
 	Logger *slog.Logger
+	// Drain is how long the roles may finish their work after ctx has ended. 0
+	// is no limit.
+	Drain time.Duration
 }
+
+// DrainLimit is the Drain of a server. It is below the 30 seconds after which
+// Kubernetes kills a container that was told to stop.
+const DrainLimit = 25 * time.Second
+
+// ErrDrain means that a role was still at work at the end of the drain time.
+var ErrDrain = errors.New("work was still in progress when the time to stop was over")
 
 type fatalError struct{ error }
 
@@ -86,7 +96,8 @@ func (e fatalError) Unwrap() error { return e.error }
 func Fatal(err error) error { return fatalError{err} }
 
 // Run starts every role and returns when all of them have stopped: nil after
-// ctx has ended, or the first error marked with Fatal.
+// ctx has ended, or the first error marked with Fatal. If a role takes longer
+// than Drain to stop, Run leaves it behind and returns ErrDrain too.
 func (s Supervisor) Run(ctx context.Context, roles map[Role]RunFunc) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -98,11 +109,19 @@ func (s Supervisor) Run(ctx context.Context, roles map[Role]RunFunc) error {
 			}
 		})
 	}
-	wg.Wait()
-	if err, fatal := errors.AsType[fatalError](context.Cause(ctx)); fatal {
-		return err
+	working, stopped := context.WithCancel(context.WithoutCancel(ctx))
+	go func() { wg.Wait(); stopped() }()
+	<-ctx.Done() // a role returns only then
+	var late error
+	if s.Drain > 0 && s.Clock.Sleep(working, s.Drain) == nil {
+		late = ErrDrain
+	} else {
+		<-working.Done()
 	}
-	return nil
+	if err, fatal := errors.AsType[fatalError](context.Cause(ctx)); fatal {
+		return errors.Join(err, late)
+	}
+	return late
 }
 
 func (s Supervisor) keepRunning(ctx context.Context, role Role, run RunFunc) error {
