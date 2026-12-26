@@ -31,6 +31,13 @@ The hot path uses tables of PostgreSQL as queues ([ADR-0003](0003-hot-path-queue
 - A role that runs in a process of its own takes only its own part.
 - A benchmark tunes the numbers. Until then they are a proposal.
 
+**Connections that are dead (EXC-361).** The numbers are proposed.
+
+- A transaction that does nothing for 5 seconds is ended (`idle_in_transaction_session_timeout`), so a replica that hangs or is cut off does not keep its locks.
+- Both sides use TCP keepalive: a probe after 5 quiet seconds, then every 2, and the end after 2 without an answer. Data that nobody confirms ends the connection after 10 seconds (`TCP_USER_TIMEOUT`, on Linux only).
+- Connecting to a host takes at most 5 seconds, unless the URL sets `connect_timeout`.
+- In poll-only mode the server sets only its own side of this. PostgreSQL then talks to PgBouncer.
+
 ## Consequences
 
 - A slow query in the role `api` cannot use up the connections of `ingest`. A test holds every `api` connection with a query of 60 seconds and sends alerts meanwhile.

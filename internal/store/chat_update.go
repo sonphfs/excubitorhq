@@ -41,6 +41,18 @@ func (s *Store) ClaimChatUpdates(ctx context.Context, r ChatReader, now, expires
 	return next, true, nil
 }
 
+// ExtendChatUpdates keeps the lease until expires. It returns false if another
+// process has taken over.
+func (s *Store) ExtendChatUpdates(ctx context.Context, r ChatReader, expires time.Time) (held bool, err error) {
+	rows, err := s.queries.ExtendChatUpdates(ctx, gen.ExtendChatUpdatesParams{
+		OrganizationID: r.OrganizationID, Provider: r.Provider, BotID: r.BotID, Holder: r.Holder, LeaseExpiresAt: expires,
+	})
+	if err != nil {
+		return false, fmt.Errorf("extend the lease for chat updates: %w", err)
+	}
+	return rows > 0, nil
+}
+
 // AcceptChatUpdate runs do for an update and marks the update as done, in
 // one transaction. It returns false, and does nothing, if the update is done
 // already or if another process has taken over. The lease goes on until

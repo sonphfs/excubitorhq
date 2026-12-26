@@ -36,9 +36,10 @@ The stack review compared four Go libraries on 2026-12-24:
 
 **Long polling, as built with EXC-213.** Proposed until the spike (EXC-210) has run against the real Telegram.
 
-- The table `chat_update_lease` holds the reader of each bot, the end of its lease (30 seconds) and the number of the next update. Every replica with the role `api` tries each second to become the reader.
+- The table `chat_update_lease` holds the reader of each bot, the end of its lease (6 seconds) and the number of the next update. Every replica with the role `api` tries each second to become the reader.
 - An update is marked as done in the transaction that makes its changes, and only by the holder of the lease. A process that loses the lease in the middle changes nothing. What the bot answers comes after that transaction and can be lost.
-- A process that stops gives the lease back. After a crash, updates wait up to 30 seconds; Telegram keeps them for a day.
+- The reader extends the lease every 2 seconds, also while it waits for Telegram. If it cannot, because its network is cut for example, it stops before the lease ends (EXC-361). The metric `excubitor_chat_lease_held` shows the reader.
+- A process that stops gives the lease back. After a crash or a cut, another one takes over within about 7 seconds; Telegram keeps updates for a day. Telegram may refuse the new reader with `Conflict` until the last request of the old one has ended, which takes up to 10 seconds more.
 - After 5 days without an update the position is forgotten, because Telegram may continue with a lower number after a week.
 - The adapter calls the Bot API with `net/http`, not with `go-telegram/bot`: the library keeps the position in memory, and the lease needs it in the database. Sending does not use it either (EXC-212): it needs four methods, and the notifier, not the adapter, decides about retries.
 

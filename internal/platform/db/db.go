@@ -7,6 +7,7 @@ package db
 import (
 	"context"
 	"fmt"
+	"net"
 	"strconv"
 	"time"
 
@@ -22,12 +23,16 @@ type Options struct {
 	MaxConns         int32
 	StatementTimeout time.Duration // 0 is none
 	LockTimeout      time.Duration // 0 is the default of the server; not with PollOnly
+	// TransactionPause is how long a transaction may do nothing before
+	// PostgreSQL ends it. It bounds how long a process that hangs or has
+	// lost its network keeps its locks. 0 is no limit; not with PollOnly.
+	TransactionPause time.Duration
 
 	// PollOnly is for a database behind PgBouncer in transaction mode, where
 	// two transactions may use two connections. Nothing may then depend on
 	// the state of a connection: no LISTEN, no named prepared statements,
-	// and no StatementTimeout, because PgBouncer refuses the parameter. Set
-	// it with ALTER ROLE instead (docs/running.md).
+	// and no limits, because PgBouncer refuses the parameters. Set them with
+	// ALTER ROLE instead (docs/running.md).
 	PollOnly bool
 
 	// Acquired hears how long each caller has waited for a connection, also
@@ -42,6 +47,10 @@ func Open(ctx context.Context, url string, o Options) (*pgxpool.Pool, error) {
 		return nil, fmt.Errorf("database URL: %w", err)
 	}
 	config.MaxConns = o.MaxConns
+	config.ConnConfig.DialFunc = dialer.DialContext
+	if config.ConnConfig.ConnectTimeout == pgxConnectTimeout {
+		config.ConnConfig.ConnectTimeout = connectTimeout
+	}
 	params := config.ConnConfig.RuntimeParams
 	params["application_name"] = "excubitor-" + o.Name
 	if o.PollOnly {
@@ -51,6 +60,14 @@ func Open(ctx context.Context, url string, o Options) (*pgxpool.Pool, error) {
 		if o.LockTimeout > 0 {
 			params["lock_timeout"] = milliseconds(o.LockTimeout)
 		}
+		if o.TransactionPause > 0 {
+			params["idle_in_transaction_session_timeout"] = milliseconds(o.TransactionPause)
+		}
+		// PostgreSQL also has to notice that this process is gone.
+		params["tcp_keepalives_idle"] = seconds(keepAlive.Idle)
+		params["tcp_keepalives_interval"] = seconds(keepAlive.Interval)
+		params["tcp_keepalives_count"] = strconv.Itoa(keepAlive.Count)
+		params["tcp_user_timeout"] = milliseconds(userTimeout)
 	}
 
 	if o.Acquired != nil {
@@ -66,6 +83,22 @@ func Open(ctx context.Context, url string, o Options) (*pgxpool.Pool, error) {
 	}
 	return pool, nil
 }
+
+// The end of a connection whose other side does not answer any more, for
+// example because the network is cut. Without it a query can hang for a
+// quarter of an hour, and an idle connection for hours.
+var (
+	keepAlive = net.KeepAliveConfig{Enable: true, Idle: 5 * time.Second, Interval: 2 * time.Second, Count: 2}
+	dialer    = &net.Dialer{KeepAliveConfig: keepAlive, Control: setUserTimeout}
+)
+
+const (
+	userTimeout       = 10 * time.Second // for data that nobody confirms; keepalive does not cover it
+	connectTimeout    = 5 * time.Second  // for each host, unless the URL has connect_timeout
+	pgxConnectTimeout = 2 * time.Minute  // what pgx takes if the URL has none
+)
+
+func seconds(d time.Duration) string { return strconv.Itoa(int(d.Seconds())) }
 
 func milliseconds(d time.Duration) string { return strconv.FormatInt(d.Milliseconds(), 10) }
 

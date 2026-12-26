@@ -110,6 +110,7 @@ func role(name app.Role, c config.Config, upgrade *autoMigrate, status *app.Stat
 				updates = (&chat.Poller{
 					Source: channel, Store: s, Clock: dbClock, Logger: bot.Logger,
 					OrganizationID: store.Default.OrganizationID, BotID: telegram.BotID(c.TelegramBotToken), Handle: bot.Handle,
+					Held: metrics.ChatLease(),
 				}).Run
 			} else {
 				webhook := &chat.Webhook{

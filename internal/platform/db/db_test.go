@@ -277,3 +277,24 @@ func TestErrorsDoNotShowThePassword(t *testing.T) {
 		}
 	}
 }
+
+// EXC-361: PostgreSQL gives up a replica that is gone, and with it its locks.
+func TestPostgreSQLNoticesThatAReplicaIsGone(t *testing.T) {
+	t.Parallel()
+	o := options
+	o.TransactionPause = 5 * time.Second
+	pool, err := db.Open(t.Context(), dbtest.New(t), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	for name, want := range map[string]string{
+		"tcp_keepalives_idle": "5", "tcp_keepalives_interval": "2", "tcp_keepalives_count": "2", "tcp_user_timeout": "10000",
+		"idle_in_transaction_session_timeout": "5s",
+	} {
+		var got string
+		if err := pool.QueryRow(t.Context(), "SELECT current_setting($1)", name).Scan(&got); err != nil || got != want {
+			t.Errorf("%s is %q, want %q (%v)", name, got, want, err)
+		}
+	}
+}

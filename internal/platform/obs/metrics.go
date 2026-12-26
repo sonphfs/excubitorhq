@@ -23,6 +23,7 @@ type Metrics struct {
 
 	partitionMissing, partitionsOverdue prometheus.Gauge
 	chatRefused                         *prometheus.CounterVec
+	chatLease                           prometheus.Gauge
 	poolAcquire                         *prometheus.HistogramVec
 
 	queues       *queueCollector
@@ -63,6 +64,10 @@ func NewMetrics() *Metrics {
 		Name: "excubitor_chat_refused_actions_total",
 		Help: "Presses of a button in a chat that changed nothing, because of who pressed it or because the button is unknown.",
 	}, []string{"reason"})
+	m.chatLease = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: "excubitor_chat_lease_held",
+		Help: "1 while this process is the one that asks Telegram for updates, otherwise 0.",
+	})
 	m.poolAcquire = prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "excubitor_db_pool_acquire_duration_seconds",
 		Help:    "Time that a caller has waited for a connection of the pool of its role, also if it got none.",
@@ -95,6 +100,20 @@ func (m *Metrics) ChatRefusals() func(reason string) {
 		m.chatRefused.WithLabelValues(reason)
 	}
 	return func(reason string) { m.chatRefused.WithLabelValues(reason).Inc() }
+}
+
+// ChatLease returns the function that records whether this process reads the
+// updates of the bot. The metric exists from the first call on: with a webhook
+// there is no lease.
+func (m *Metrics) ChatLease() func(held bool) {
+	_ = m.registry.Register(m.chatLease) // an error means that it is there
+	return func(held bool) {
+		if held {
+			m.chatLease.Set(1)
+		} else {
+			m.chatLease.Set(0)
+		}
+	}
 }
 
 // Handler answers GET /metrics. It belongs on the internal listener only.
