@@ -3,7 +3,6 @@
 package main
 
 import (
-	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -178,12 +177,12 @@ func TestImportsThatFail(t *testing.T) {
 func TestImportWithoutAnAnswer(t *testing.T) {
 	t.Parallel()
 	i := install(t)
-	i.loseAnswersOf = http.MethodPost
+	i.losePosts.Store(true)
 	_, stderr, _ := i.imports(t, exitFailure, "opsgenie", "-in", company)
 	if !strings.Contains(stderr, "It is not known whether the import has happened.") {
 		t.Errorf("the output is %s", stderr)
 	}
-	i.loseAnswersOf = ""
+	i.losePosts.Store(false)
 	stdout, _, _ := i.imports(t, exitOK, "opsgenie", "-in", company, "-dry-run")
 	if !strings.Contains(stdout, "schedules                   0        0") {
 		t.Errorf("the next run says\n%s", stdout)
