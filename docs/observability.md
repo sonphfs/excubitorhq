@@ -97,7 +97,7 @@ A metric may carry only labels from this list, and only with the values the list
 | `result` | A fixed enumeration per metric, declared in code: for example `applied`, `unmappable` for inbox processing; `accepted`, `rate_limited`, `timeout`, `temporary_failure`, `permanent_failure` for channel sends | Inbox, channel |
 | `kind` | The timer kinds of ADR-0005: `escalation_step`, `snooze_expiry`, `acknowledgement_expiry`, `silence_expiry`, `hold_end`, as in schema v0 | Timer |
 | `state` | A queue or pool state: `pending`, `sending` for the outbox; `idle`, `in_use` for a pool | Outbox, db |
-| `channel` | The channel type: `telegram`, `email` at M1a; `slack`, `ntfy` at M1b; `voice`, `sms` at M1c | Outbox, notification, channel |
+| `channel` | The channel type: `telegram`, `email` at M1a; `slack` and later `ntfy` at M1b; `voice`, `sms` at M1c | Outbox, notification, channel |
 | `pool` | The role that owns the connection pool: `ingest`, `engine`, `notifier`, `api` | db |
 | `version`, `go_version` | Build values, on `excubitor_build_info` only | build |
 
@@ -213,6 +213,7 @@ This is the first table of hot path metrics. Task EXC-267 implemented every row,
 | --- | --- | --- | --- | --- |
 | `excubitor_chat_refused_actions_total` | counter | `reason` | Presses of a button that changed nothing, because of who pressed it or because the button is unknown (EXC-215) | |
 | `excubitor_chat_lease_held` | gauge, 0 or 1 | none | 1 in the process that asks Telegram for updates (EXC-361). The sum over all processes is 1, or 0 for a few seconds while another one takes over. A process that takes updates through the webhook does not have it | |
+| `excubitor_chat_slack_connected` | gauge, 0 or 1 | none | 1 in a process that has a Socket Mode connection to Slack (EXC-317). At 0 for minutes, presses of buttons in Slack do not reach this process. With requests over HTTP it does not exist | |
 
 ### Common to every role
 

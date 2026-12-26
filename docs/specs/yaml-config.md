@@ -57,7 +57,7 @@ A file says how an object should be, not what to change. An optional key that is
 
 A user created by `apply` has no password and cannot sign in. Whoever has access to the server gives them one with `excubitor admin reset-password` ([Run the server](../running.md#the-first-admin)). The person needs it once, to [link a Telegram account](../running.md#link-a-telegram-account).
 
-Contact methods are not in the file (Proposed). A Telegram account can be linked by its owner only (EXC-214). An email address is added through the API. It is used only if an admin adds it: that counts as verified (EXC-217).
+Contact methods are not in the file (Proposed). A chat account can be linked by its owner only (EXC-214, EXC-317). An email address is added through the API. It is used only if an admin adds it: that counts as verified (EXC-217).
 
 ### `chat_channels`
 
@@ -65,8 +65,8 @@ A chat that receives the notices of a team or the page of an escalation step.
 
 | Key | Required | Rule |
 | --- | --- | --- |
-| `provider` | Yes | `telegram` |
-| `chat_id` | Yes | What Telegram calls the chat: at most 19 digits, with a leading minus for a group. The bot must already be a member |
+| `provider` | Yes | `telegram` or `slack` |
+| `chat_id` | Yes | What Telegram calls the chat: at most 19 digits, with a leading minus for a group. For Slack the ID of the channel, such as `C0123ABCD`. The bot must already be a member |
 | `title` | Yes | 1 to 100 characters |
 
 ### `teams`
@@ -245,7 +245,7 @@ The command checks rules V01 to V04. The server checks the others; except for V0
 | V16 | The `mapping_expression` and every `condition` compile, type-check and stay inside the limits of the sandbox |
 | V17 | `source_type` is the one that an existing integration has |
 | V18 | At least one user has the role `admin` after the file is applied |
-| V19 | `chat_id` has at most 19 digits, with an optional leading minus |
+| V19 | `chat_id` has at most 19 digits, with an optional leading minus; for Slack it is `C` or `G` and up to 19 capital letters and digits |
 | V20 | `runbook_url` is an `https` URL without a user name or password |
 
 A person who is on call with no verified paging channel is a warning, not an error; see below.

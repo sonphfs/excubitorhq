@@ -16,13 +16,14 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/notify"
 	"github.com/sonphfs/excubitorhq/internal/notify/email"
+	"github.com/sonphfs/excubitorhq/internal/notify/slack"
 	"github.com/sonphfs/excubitorhq/internal/notify/telegram"
 	"github.com/sonphfs/excubitorhq/internal/platform/db"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
 const testPageUsage = `Usage:
-  excubitor test-page -email <address> [-channel telegram|email]
+  excubitor test-page -email <address> [-channel telegram|slack|email]
 
 Sends one message to a person, to see whether pages arrive. It makes no alert.
 Run it with the same environment as the server: it reads the settings of the
@@ -40,7 +41,7 @@ func runTestPage(ctx context.Context, args []string, getenv func(string) string,
 		flags.PrintDefaults()
 	}
 	address := flags.String("email", "", "email `address` that the person signs in with")
-	name := flags.String("channel", "telegram", "`channel` to send through: telegram or email")
+	name := flags.String("channel", "telegram", "`channel` to send through: telegram, slack or email")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return exitOK
@@ -69,13 +70,18 @@ func runTestPage(ctx context.Context, args []string, getenv func(string) string,
 			return wrong("the channel telegram is not configured: set %s", config.TelegramBotToken)
 		}
 		open = func(clock.Clock) notify.Channel { return telegram.New(c.TelegramAPI, c.TelegramBotToken, c.Outbound) }
+	case "slack":
+		if c.SlackBotToken == "" {
+			return wrong("the channel slack is not configured: set %s", config.SlackBotToken)
+		}
+		open = func(clock.Clock) notify.Channel { return slack.New(c.SlackAPI, c.SlackBotToken, "", c.Outbound) }
 	case "email":
 		if c.SMTP.Address == "" {
 			return wrong("the channel email is not configured: set %s", config.SMTPAddress)
 		}
 		open = func(dbClock clock.Clock) notify.Channel { return email.New(c.SMTP, dbClock) }
 	default:
-		return wrong("-channel must be telegram or email")
+		return wrong("-channel must be telegram, slack or email")
 	}
 
 	person, count, err := sendTestPage(ctx, c.DatabaseURL, login, *name, open)
@@ -114,6 +120,8 @@ func sendTestPage(ctx context.Context, url, login, name string, open func(clock.
 	case len(addresses) > 0:
 	case name == "telegram":
 		return "", 0, fmt.Errorf("%s cannot be reached through the channel telegram: no Telegram account is linked", login)
+	case name == "slack":
+		return "", 0, fmt.Errorf("%s cannot be reached through the channel slack: no Slack account is linked", login)
 	default:
 		return "", 0, fmt.Errorf("%s cannot be reached through the channel %s: there is no verified address", login, name)
 	}

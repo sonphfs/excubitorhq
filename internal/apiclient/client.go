@@ -78,12 +78,15 @@ func (e ApiTokenCreateScope) Valid() bool {
 
 // Defines values for ChatChannelProvider.
 const (
+	ChatChannelProviderSlack    ChatChannelProvider = "slack"
 	ChatChannelProviderTelegram ChatChannelProvider = "telegram"
 )
 
 // Valid indicates whether the value is a known member of the ChatChannelProvider enum.
 func (e ChatChannelProvider) Valid() bool {
 	switch e {
+	case ChatChannelProviderSlack:
+		return true
 	case ChatChannelProviderTelegram:
 		return true
 	default:
@@ -93,12 +96,15 @@ func (e ChatChannelProvider) Valid() bool {
 
 // Defines values for ChatChannelCreateProvider.
 const (
+	ChatChannelCreateProviderSlack    ChatChannelCreateProvider = "slack"
 	ChatChannelCreateProviderTelegram ChatChannelCreateProvider = "telegram"
 )
 
 // Valid indicates whether the value is a known member of the ChatChannelCreateProvider enum.
 func (e ChatChannelCreateProvider) Valid() bool {
 	switch e {
+	case ChatChannelCreateProviderSlack:
+		return true
 	case ChatChannelCreateProviderTelegram:
 		return true
 	default:
@@ -108,12 +114,15 @@ func (e ChatChannelCreateProvider) Valid() bool {
 
 // Defines values for ConfigurationChatChannelProvider.
 const (
+	ConfigurationChatChannelProviderSlack    ConfigurationChatChannelProvider = "slack"
 	ConfigurationChatChannelProviderTelegram ConfigurationChatChannelProvider = "telegram"
 )
 
 // Valid indicates whether the value is a known member of the ConfigurationChatChannelProvider enum.
 func (e ConfigurationChatChannelProvider) Valid() bool {
 	switch e {
+	case ConfigurationChatChannelProviderSlack:
+		return true
 	case ConfigurationChatChannelProviderTelegram:
 		return true
 	default:
@@ -220,6 +229,7 @@ func (e ConfigurationUserRole) Valid() bool {
 // Defines values for ContactMethodType.
 const (
 	ContactMethodTypeEmail    ContactMethodType = "email"
+	ContactMethodTypeSlack    ContactMethodType = "slack"
 	ContactMethodTypeTelegram ContactMethodType = "telegram"
 )
 
@@ -227,6 +237,8 @@ const (
 func (e ContactMethodType) Valid() bool {
 	switch e {
 	case ContactMethodTypeEmail:
+		return true
+	case ContactMethodTypeSlack:
 		return true
 	case ContactMethodTypeTelegram:
 		return true
@@ -713,7 +725,7 @@ type ApiTokenList struct {
 type ChatChannel struct {
 	CreatedAt time.Time `json:"created_at"`
 
-	// ExternalChatId The identifier that the provider gives the chat. For Telegram digits, with a leading minus for a group.
+	// ExternalChatId The identifier that the provider gives the chat. For Telegram digits, with a leading minus for a group. For Slack the ID of the channel, such as C0123ABCD.
 	ExternalChatId string              `json:"external_chat_id"`
 	Id             openapi_types.UUID  `json:"id"`
 	Provider       ChatChannelProvider `json:"provider"`
@@ -728,7 +740,7 @@ type ChatChannelProvider string
 
 // ChatChannelCreate defines model for ChatChannelCreate.
 type ChatChannelCreate struct {
-	// ExternalChatId The identifier that the provider gives the chat. For Telegram digits, with a leading minus for a group.
+	// ExternalChatId The identifier that the provider gives the chat. For Telegram digits, with a leading minus for a group. For Slack the ID of the channel, such as C0123ABCD.
 	ExternalChatId string                    `json:"external_chat_id"`
 	Provider       ChatChannelCreateProvider `json:"provider"`
 
@@ -783,7 +795,7 @@ type ConfigurationChange struct {
 
 // ConfigurationChatChannel Recognized by the chat. Others refer to it by the title.
 type ConfigurationChatChannel struct {
-	// ChatId For Telegram digits, with a leading minus for a group.
+	// ChatId For Telegram digits, with a leading minus for a group. For Slack the ID of the channel, such as C0123ABCD.
 	ChatId   string                           `json:"chat_id"`
 	Provider ConfigurationChatChannelProvider `json:"provider"`
 	Title    string                           `json:"title"`
@@ -1043,7 +1055,7 @@ type ConfigurationWarning struct {
 // ContactMethod A way to reach a user. Only the user and admins may see it (task
 // EXC-228). Email does not count as a paging channel.
 type ContactMethod struct {
-	// Address The email address. Absent for Telegram.
+	// Address The email address. Absent for a chat account.
 	Address   *string            `json:"address,omitempty"`
 	CreatedAt time.Time          `json:"created_at"`
 	Id        openapi_types.UUID `json:"id"`
@@ -1759,6 +1771,15 @@ type Session struct {
 type SessionCreate struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
+}
+
+// SlackLinkCode defines model for SlackLinkCode.
+type SlackLinkCode struct {
+	Code string `json:"code"`
+
+	// Command Write this in any channel of Slack. Nobody else sees it.
+	Command   string    `json:"command"`
+	ExpiresAt time.Time `json:"expires_at"`
 }
 
 // Team defines model for Team.
@@ -3222,6 +3243,17 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /session/password (the `ChangePassword` operationId).
 	ChangePassword(ctx context.Context, body ChangePasswordJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateSlackLinkCode Get a code that links your Slack account
+	//
+	// Whoever sends the code to the Slack app of the server gets your pages
+	// and can act for you, so do not share it. It works once, for 15 minutes,
+	// and until you ask for another one. It needs a session: an API token
+	// cannot link an account. Takes no `Idempotency-Key`: the server does
+	// not store the code, so it could not repeat the answer.
+	//
+	// Corresponds with POST /slack_link_codes (the `CreateSlackLinkCode` operationId).
+	CreateSlackLinkCode(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListTeams List teams
 	//
@@ -4871,6 +4903,27 @@ func (c *Client) ChangePasswordWithBody(ctx context.Context, contentType string,
 // Corresponds with POST /session/password (the `ChangePassword` operationId).
 func (c *Client) ChangePassword(ctx context.Context, body ChangePasswordJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewChangePasswordRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateSlackLinkCode Get a code that links your Slack account
+//
+// Whoever sends the code to the Slack app of the server gets your pages
+// and can act for you, so do not share it. It works once, for 15 minutes,
+// and until you ask for another one. It needs a session: an API token
+// cannot link an account. Takes no `Idempotency-Key`: the server does
+// not store the code, so it could not repeat the answer.
+//
+// Corresponds with POST /slack_link_codes (the `CreateSlackLinkCode` operationId).
+func (c *Client) CreateSlackLinkCode(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateSlackLinkCodeRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -7866,6 +7919,33 @@ func NewChangePasswordRequestWithBody(server string, contentType string, body io
 	return req, nil
 }
 
+// NewCreateSlackLinkCodeRequest constructs an http.Request for the CreateSlackLinkCode method
+func NewCreateSlackLinkCodeRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/slack_link_codes"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListTeamsRequest constructs an http.Request for the ListTeams method
 func NewListTeamsRequest(server string, params *ListTeamsParams) (*http.Request, error) {
 	var err error
@@ -9529,6 +9609,19 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /session/password (the `ChangePassword` operationId).
 	ChangePasswordWithResponse(ctx context.Context, body ChangePasswordJSONRequestBody, reqEditors ...RequestEditorFn) (*ChangePasswordResponse, error)
+
+	// CreateSlackLinkCodeWithResponse Get a code that links your Slack account
+	//
+	// Whoever sends the code to the Slack app of the server gets your pages
+	// and can act for you, so do not share it. It works once, for 15 minutes,
+	// and until you ask for another one. It needs a session: an API token
+	// cannot link an account. Takes no `Idempotency-Key`: the server does
+	// not store the code, so it could not repeat the answer.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /slack_link_codes (the `CreateSlackLinkCode` operationId).
+	CreateSlackLinkCodeWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*CreateSlackLinkCodeResponse, error)
 
 	// ListTeamsWithResponse List teams
 	//
@@ -15049,6 +15142,110 @@ func (r ChangePasswordResponse) ContentType() string {
 	return ""
 }
 
+// CreateSlackLinkCodeResponse201Headers the declared response headers of an HTTP 201 response for CreateSlackLinkCode
+type CreateSlackLinkCodeResponse201Headers struct {
+	CacheControl *string
+}
+
+// CreateSlackLinkCodeResponse429Headers the declared response headers of an HTTP 429 response for CreateSlackLinkCode
+type CreateSlackLinkCodeResponse429Headers struct {
+	RetryAfter *int32
+}
+
+// CreateSlackLinkCodeResponse503Headers the declared response headers of an HTTP 503 response for CreateSlackLinkCode
+type CreateSlackLinkCodeResponse503Headers struct {
+	RetryAfter *int32
+}
+
+type CreateSlackLinkCodeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *SlackLinkCode
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Conflict
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *TooManyRequests
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *ServiceUnavailable
+	// Headers201 the parsed response headers for an HTTP 201 response
+	Headers201 *CreateSlackLinkCodeResponse201Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *CreateSlackLinkCodeResponse429Headers
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *CreateSlackLinkCodeResponse503Headers
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateSlackLinkCodeResponse) GetJSON201() *SlackLinkCode {
+	return r.JSON201
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r CreateSlackLinkCodeResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r CreateSlackLinkCodeResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r CreateSlackLinkCodeResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r CreateSlackLinkCodeResponse) GetApplicationproblemJSON409() *Conflict {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r CreateSlackLinkCodeResponse) GetApplicationproblemJSON429() *TooManyRequests {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r CreateSlackLinkCodeResponse) GetApplicationproblemJSON503() *ServiceUnavailable {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateSlackLinkCodeResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateSlackLinkCodeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateSlackLinkCodeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateSlackLinkCodeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // ListTeamsResponse429Headers the declared response headers of an HTTP 429 response for ListTeams
 type ListTeamsResponse429Headers struct {
 	RetryAfter *int32
@@ -17974,6 +18171,25 @@ func (c *ClientWithResponses) ChangePasswordWithResponse(ctx context.Context, bo
 		return nil, err
 	}
 	return ParseChangePasswordResponse(rsp)
+}
+
+// CreateSlackLinkCodeWithResponse Get a code that links your Slack account
+//
+// Whoever sends the code to the Slack app of the server gets your pages
+// and can act for you, so do not share it. It works once, for 15 minutes,
+// and until you ask for another one. It needs a session: an API token
+// cannot link an account. Takes no `Idempotency-Key`: the server does
+// not store the code, so it could not repeat the answer.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /slack_link_codes (the `CreateSlackLinkCode` operationId).
+func (c *ClientWithResponses) CreateSlackLinkCodeWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*CreateSlackLinkCodeResponse, error) {
+	rsp, err := c.CreateSlackLinkCode(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateSlackLinkCodeResponse(rsp)
 }
 
 // ListTeamsWithResponse List teams
@@ -23376,6 +23592,107 @@ func ParseChangePasswordResponse(rsp *http.Response) (*ChangePasswordResponse, e
 		response.Headers429 = &headers
 	case rsp.StatusCode == 503:
 		var headers ChangePasswordResponse503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseCreateSlackLinkCodeResponse parses an HTTP response from a CreateSlackLinkCodeWithResponse call
+func ParseCreateSlackLinkCodeResponse(rsp *http.Response) (*CreateSlackLinkCodeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateSlackLinkCodeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest SlackLinkCode
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest TooManyRequests
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 201:
+		var headers CreateSlackLinkCodeResponse201Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers201 = &headers
+	case rsp.StatusCode == 429:
+		var headers CreateSlackLinkCodeResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	case rsp.StatusCode == 503:
+		var headers CreateSlackLinkCodeResponse503Headers
 		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
 			var value int32
 			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {

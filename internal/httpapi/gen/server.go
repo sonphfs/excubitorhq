@@ -78,12 +78,15 @@ func (e ApiTokenCreateScope) Valid() bool {
 
 // Defines values for ChatChannelProvider.
 const (
+	ChatChannelProviderSlack    ChatChannelProvider = "slack"
 	ChatChannelProviderTelegram ChatChannelProvider = "telegram"
 )
 
 // Valid indicates whether the value is a known member of the ChatChannelProvider enum.
 func (e ChatChannelProvider) Valid() bool {
 	switch e {
+	case ChatChannelProviderSlack:
+		return true
 	case ChatChannelProviderTelegram:
 		return true
 	default:
@@ -93,12 +96,15 @@ func (e ChatChannelProvider) Valid() bool {
 
 // Defines values for ChatChannelCreateProvider.
 const (
+	ChatChannelCreateProviderSlack    ChatChannelCreateProvider = "slack"
 	ChatChannelCreateProviderTelegram ChatChannelCreateProvider = "telegram"
 )
 
 // Valid indicates whether the value is a known member of the ChatChannelCreateProvider enum.
 func (e ChatChannelCreateProvider) Valid() bool {
 	switch e {
+	case ChatChannelCreateProviderSlack:
+		return true
 	case ChatChannelCreateProviderTelegram:
 		return true
 	default:
@@ -108,12 +114,15 @@ func (e ChatChannelCreateProvider) Valid() bool {
 
 // Defines values for ConfigurationChatChannelProvider.
 const (
+	ConfigurationChatChannelProviderSlack    ConfigurationChatChannelProvider = "slack"
 	ConfigurationChatChannelProviderTelegram ConfigurationChatChannelProvider = "telegram"
 )
 
 // Valid indicates whether the value is a known member of the ConfigurationChatChannelProvider enum.
 func (e ConfigurationChatChannelProvider) Valid() bool {
 	switch e {
+	case ConfigurationChatChannelProviderSlack:
+		return true
 	case ConfigurationChatChannelProviderTelegram:
 		return true
 	default:
@@ -220,6 +229,7 @@ func (e ConfigurationUserRole) Valid() bool {
 // Defines values for ContactMethodType.
 const (
 	ContactMethodTypeEmail    ContactMethodType = "email"
+	ContactMethodTypeSlack    ContactMethodType = "slack"
 	ContactMethodTypeTelegram ContactMethodType = "telegram"
 )
 
@@ -227,6 +237,8 @@ const (
 func (e ContactMethodType) Valid() bool {
 	switch e {
 	case ContactMethodTypeEmail:
+		return true
+	case ContactMethodTypeSlack:
 		return true
 	case ContactMethodTypeTelegram:
 		return true
@@ -698,7 +710,7 @@ type ApiTokenList struct {
 type ChatChannel struct {
 	CreatedAt time.Time `json:"created_at"`
 
-	// ExternalChatId The identifier that the provider gives the chat. For Telegram digits, with a leading minus for a group.
+	// ExternalChatId The identifier that the provider gives the chat. For Telegram digits, with a leading minus for a group. For Slack the ID of the channel, such as C0123ABCD.
 	ExternalChatId string              `json:"external_chat_id"`
 	Id             openapi_types.UUID  `json:"id"`
 	Provider       ChatChannelProvider `json:"provider"`
@@ -713,7 +725,7 @@ type ChatChannelProvider string
 
 // ChatChannelCreate defines model for ChatChannelCreate.
 type ChatChannelCreate struct {
-	// ExternalChatId The identifier that the provider gives the chat. For Telegram digits, with a leading minus for a group.
+	// ExternalChatId The identifier that the provider gives the chat. For Telegram digits, with a leading minus for a group. For Slack the ID of the channel, such as C0123ABCD.
 	ExternalChatId string                    `json:"external_chat_id"`
 	Provider       ChatChannelCreateProvider `json:"provider"`
 
@@ -768,7 +780,7 @@ type ConfigurationChange struct {
 
 // ConfigurationChatChannel Recognized by the chat. Others refer to it by the title.
 type ConfigurationChatChannel struct {
-	// ChatId For Telegram digits, with a leading minus for a group.
+	// ChatId For Telegram digits, with a leading minus for a group. For Slack the ID of the channel, such as C0123ABCD.
 	ChatId   string                           `json:"chat_id"`
 	Provider ConfigurationChatChannelProvider `json:"provider"`
 	Title    string                           `json:"title"`
@@ -1028,7 +1040,7 @@ type ConfigurationWarning struct {
 // ContactMethod A way to reach a user. Only the user and admins may see it (task
 // EXC-228). Email does not count as a paging channel.
 type ContactMethod struct {
-	// Address The email address. Absent for Telegram.
+	// Address The email address. Absent for a chat account.
 	Address   *string            `json:"address,omitempty"`
 	CreatedAt time.Time          `json:"created_at"`
 	Id        openapi_types.UUID `json:"id"`
@@ -1732,6 +1744,15 @@ type Session struct {
 type SessionCreate struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
+}
+
+// SlackLinkCode defines model for SlackLinkCode.
+type SlackLinkCode struct {
+	Code string `json:"code"`
+
+	// Command Write this in any channel of Slack. Nobody else sees it.
+	Command   string    `json:"command"`
+	ExpiresAt time.Time `json:"expires_at"`
 }
 
 // Team defines model for Team.
@@ -2547,6 +2568,9 @@ type ServerInterface interface {
 	// ChangePassword Change your own password
 	// (POST /session/password)
 	ChangePassword(w http.ResponseWriter, r *http.Request)
+	// CreateSlackLinkCode Get a code that links your Slack account
+	// (POST /slack_link_codes)
+	CreateSlackLinkCode(w http.ResponseWriter, r *http.Request)
 	// ListTeams List teams
 	// (GET /teams)
 	ListTeams(w http.ResponseWriter, r *http.Request, params ListTeamsParams)
@@ -2882,6 +2906,12 @@ func (_ Unimplemented) CreateSession(w http.ResponseWriter, r *http.Request) {
 // ChangePassword Change your own password
 // (POST /session/password)
 func (_ Unimplemented) ChangePassword(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateSlackLinkCode Get a code that links your Slack account
+// (POST /slack_link_codes)
+func (_ Unimplemented) CreateSlackLinkCode(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -4611,6 +4641,20 @@ func (siw *ServerInterfaceWrapper) ChangePassword(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// CreateSlackLinkCode operation middleware
+func (siw *ServerInterfaceWrapper) CreateSlackLinkCode(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateSlackLinkCode(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListTeams operation middleware
 func (siw *ServerInterfaceWrapper) ListTeams(w http.ResponseWriter, r *http.Request) {
 
@@ -5453,6 +5497,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/telegram_link_codes", wrapper.CreateTelegramLinkCode)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/slack_link_codes", wrapper.CreateSlackLinkCode)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/teams/{team_id}/members", wrapper.ListTeamMembers)
@@ -12526,6 +12573,157 @@ func (response ChangePassword503ApplicationProblemPlusJSONResponse) VisitChangeP
 	return err
 }
 
+type CreateSlackLinkCodeRequestObject struct {
+}
+
+type CreateSlackLinkCodeResponseObject interface {
+	VisitCreateSlackLinkCodeResponse(w http.ResponseWriter) error
+}
+
+type CreateSlackLinkCode201ResponseHeaders struct {
+	CacheControl *string
+}
+
+type CreateSlackLinkCode201JSONResponse struct {
+	Body    SlackLinkCode
+	Headers CreateSlackLinkCode201ResponseHeaders
+}
+
+func (response CreateSlackLinkCode201JSONResponse) VisitCreateSlackLinkCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSlackLinkCode400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSlackLinkCode400ApplicationProblemPlusJSONResponse) VisitCreateSlackLinkCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSlackLinkCode401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSlackLinkCode401ApplicationProblemPlusJSONResponse) VisitCreateSlackLinkCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSlackLinkCode403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSlackLinkCode403ApplicationProblemPlusJSONResponse) VisitCreateSlackLinkCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSlackLinkCode409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSlackLinkCode409ApplicationProblemPlusJSONResponse) VisitCreateSlackLinkCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSlackLinkCode429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSlackLinkCode429ApplicationProblemPlusJSONResponse) VisitCreateSlackLinkCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int32"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSlackLinkCode503ApplicationProblemPlusJSONResponse struct {
+	ServiceUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSlackLinkCode503ApplicationProblemPlusJSONResponse) VisitCreateSlackLinkCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int32"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListTeamsRequestObject struct {
 	Params ListTeamsParams
 }
@@ -15178,6 +15376,9 @@ type StrictServerInterface interface {
 	// ChangePassword Change your own password
 	// (POST /session/password)
 	ChangePassword(ctx context.Context, request ChangePasswordRequestObject) (ChangePasswordResponseObject, error)
+	// CreateSlackLinkCode Get a code that links your Slack account
+	// (POST /slack_link_codes)
+	CreateSlackLinkCode(ctx context.Context, request CreateSlackLinkCodeRequestObject) (CreateSlackLinkCodeResponseObject, error)
 	// ListTeams List teams
 	// (GET /teams)
 	ListTeams(ctx context.Context, request ListTeamsRequestObject) (ListTeamsResponseObject, error)
@@ -16618,6 +16819,30 @@ func (sh *strictHandler) ChangePassword(w http.ResponseWriter, r *http.Request) 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ChangePasswordResponseObject); ok {
 		if err := validResponse.VisitChangePasswordResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateSlackLinkCode operation middleware
+func (sh *strictHandler) CreateSlackLinkCode(w http.ResponseWriter, r *http.Request) {
+	var request CreateSlackLinkCodeRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateSlackLinkCode(ctx, request.(CreateSlackLinkCodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateSlackLinkCode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateSlackLinkCodeResponseObject); ok {
+		if err := validResponse.VisitCreateSlackLinkCodeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

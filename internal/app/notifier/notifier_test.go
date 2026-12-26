@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sonphfs/excubitorhq/internal/app"
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/notify"
 	"github.com/sonphfs/excubitorhq/internal/platform/obs"
@@ -280,6 +281,50 @@ func TestStopWaitsForTheSendThatHasBegun(t *testing.T) {
 	}
 	if o.results["a"].status != "sent" {
 		t.Errorf("result = %+v, want sent", o.results["a"])
+	}
+}
+
+// oneByOne gives out the messages of Telegram, one for each question.
+type oneByOne struct{ *fakeOutbox }
+
+func (o oneByOne) ClaimNotifications(ctx context.Context, org, channel string, now time.Time, lease time.Duration, _ int32) ([]store.Notification, error) {
+	if channel != "telegram" {
+		return nil, nil
+	}
+	return o.fakeOutbox.ClaimNotifications(ctx, org, channel, now, lease, 1)
+}
+
+// While one channel works through a long outbox, the others have nothing to
+// do. That must not make the role look as if it did not work.
+func TestTheRoleIsReadyWithALongOutbox(t *testing.T) {
+	second, done := make(chan struct{}), make(chan struct{})
+	c := clock.NewFake(start)
+	o := &fakeOutbox{waiting: []store.Notification{{ID: "a", Attempt: 1}, {ID: "b", Attempt: 1}}}
+	for i := range o.waiting {
+		o.waiting[i].Slot = store.Slot{Channel: "telegram", Recipient: o.waiting[i].ID}
+	}
+	n := newNotifier(o, c, func(_ context.Context, m notify.Message) (string, error) {
+		if m.Recipient == "b" {
+			close(second)
+			<-done
+		}
+		return "id", nil
+	})
+	health := app.NewHealth([]app.Role{app.Notifier})
+	n.Outbox, n.Channels["email"], n.Status = oneByOne{o}, nil, health.Role(app.Notifier)
+	ctx, stop := context.WithCancel(t.Context())
+	var running sync.WaitGroup
+	running.Go(func() { _ = n.Run(ctx) })
+	defer func() { stop(); close(done); running.Wait() }()
+
+	<-second
+	c.BlockUntil(2) // the edits and the other channel
+	c.Advance(pollInterval)
+	c.BlockUntil(2)
+	answer := httptest.NewRecorder()
+	health.Ready(answer, httptest.NewRequestWithContext(t.Context(), "GET", "/readyz", nil))
+	if answer.Code != 200 {
+		t.Errorf("status %d, %s", answer.Code, answer.Body)
 	}
 }
 

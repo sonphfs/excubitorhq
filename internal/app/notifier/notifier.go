@@ -69,7 +69,9 @@ type Notifier struct {
 	Metrics        *obs.NotifierMetrics // may be nil
 	Hints          <-chan struct{}      // announces new notifications; nil to poll only
 	OrganizationID string
-	Channels       map[string]notify.Channel // by the name in notification.channel
+	// Channels has the channels by their name in notification.channel. One that
+	// is nil has no settings: its messages fail, instead of waiting unseen.
+	Channels map[string]notify.Channel
 	// Paces has the limit for one recipient of a channel; nil for no limit.
 	Paces map[string]func(recipient string) notify.Pace
 }
@@ -108,7 +110,7 @@ func (n *Notifier) runSends(ctx context.Context, channel string, hints <-chan st
 			if len(claimed) == 0 { // or the queues of all chats have to wait
 				return nil
 			}
-			n.Status.Set(true) // with a long outbox, this tick does not end soon
+			status.Set(true) // with a long outbox, this tick does not end soon
 			if now, err = n.Clock.Sync(ctx); err != nil {
 				return err
 			}
@@ -161,8 +163,8 @@ func (n *Notifier) send(ctx context.Context, item store.Notification) error {
 		logger.Warn("the send came too late for its lease; the notification stays in line")
 		return nil
 	}
-	channel, ok := n.Channels[item.Channel]
-	if ok {
+	channel := n.Channels[item.Channel]
+	if channel != nil {
 		id, err = channel.Send(ctx, notify.Message{Recipient: item.Recipient, Content: notify.Decode(item.Message), Buttons: buttons, Thread: item.GroupID})
 	} else {
 		err = errors.New("the channel is not configured in this process")
@@ -174,7 +176,7 @@ func (n *Notifier) send(ctx context.Context, item store.Notification) error {
 		logger.Error("the queue of the chat was not released", "error", failure.Error())
 	}
 	held := err != nil && notify.Advice(err).Held
-	if ok && !held && item.Attempt == 1 && !item.CausedAt.IsZero() {
+	if channel != nil && !held && item.Attempt == 1 && !item.CausedAt.IsZero() {
 		n.Metrics.FirstAttempt(obs.Channel(item.Channel), began.Sub(item.CausedAt))
 	}
 	now := n.Clock.Now()

@@ -47,7 +47,8 @@ type Engine struct {
 	Metrics        *obs.EngineMetrics // may be nil
 	Hints          <-chan struct{}    // announces new events; nil to poll only
 	OrganizationID string
-	ChatID         string // the Telegram chat for alerts without a policy, and for notices of a team without a shared channel
+	Channel        string // the type of the chat below; Telegram if empty
+	ChatID         string // the chat for alerts without a policy, and for notices of a team without a shared channel
 	EmailCopies    bool   // a page of a person also goes to their verified email addresses
 
 	// MaintainPartitions creates the partitions for the coming days and drops

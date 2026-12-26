@@ -124,6 +124,37 @@ func TestLoadWebhook(t *testing.T) {
 	}
 }
 
+func TestLoadSlack(t *testing.T) {
+	const bot, app1, secret = "xoxb-secret", "xapp-secret", "signing-secret"
+	for name, tt := range map[string]struct {
+		values map[string]string
+		roles  []app.Role
+		names  []string // of the variables in the error
+	}{
+		"Socket Mode":           {map[string]string{SlackBotToken: bot, SlackAppToken: app1, SlackChannelID: "C0123ABCD"}, app.AllRoles(), nil},
+		"HTTP":                  {map[string]string{SlackBotToken: bot, SlackSecret: secret, SlackChannelID: "C0123ABCD"}, app.AllRoles(), nil},
+		"Slack beside Telegram": {map[string]string{SlackBotToken: bot, SlackAppToken: app1, TelegramBotToken: "1:x", TelegramChatID: "42"}, app.AllRoles(), nil},
+		"only sending":          {map[string]string{SlackBotToken: bot}, []app.Role{app.Notifier}, nil},
+		"both ways":             {map[string]string{SlackBotToken: bot, SlackAppToken: app1, SlackSecret: secret}, []app.Role{app.API}, []string{SlackAppToken, SlackSecret}},
+		"no way to hear":        {map[string]string{SlackBotToken: bot}, []app.Role{app.API}, []string{SlackAppToken, SlackSecret}},
+		"no bot token":          {map[string]string{SlackAppToken: app1}, []app.Role{app.API}, []string{SlackBotToken}},
+		"the wrong tokens":      {map[string]string{SlackBotToken: app1, SlackAppToken: bot}, []app.Role{app.API}, []string{SlackBotToken, SlackAppToken}},
+		"the name of a channel": {map[string]string{SlackBotToken: bot, SlackAppToken: app1, SlackChannelID: "#secret"}, []app.Role{app.API}, []string{SlackChannelID}},
+		"a strange address":     {map[string]string{SlackAPI: "slack.example"}, []app.Role{app.API}, []string{SlackAPI}},
+	} {
+		tt.values[DatabaseURL], tt.values[MasterKey], tt.values[IngestToken] = "postgres://x", strings.Repeat("ab", 32), strings.Repeat("t", 32)
+		c, err := Load(from(tt.values), tt.roles)
+		if (err != nil) != (tt.names != nil) || c.SlackBotToken != tt.values[SlackBotToken] {
+			t.Errorf("%s: %+v, %v", name, c, err)
+		}
+		for _, variable := range tt.names {
+			if !strings.Contains(err.Error(), variable) || strings.Contains(err.Error(), "-secret") {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+	}
+}
+
 func TestLoadSMTP(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "password")
 	if err := os.WriteFile(file, []byte("from-a-file\n"), 0o600); err != nil {

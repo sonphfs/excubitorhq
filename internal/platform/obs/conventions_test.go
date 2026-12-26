@@ -23,7 +23,7 @@ import (
 var (
 	labels = map[string]string{ // label: allowed values, "" for build values
 		"source": "generic|alertmanager|grafana", "code": `\d{3}`, "reason": `[a-z_]+`, "result": `[a-z_]+`, "kind": `[a-z_]+`,
-		"state": "pending|sending|idle|in_use", "channel": "telegram|email", "pool": "ingest|engine|notifier|api",
+		"state": "pending|sending|idle|in_use", "channel": "telegram|slack|email", "pool": "ingest|engine|notifier|api",
 		"version": "", "go_version": "",
 	}
 	metricName = regexp.MustCompile(`^excubitor_(ingest|inbox|timer|outbox|notification|notifier|channel|chat|break_glass|db|build)_[a-z0-9_]+$`)
@@ -40,6 +40,7 @@ func allRoles(t *testing.T) *Metrics {
 	m.ChatRefusals()("not_linked")
 	m.ChatLease()(true)
 	m.SetBreakGlass(true)
+	m.SlackConnected()(true)
 	m.Ingest().Answered(SourceGeneric, 202, time.Millisecond)
 	m.Ingest().Rejected(RejectedTooLarge)
 	m.Ingest().Committed(1)
