@@ -48,6 +48,8 @@ archives:
         info: *file_info
       - src: THIRD_PARTY_LICENSES
         info: *file_info
+      - src: deploy/systemd/excubitor.service
+        info: *file_info
       - src: docs/opsgenie/capture.md
         info: *file_info
       - src: docs/opsgenie/convert.md
