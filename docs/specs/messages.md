@@ -147,13 +147,17 @@ Token rules:
 | What a token maps to | One alert group, one action and, for a snooze, one duration | Proposed |
 | What a token does not hold | No identifier of the group, the user or the organization can be read from it. The person is taken from `from.id` | Decided: ADR-0018 |
 | Reuse | A token is not consumed by a press: the state of the group decides whether the action is still valid | Proposed |
-| Expiry | Tokens of a group stop working when the group has been resolved for longer than the reopen window | Proposed |
+| Expiry | None: a button of a resolved group answers that the group is resolved, and works again if the group is reopened | Proposed |
 
-Proposed permission rule for M1a, which has 2 roles: a linked user may act on an alert group when the user is a member of the team that owns the service, or is an admin.
+Proposed permission rule for M1a, which has 2 roles: a linked user may act on an alert group when the user is a member of the team that owns the service, or is an admin. If the integration has no service, the team is that of its escalation policy. A user whom an escalation has paged for the group may act on it too, also without being a member of the team: whoever is woken must be able to answer.
+
+A refused press changes nothing. It is written to the log with the reason and the number of the Telegram account, and counted in `excubitor_chat_refused_actions_total`.
 
 ## A message after a button press
 
 After a successful action the first line and the button row change; the other lines stay. Every Telegram message of the alert group that still shows buttons is edited the same way, in private chats and in the shared channel, so that no chat keeps stale buttons. Edits go through the send queue of each chat and never go ahead of a page. A stale button that is pressed before its edit arrives gets the answer of the current state.
+
+Built so far (EXC-215): the buttons of the message in which somebody pressed change to those of the new state, at once and outside the send queue. The first line of that message, and all other messages of the group, stay as they are until their buttons are pressed.
 
 ### After an acknowledgement
 
@@ -342,5 +346,5 @@ Proposed length limits, counted in characters after escaping is accounted for:
 | Whether the answer to an unlinked user can open the bot through a deep link | Not assumed; to be checked | EXC-210 |
 | Whether the event counter in a sent message is refreshed while the group stays firing | No; it is refreshed only when the message is edited for a state change, to stay inside the rate limit | EXC-210 measures the rate limit |
 | Where a refused attempt is recorded | Log line and metric, not the event log of the alert group | EXC-215 |
-| Who may act on an alert group | Members of the owning team, and admins | EXC-228 |
+| Who may act on an alert group | Members of the owning team, people whom the group has paged, and admins | EXC-228 |
 | Slack messages and the action matrix per release | Not part of this page | EXC-315 (M1b) |

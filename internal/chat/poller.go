@@ -44,7 +44,7 @@ type Poller struct {
 	// Handle makes the changes that an update asks for in tx. The function
 	// it returns, or nil, runs after they are stored. That one can be lost,
 	// so it may only tell people what happened.
-	Handle func(ctx context.Context, tx *store.Store, m telegram.Message) (after func(context.Context) error, err error)
+	Handle func(ctx context.Context, tx *store.Store, u telegram.Update) (after func(context.Context) error, err error)
 
 	reader store.ChatReader
 	again  chan struct{}
@@ -98,9 +98,7 @@ func (p *Poller) handle(ctx context.Context, update telegram.Update) (bool, erro
 	var after func(context.Context) error
 	now := p.Clock.Now()
 	accepted, err := p.Store.AcceptChatUpdate(ctx, p.reader, update.ID, now, now.Add(leaseTime), func(tx *store.Store) (err error) {
-		if update.Message != nil {
-			after, err = p.Handle(ctx, tx, *update.Message)
-		}
+		after, err = p.Handle(ctx, tx, update)
 		return err
 	})
 	if err != nil || !accepted {

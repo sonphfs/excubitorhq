@@ -20,8 +20,18 @@ const (
 // Update is something that a person sent to the bot.
 type Update struct {
 	ID int64
-	// Message is nil for an update that is of no interest here.
+	// Both are nil for an update that is of no interest here.
 	Message *Message
+	Press   *Press
+}
+
+// Press is a person pressing a button.
+type Press struct {
+	ID        string // for Answer
+	From      int64  // what identifies the person
+	Data      string // of the button
+	ChatID    int64  // where the button is
+	MessageID int64  // 0 if Telegram does not tell
 }
 
 // Message is a text from a person.
@@ -64,7 +74,7 @@ func (c *Channel) Username(ctx context.Context) (string, error) {
 func (c *Channel) Updates(ctx context.Context, next int64) ([]Update, error) {
 	var raw []json.RawMessage
 	err := c.call(ctx, c.poller, "getUpdates", map[string]any{
-		"offset": next, "limit": maxUpdates, "timeout": int(pollWait.Seconds()), "allowed_updates": []string{"message"},
+		"offset": next, "limit": maxUpdates, "timeout": int(pollWait.Seconds()), "allowed_updates": []string{"message", "callback_query"},
 	}, &raw)
 	if err != nil {
 		return nil, err
@@ -99,9 +109,28 @@ func readUpdate(text []byte) (Update, error) {
 			} `json:"chat"`
 			Text string `json:"text"`
 		} `json:"message"`
+		Press *struct {
+			ID   string `json:"id"`
+			From struct {
+				ID int64 `json:"id"`
+			} `json:"from"`
+			Data    string `json:"data"`
+			Message struct {
+				ID   int64 `json:"message_id"`
+				Chat struct {
+					ID int64 `json:"id"`
+				} `json:"chat"`
+			} `json:"message"`
+		} `json:"callback_query"`
 	}
 	update := Update{ID: number.ID}
-	if json.Unmarshal(text, &u) == nil && u.Message != nil && u.Message.From != nil && !u.Message.From.IsBot {
+	if json.Unmarshal(text, &u) != nil {
+		return update, nil
+	}
+	if u.Press != nil {
+		update.Press = &Press{ID: u.Press.ID, From: u.Press.From.ID, Data: u.Press.Data, ChatID: u.Press.Message.Chat.ID, MessageID: u.Press.Message.ID}
+	}
+	if u.Message != nil && u.Message.From != nil && !u.Message.From.IsBot {
 		update.Message = &Message{From: u.Message.From.ID, Username: u.Message.From.Username, Private: u.Message.Chat.Type == "private", Text: u.Message.Text}
 	}
 	return update, nil

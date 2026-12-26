@@ -14,6 +14,13 @@ import (
 type Message struct {
 	Recipient string
 	Text      string
+	Buttons   [][]Button // rows below the text; a channel without buttons leaves them out
+}
+
+// Button is something to press below a message.
+type Button struct {
+	Label string
+	Data  string // comes back when somebody presses it
 }
 
 // Channel hands messages to a provider.

@@ -3,16 +3,27 @@
 package chat
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/sonphfs/excubitorhq/internal/clock"
+	"github.com/sonphfs/excubitorhq/internal/notify"
 	"github.com/sonphfs/excubitorhq/internal/notify/notifytest"
 	"github.com/sonphfs/excubitorhq/internal/notify/telegram"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
+
+// silent has no buttons to press.
+type silent struct{ *notifytest.Channel }
+
+func (silent) Answer(context.Context, string, string, bool) error { panic("nobody pressed a button") }
+
+func (silent) SetButtons(context.Context, int64, int64, [][]notify.Button) error {
+	panic("nobody pressed a button")
+}
 
 type botFixture struct {
 	store   *store.Store
@@ -26,7 +37,7 @@ func newBot(t *testing.T) *botFixture {
 	t.Helper()
 	f := &botFixture{store: newStore(t), clock: clock.NewFake(start)}
 	f.channel = notifytest.New(f.clock)
-	f.bot = &Bot{OrganizationID: store.Default.OrganizationID, Clock: f.clock, Channel: f.channel}
+	f.bot = &Bot{OrganizationID: store.Default.OrganizationID, Clock: f.clock, Telegram: silent{f.channel}}
 	f.ann = f.user(t, "Ann")
 	return f
 }
@@ -59,7 +70,7 @@ func (f *botFixture) send(t *testing.T, m telegram.Message) (recipient, text str
 func (f *botFixture) sendAtOnce(t *testing.T, m telegram.Message) (recipient, text string) {
 	t.Helper()
 	before := len(f.channel.Sent())
-	after, err := f.bot.Handle(t.Context(), f.store, m)
+	after, err := f.bot.Handle(t.Context(), f.store, telegram.Update{Message: &m})
 	if err != nil {
 		t.Fatal(err)
 	}

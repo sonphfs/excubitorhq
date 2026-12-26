@@ -39,10 +39,10 @@ type record struct {
 	texts []string
 }
 
-func (r *record) handle(_ context.Context, _ *store.Store, m telegram.Message) (func(context.Context) error, error) {
+func (r *record) handle(_ context.Context, _ *store.Store, u telegram.Update) (func(context.Context) error, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.texts = append(r.texts, m.Text)
+	r.texts = append(r.texts, u.Message.Text)
 	return nil, nil
 }
 
@@ -184,15 +184,15 @@ func TestAnUpdateThatFailsIsTriedAgain(t *testing.T) {
 	var got record
 	p := newPoller(t, s, c, source(func(next int64) ([]telegram.Update, error) { return updates(max(next, 10)), nil }), &got)
 	handle, broken := p.Handle, errors.New("broken")
-	p.Handle = func(context.Context, *store.Store, telegram.Message) (func(context.Context) error, error) {
+	p.Handle = func(context.Context, *store.Store, telegram.Update) (func(context.Context) error, error) {
 		return nil, broken
 	}
 	if err := p.tick(t.Context(), start); !errors.Is(err, broken) {
 		t.Fatalf("error %v", err)
 	}
 	// An answer that does not arrive changes nothing: the work is done.
-	p.Handle = func(ctx context.Context, tx *store.Store, m telegram.Message) (func(context.Context) error, error) {
-		_, _ = handle(ctx, tx, m)
+	p.Handle = func(ctx context.Context, tx *store.Store, u telegram.Update) (func(context.Context) error, error) {
+		_, _ = handle(ctx, tx, u)
 		return func(context.Context) error { return broken }, nil
 	}
 	for range 2 {

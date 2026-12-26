@@ -58,7 +58,11 @@ SET status = 'sending', attempt_count = n.attempt_count + 1,
 FROM due
 WHERE n.organization_id = $1 AND n.id = due.id
 RETURNING n.id, n.channel, n.recipient, n.message, n.attempt_count,
-    (n.escalation_run_id IS NOT NULL AND n.alert_group_id IS NOT NULL)::boolean AS is_page
+    (n.escalation_run_id IS NOT NULL AND n.alert_group_id IS NOT NULL)::boolean AS is_page,
+    coalesce(n.alert_group_id::text, (
+        SELECT r.alert_group_id::text FROM escalation_run AS r
+        WHERE r.organization_id = n.organization_id AND r.id = n.escalation_run_id
+    ), '')::text AS group_id
 `
 
 type ClaimNotificationsParams struct {
@@ -76,6 +80,7 @@ type ClaimNotificationsRow struct {
 	Message      string
 	AttemptCount int32
 	IsPage       bool
+	GroupID      string
 }
 
 // Takes the notifications that are due, and those whose sender disappeared:
@@ -102,6 +107,7 @@ func (q *Queries) ClaimNotifications(ctx context.Context, arg ClaimNotifications
 			&i.Message,
 			&i.AttemptCount,
 			&i.IsPage,
+			&i.GroupID,
 		); err != nil {
 			return nil, err
 		}

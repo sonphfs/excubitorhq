@@ -19,8 +19,10 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/app/config"
 	"github.com/sonphfs/excubitorhq/internal/app/ingest"
 	"github.com/sonphfs/excubitorhq/internal/clock"
+	"github.com/sonphfs/excubitorhq/internal/escalation"
 	"github.com/sonphfs/excubitorhq/internal/notify/telegram/faketelegram"
 	"github.com/sonphfs/excubitorhq/internal/platform/db/dbtest"
+	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
 // asProgram makes the test binary behave like excubitor, so that a test can
@@ -185,7 +187,7 @@ func TestAnAlertReachesTelegram(t *testing.T) {
 	s.sendAlert(t, `{"title":"Disk is full"}`)
 
 	got := waitForMessages(t, fake, 2) // the first try fails
-	if got[0].Status != http.StatusBadGateway || got[1].Status != http.StatusOK || !strings.Contains(string(got[1].Body), "Disk is full") {
+	if got[0].Status != http.StatusBadGateway || got[1].Status != http.StatusOK || !strings.Contains(string(got[1].Body), "Disk is full") || !strings.Contains(string(got[1].Body), "callback_data") {
 		t.Errorf("requests = %+v", got)
 	}
 
@@ -332,4 +334,70 @@ func TestTheServerDropsOldPartitions(t *testing.T) {
 		_, body := get(t, "http://"+s.internal+"/metrics")
 		return count() == 9 && strings.Contains(body, "excubitor_inbox_partition_missing 0\n") && strings.Contains(body, "excubitor_inbox_overdue_partitions 0\n")
 	})
+}
+
+// EXC-215 on the real program: a press of Ack stops the escalation within 5
+// seconds, and names the person.
+func TestAnAckThroughTelegram(t *testing.T) {
+	t.Parallel()
+	fake, telegramURL := startTelegram(t)
+	databaseURL := dbtest.New(t)
+	server := startServer(t, databaseURL, telegramURL, "ingest,engine,notifier,api")
+	pool := dbtest.Open(t, databaseURL)
+	s, system, org := store.New(pool), clock.NewSystem(), store.Default.OrganizationID
+	now := system.Now()
+
+	user, err := s.CreateUser(t.Context(), org, store.User{Email: "ann@example.com", Name: "Ann", Role: "user", TimeZone: "UTC"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := s.CreateLinkCode(t.Context(), org, user.ID, "telegram", now, now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake.Write(5, "ann", code)
+	waitForMessages(t, fake, 1)
+	team, err := s.CreateTeam(t.Context(), org, "Core", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := s.CreatePolicy(t.Context(), org, store.Policy{TeamID: team.ID, Name: "P", Policy: escalation.Policy{
+		Steps: []escalation.Step{{Kind: escalation.User, TargetID: user.ID, Wait: time.Minute}},
+	}}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), "UPDATE integration SET escalation_policy_id = $1", policy.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	server.sendAlert(t, `{"title":"Disk is full"}`)
+	page := waitForMessages(t, fake, 2)[1]
+	var body struct {
+		ChatID string `json:"chat_id"`
+		Markup struct {
+			Rows [][]struct {
+				Data string `json:"callback_data"`
+			} `json:"inline_keyboard"`
+		} `json:"reply_markup"`
+	}
+	if err := json.Unmarshal(page.Body, &body); err != nil || body.ChatID != "5" || len(body.Markup.Rows) != 1 {
+		t.Fatalf("page %s, %v", page.Body, err)
+	}
+
+	pressed := system.Now()
+	fake.Press(5, 5, 2, body.Markup.Rows[0][0].Data)
+	var status, by string
+	waitUntil(t, "the group is acknowledged", func() bool {
+		err := pool.QueryRow(t.Context(), `SELECT g.status, coalesce(u.name, '') FROM alert_group AS g LEFT JOIN users AS u ON u.id = g.acknowledged_by_user_id
+			WHERE NOT EXISTS (SELECT FROM alert_group_timer WHERE kind = 'escalation_step' AND executed_at IS NULL)`).Scan(&status, &by)
+		return err == nil && status == "acknowledged"
+	})
+	if took := system.Now().Sub(pressed); took > 5*time.Second || by != "Ann" {
+		t.Errorf("acknowledged by %q after %s", by, took)
+	}
+	answers := waitForMessages(t, fake, 4)[2:]
+	if answers[0].Method != "answerCallbackQuery" || !strings.Contains(string(answers[0].Body), "Acknowledged.") || answers[1].Method != "editMessageReplyMarkup" || answers[1].Status != http.StatusOK {
+		t.Errorf("answers %+v", answers)
+	}
 }

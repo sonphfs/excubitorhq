@@ -232,6 +232,26 @@ func TestPeopleWhoCannotBePaged(t *testing.T) {
 	}
 }
 
+// Every message of an alert group names it, so that it gets buttons.
+func TestMessagesNameTheirGroup(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t, 0, "eve", "dan")
+	o.receive(t, 0, "a firing") // pages dan, and tells the team about eve
+	exec(t, o.pool, "UPDATE integration SET escalation_policy_id = NULL")
+	o.receive(t, 0, "b firing") // goes to the chat of the server
+	got, err := o.ClaimNotifications(t.Context(), org, minute(1), time.Minute, 10)
+	if err != nil || len(got) != 3 {
+		t.Fatalf("%d messages, %v; want 3", len(got), err)
+	}
+	groups := map[string]int{}
+	for _, n := range got {
+		groups[n.GroupID]++
+	}
+	if len(groups) != 2 || groups[""] != 0 {
+		t.Errorf("messages by group: %v", groups)
+	}
+}
+
 // E02: the schedule has not begun.
 func TestNobodyIsOnCall(t *testing.T) {
 	t.Parallel()

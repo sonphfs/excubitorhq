@@ -22,6 +22,7 @@ type Notification struct {
 	Attempt   int    // 1 for the first try
 	Lease     string // proves the claim to MarkSent and the others
 	IsPage    bool   // of an escalation: ask CancelUnwanted before the send
+	GroupID   string // the alert group that it is about; may be empty
 }
 
 // ClaimNotifications takes up to limit notifications that are due, and those
@@ -38,7 +39,7 @@ func (s *Store) ClaimNotifications(ctx context.Context, organizationID string, n
 	for i, row := range rows {
 		claimed[i] = Notification{
 			ID: row.ID, Channel: row.Channel, Recipient: row.Recipient, Message: row.Message,
-			Attempt: int(row.AttemptCount), Lease: owner, IsPage: row.IsPage,
+			Attempt: int(row.AttemptCount), Lease: owner, IsPage: row.IsPage, GroupID: row.GroupID,
 		}
 	}
 	return claimed, nil
@@ -49,7 +50,8 @@ var ErrLeaseLost = errors.New("the lease on the notification was lost")
 
 // CancelUnwanted drops a page and returns true if nobody needs it any more:
 // somebody has acknowledged, snoozed or resolved the alert group since the
-// step came due, or the person has unlinked the account. Call it right before the send.
+// step came due, or the person has unlinked the account. Call it right
+// before the send.
 func (s *Store) CancelUnwanted(ctx context.Context, organizationID string, n Notification) (bool, error) {
 	if !n.IsPage {
 		return false, nil

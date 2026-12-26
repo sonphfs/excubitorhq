@@ -58,7 +58,7 @@ func Contract(t *testing.T, create func(t *testing.T) Provider) {
 		if err != nil || id == "" {
 			t.Fatalf("id %q, error %v", id, err)
 		}
-		if got := p.Delivered(); len(got) != 1 || got[0] != message {
+		if got := p.Delivered(); len(got) != 1 || got[0].Recipient != message.Recipient || got[0].Text != message.Text {
 			t.Errorf("delivered %+v, want %+v", got, message)
 		}
 	})

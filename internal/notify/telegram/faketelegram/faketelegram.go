@@ -7,6 +7,7 @@ package faketelegram
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/sonphfs/excubitorhq/internal/clock"
 )
@@ -75,6 +77,7 @@ func New(c clock.Clock) *Server {
 	s.mux.HandleFunc("DELETE /_control/requests", s.reset)
 	s.mux.HandleFunc("POST /_control/faults", s.addFault)
 	s.mux.HandleFunc("POST /_control/messages", s.addMessage)
+	s.mux.HandleFunc("POST /_control/presses", s.addPress)
 	s.mux.HandleFunc("POST /{bot}/getUpdates", s.getUpdates)
 	s.mux.HandleFunc("POST /{bot}/{method}", s.call)
 	return s
@@ -108,6 +111,14 @@ func (s *Server) Write(from int64, username, text string) {
 	s.Update(map[string]any{"message": map[string]any{
 		"message_id": 1, "date": s.clock.Now().Unix(), "from": person, "text": text,
 		"chat": map[string]any{"id": from, "type": "private"},
+	}})
+}
+
+// Press presses a button of a message, as the person with this ID.
+func (s *Server) Press(from, chatID, messageID int64, data string) {
+	s.Update(map[string]any{"callback_query": map[string]any{
+		"id": "press-" + rand.Text(), "from": map[string]any{"id": from, "is_bot": false, "first_name": "Somebody"}, "data": data,
+		"message": map[string]any{"message_id": messageID, "chat": map[string]any{"id": chatID}},
 	}})
 }
 
@@ -231,6 +242,23 @@ func (s *Server) addMessage(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (s *Server) addPress(w http.ResponseWriter, r *http.Request) {
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	var p struct {
+		From      int64  `json:"from"`
+		ChatID    int64  `json:"chat_id"`
+		MessageID int64  `json:"message_id"`
+		Data      string `json:"data"`
+	}
+	if err := decoder.Decode(&p); err != nil || p.From <= 0 || p.Data == "" {
+		http.Error(w, "from must be a positive number, and data not empty", http.StatusBadRequest)
+		return
+	}
+	s.Press(p.From, p.ChatID, p.MessageID, p.Data)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) nextFault() Fault {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -253,12 +281,16 @@ func (s *Server) answer(method string, body []byte, now time.Time, fault Fault) 
 		var m struct {
 			ChatID any    `json:"chat_id"`
 			Text   string `json:"text"`
+			Markup markup `json:"reply_markup"`
 		}
 		if json.Unmarshal(body, &m) != nil || m.ChatID == nil {
 			return failure(http.StatusBadRequest, "Bad Request: chat_id is empty", 0)
 		}
 		if m.Text == "" {
 			return failure(http.StatusBadRequest, "Bad Request: message text is empty", 0)
+		}
+		if !m.Markup.valid() {
+			return failure(http.StatusBadRequest, "Bad Request: BUTTON_DATA_INVALID", 0)
 		}
 		s.mu.Lock()
 		s.lastID++
@@ -267,9 +299,50 @@ func (s *Server) answer(method string, body []byte, now time.Time, fault Fault) 
 		return success(map[string]any{
 			"message_id": id, "date": now.Unix(), "chat": map[string]any{"id": m.ChatID, "type": "private"}, "text": m.Text,
 		})
+	case "answerCallbackQuery":
+		var m struct {
+			ID   string `json:"callback_query_id"`
+			Text string `json:"text"`
+		}
+		if json.Unmarshal(body, &m) != nil || m.ID == "" || utf8.RuneCountInString(m.Text) > 200 {
+			return failure(http.StatusBadRequest, "Bad Request: query is too old and response timeout expired or query ID is invalid", 0)
+		}
+		return success(true)
+	case "editMessageReplyMarkup":
+		var m struct {
+			ChatID    int64  `json:"chat_id"`
+			MessageID int    `json:"message_id"`
+			Markup    markup `json:"reply_markup"`
+		}
+		s.mu.Lock()
+		last := s.lastID
+		s.mu.Unlock()
+		if json.Unmarshal(body, &m) != nil || m.ChatID == 0 || m.MessageID < 1 || m.MessageID > last || !m.Markup.valid() {
+			return failure(http.StatusBadRequest, "Bad Request: message to edit not found", 0)
+		}
+		return success(map[string]any{"message_id": m.MessageID})
 	default:
 		return failure(http.StatusNotFound, "Not Found", 0)
 	}
+}
+
+type markup struct {
+	Rows [][]struct {
+		Text string `json:"text"`
+		Data string `json:"callback_data"`
+	} `json:"inline_keyboard"`
+}
+
+// valid checks the limits of the Bot API.
+func (m markup) valid() bool {
+	for _, row := range m.Rows {
+		for _, b := range row {
+			if b.Text == "" || b.Data == "" || len(b.Data) > 64 {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func success(result any) (int, any) {

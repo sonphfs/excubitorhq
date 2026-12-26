@@ -62,7 +62,7 @@ var (
 		"state": "pending|sending|idle|in_use", "channel": "telegram|email", "pool": "ingest|engine|notifier|api",
 		"version": "", "go_version": "",
 	}
-	metricName = regexp.MustCompile(`^excubitor_(ingest|inbox|timer|outbox|notification|notifier|channel|db|build)_[a-z0-9_]+$`)
+	metricName = regexp.MustCompile(`^excubitor_(ingest|inbox|timer|outbox|notification|notifier|channel|chat|db|build)_[a-z0-9_]+$`)
 	bucketSets = [][]float64{
 		{0.005, 0.01, 0.025, 0.05, 0.1, 0.2, 0.5, 1, 2.5, 5},
 		{0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 90, 120, 300, 600},
@@ -80,6 +80,7 @@ func TestMetricsFollowTheConventions(t *testing.T) {
 	}
 	m.SetPartitions(false, 0)
 	m.SetPartitions(true, 2)
+	m.ChatActionRefused("not_linked")
 	families, err := m.registry.Gather()
 	if err != nil {
 		t.Fatal(err)
@@ -115,8 +116,8 @@ func TestMetricsFollowTheConventions(t *testing.T) {
 			}
 		}
 	}
-	if checked != 4 {
-		t.Errorf("%d metrics of the project, want 4", checked)
+	if checked != 5 {
+		t.Errorf("%d metrics of the project, want 5", checked)
 	}
 
 	body := scrape(m)
