@@ -1,6 +1,6 @@
 # Import from another on-call system
 
-This page specifies what every importer has in common: the command, what one run does, the rules that turn a schedule of another system into one of this project, and the report. The fields of each source are on their own pages: [Opsgenie](import-opsgenie.md) (EXC-341) and Grafana OnCall (EXC-340). It is the basis of EXC-342, EXC-343 and EXC-344.
+This page specifies what every importer has in common: the command, what one run does, the rules that turn a schedule of another system into one of this project, and the report. The fields of each source are on their own pages: [Opsgenie](import-opsgenie.md) (EXC-341) and [Grafana OnCall](import-grafana-oncall.md) (EXC-340). It is the basis of EXC-342, EXC-343 and EXC-344.
 
 > **Status: Proposed, 2026-12-26.** Nothing on this page is implemented yet. What the [backlog](../backlog.md) demands is marked "Decided"; the project owner has not approved the rest. No design partner team has provided a configuration, so nothing here was checked against a real one.
 
