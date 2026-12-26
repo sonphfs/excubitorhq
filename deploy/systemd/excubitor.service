@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The server as a service of systemd. Copy it to /etc/systemd/system/. Guide:
+# https://github.com/sonphfs/excubitorhq/blob/main/docs/install.md
+[Unit]
+Description=Excubitor on-call and paging server
+Documentation=https://github.com/sonphfs/excubitorhq
+Wants=network-online.target
+After=network-online.target postgresql.service
+# Never give up: a server that pages people has to come back by itself.
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+ExecStart=/usr/local/bin/excubitor serve
+# Settings and secrets. systemd reads the file as root, so nobody else needs to.
+EnvironmentFile=/etc/excubitor/excubitor.env
+Restart=always
+RestartSec=5s
+# Exit code 2: a setting is missing or wrong. A restart does not help.
+RestartPreventExitStatus=2
+# The server finishes what it has begun within about 30 seconds.
+TimeoutStopSec=35s
+MemoryMax=512M
+# Below MemoryMax, so that Go frees memory before Linux kills the server.
+Environment=GOMEMLIMIT=450MiB
+TasksMax=200
+
+# The server writes no file and needs no right of root.
+DynamicUser=yes
+CapabilityBoundingSet=
+DevicePolicy=closed
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

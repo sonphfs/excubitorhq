@@ -3,7 +3,7 @@
 # One server with its database. "excubitor init" writes this file next to a
 # file .env, which holds the secrets and settings of the installation.
 #   Start or change:  docker compose up --detach --wait
-#   Guide:            https://github.com/sonphfs/excubitorhq/blob/main/docs/running.md
+#   Guide:            https://github.com/sonphfs/excubitorhq/blob/main/docs/install.md
 name: excubitor
 
 # What a break-in through one of the programs could use, and what they do not

@@ -35,7 +35,7 @@ LDFLAGS := -s -w \
 	-X $(PKG)/internal/version.Commit=$(COMMIT) \
 	-X $(PKG)/internal/version.Date=$(DATE)
 
-.PHONY: all generate generate-check lint lint-test check deps-check third-party-licenses dev-up dev-sample dev-logs dev-test dev-down dev-reset test build image image-check image-scan compose-test actionlint govulncheck osv-scan secret-scan release-snapshot
+.PHONY: all generate generate-check lint lint-test check deps-check third-party-licenses dev-up dev-sample dev-logs dev-test dev-down dev-reset test build image image-check image-scan compose-test systemd-test actionlint govulncheck osv-scan secret-scan release-snapshot
 
 all: lint test build
 
@@ -123,6 +123,12 @@ image-scan:
 compose-test:
 	docker build --file cmd/fake-telegram/Dockerfile --tag excubitor-fake-telegram:local .
 	./tools/compose/test.sh $(IMAGE) excubitor-fake-telegram:local
+
+# Install the binary with systemd, and send an alert. This changes the machine:
+# for CI or a virtual machine only. Needs root and a PostgreSQL that runs.
+systemd-test: build
+	CGO_ENABLED=0 $(GO) build -trimpath -o $(BIN_DIR)/fake-telegram ./cmd/fake-telegram
+	sudo ./tools/systemd/test.sh $(BINARY) $(BIN_DIR)/fake-telegram
 
 actionlint:
 	$(GO) run $(ACTIONLINT)

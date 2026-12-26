@@ -2,25 +2,7 @@
 
 > **Early development version.** Without further setup, every new alert, and its end, becomes one Telegram message to one fixed chat. Teams, schedules and escalation policies can be created through the REST API. People who have linked their Telegram account can be paged, and can acknowledge, snooze and resolve an alert with the buttons below its message. This has been tested against a fake Telegram only. Do not rely on it to wake anyone.
 
-## With Docker Compose
-
-The image has a command that writes everything an installation needs. Run it in an empty directory:
-
-```sh
-docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/work" ghcr.io/sonphfs/excubitorhq:<version> init
-```
-
-It writes `compose.yaml`, and `.env` with a new encryption key and random passwords. It never changes a file that exists. Fill in the two Telegram lines of `.env`, then start the server with its database:
-
-```sh
-docker compose up --detach --wait
-```
-
-> There is no released image yet. `make image` builds one from the source as `excubitor:local`; use that name for the image, and add `-image excubitor:local` after `init`.
-
-The containers run without root rights, without Linux capabilities and with a read-only file system. The database has no published port and sits in a network of its own that only the server shares.
-
-Keep a copy of `EXCUBITOR_MASTER_KEY` apart from the backups of the database. The server may use 512 MB of memory and PostgreSQL 1 GB; both limits are a proposal that no load test has confirmed.
+To set up a server, with Docker Compose or as a service of systemd, follow [Install Excubitor](install.md). This page is the reference for the settings and for what the server does.
 
 ## Settings
 
@@ -53,7 +35,7 @@ The server reads environment variables. `excubitor serve -h` lists them too.
 | `EXCUBITOR_LOG_LEVEL` | `serve` | `debug`, `info` (default), `warn` or `error` |
 | `EXCUBITOR_LOG_FORMAT` | `serve` | `json` (default) or `text` |
 
-The server speaks plain HTTP. Put a reverse proxy with TLS in front of it before a token crosses a network.
+The server speaks plain HTTP. Put a [reverse proxy with TLS](install.md#let-other-machines-reach-it) in front of it before a token crosses a network.
 
 ## The master key
 
