@@ -8,6 +8,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/sonphfs/excubitorhq/internal/apiclient"
 	"github.com/sonphfs/excubitorhq/internal/platform/token"
@@ -41,7 +44,7 @@ func TestAnAPITokenFromCreationToRevocation(t *testing.T) {
 	}
 	listed := must(c.ListApiTokensWithResponse(ctx, nil))
 	want := []apiclient.ApiToken{
-		{Id: created.Id, Name: created.Name, Prefix: created.Prefix, CreatedAt: at}, {Id: spare.Id, Name: spare.Name, Prefix: spare.Prefix, CreatedAt: at},
+		{Id: created.Id, Name: created.Name, Scope: "write", Prefix: created.Prefix, CreatedAt: at, LastUsedAt: ptr(at)}, {Id: spare.Id, Name: spare.Name, Scope: "write", Prefix: spare.Prefix, CreatedAt: at},
 	}
 	slices.SortFunc(want, func(a, b apiclient.ApiToken) int { return strings.Compare(a.Id.String(), b.Id.String()) })
 	same(t, "listed", listed.JSON200.Items, want)
@@ -110,4 +113,82 @@ func TestWhatIsNoAPIToken(t *testing.T) {
 	}
 	_ = answer.Body.Close()
 	same(t, "a token in the URL", answer.StatusCode, 401)
+}
+
+// AC-N8-13.
+func TestTheScopeAndTheEndOfAToken(t *testing.T) {
+	t.Parallel()
+	f := newSignIn(t)
+	ctx := t.Context()
+	cookie, csrf := f.signIn(t, password)
+	ann := f.with(t, "Cookie", cookie, "X-CSRF-Token", csrf)
+	end := at.Add(time.Hour)
+	personal := must(ann.CreateApiTokenWithResponse(ctx, apiclient.ApiTokenCreate{Name: "report", Scope: ptr(apiclient.ApiTokenCreateScopeRead), ExpiresAt: &end})).JSON201
+	service := must(ann.CreateServiceTokenWithResponse(ctx, apiclient.ServiceTokenCreate{Name: "deploy", Role: "admin", ExpiresAt: &end})).JSON201
+	if personal == nil || service == nil || personal.Scope != "read" || service.Scope != "write" || !personal.ExpiresAt.Equal(end) || !service.ExpiresAt.Equal(end) {
+		t.Fatalf("created %+v and %+v", personal, service)
+	}
+	reads, writes := f.with(t, "Authorization", "Bearer "+personal.Token), f.with(t, "Authorization", "Bearer "+service.Token)
+
+	same(t, "a read-only token reads", must(reads.ListTeamsWithResponse(ctx, nil)).StatusCode(), 200)
+	before := f.read("SELECT count(*)::text FROM audit_log")
+	wantCode(t, "a read-only token creates", create(t, reads, "Core", nil).ApplicationproblemJSON403, "read_only_token")
+	wantCode(t, "a read-only token removes itself", must(reads.DeleteApiTokenWithResponse(ctx, personal.Id)).ApplicationproblemJSON403, "read_only_token")
+	same(t, "a read-only token tests a mapping", must(reads.TestMappingWithResponse(ctx, apiclient.MappingTest{MappingExpression: "Alert{title: payload.title}", Payload: `{"title": "x"}`})).StatusCode(), 200)
+	same(t, "the audit records after that", f.read("SELECT count(*)::text FROM audit_log"), before)
+
+	// A repeat finds its first answer without a user, too.
+	key := ptr("once")
+	team := create(t, writes, "Core", key).JSON201
+	if again := create(t, writes, "Core", key).JSON201; team == nil || again == nil || again.Id != team.Id {
+		t.Errorf("a service token creates %+v, and again %+v", team, again)
+	}
+	same(t, "who has created it", f.read("SELECT actor || ' ' || api_token_id FROM audit_log WHERE action = 'createTeam'"), "service "+service.Id.String())
+	wantCode(t, "a token from a service token", must(writes.CreateServiceTokenWithResponse(ctx, apiclient.ServiceTokenCreate{Name: "x", Role: "user"})).ApplicationproblemJSON403, "session_required")
+	wantCode(t, "the personal tokens of a service", must(writes.ListApiTokensWithResponse(ctx, nil)).ApplicationproblemJSON403, "user_required")
+
+	// The last use is kept to the minute.
+	lastUse := func() time.Time {
+		t.Helper()
+		items := must(ann.ListServiceTokensWithResponse(ctx, nil)).JSON200.Items
+		if len(items) != 1 || items[0].Role != "admin" || items[0].LastUsedAt == nil {
+			t.Fatalf("the service tokens: %+v", items)
+		}
+		return items[0].LastUsedAt.UTC()
+	}
+	same(t, "the first use", lastUse(), at)
+	f.clock.Advance(59 * time.Second)
+	must(writes.ListTeamsWithResponse(ctx, nil))
+	same(t, "a use in the same minute", lastUse(), at)
+	f.clock.Advance(time.Second)
+	must(writes.ListTeamsWithResponse(ctx, nil))
+	same(t, "a use one minute later", lastUse(), at.Add(time.Minute))
+
+	f.clock.Advance(time.Hour - time.Minute - time.Microsecond)
+	same(t, "just before the end", must(reads.ListTeamsWithResponse(ctx, nil)).StatusCode(), 200)
+	f.clock.Advance(time.Microsecond)
+	for what, c := range map[string]*apiclient.ClientWithResponses{"a personal token": reads, "a service token": writes} {
+		wantCode(t, what+" at its end", must(c.ListTeamsWithResponse(ctx, nil)).ApplicationproblemJSON401, "unauthenticated")
+	}
+}
+
+func TestAServiceTokenHasARole(t *testing.T) {
+	t.Parallel()
+	f := newSignIn(t)
+	ctx := t.Context()
+	cookie, csrf := f.signIn(t, password)
+	ann := f.with(t, "Cookie", cookie, "X-CSRF-Token", csrf)
+	created := must(ann.CreateServiceTokenWithResponse(ctx, apiclient.ServiceTokenCreate{Name: "board", Role: "user"})).JSON201
+	c := f.with(t, "Authorization", "Bearer "+created.Token)
+	wantCode(t, "a user creates a team", create(t, c, "Core", nil).ApplicationproblemJSON403, "forbidden")
+	wantCode(t, "a user reads the addresses of ann", must(c.ListContactMethodsWithResponse(ctx, uuid.MustParse(f.admin.ID), nil)).ApplicationproblemJSON403, "forbidden")
+	wantCode(t, "a user lists service tokens", must(c.ListServiceTokensWithResponse(ctx, nil)).ApplicationproblemJSON403, "forbidden")
+
+	same(t, "revoke", must(ann.DeleteServiceTokenWithResponse(ctx, created.Id)).StatusCode(), 204)
+	wantCode(t, "the next request", must(c.ListTeamsWithResponse(ctx, nil)).ApplicationproblemJSON401, "unauthenticated")
+	wantCode(t, "a second revocation", must(ann.DeleteServiceTokenWithResponse(ctx, created.Id)).ApplicationproblemJSON404, "not_found")
+
+	past := at
+	wrong := must(ann.CreateServiceTokenWithResponse(ctx, apiclient.ServiceTokenCreate{Name: " ", Role: "owner", Scope: ptr(apiclient.ServiceTokenCreateScope("all")), ExpiresAt: &past}))
+	same(t, "mistakes", pointers(wrong.ApplicationproblemJSON422), "/expires_at /name /role /scope")
 }

@@ -35,7 +35,7 @@ var ownTransaction = map[string]bool{
 // auditedValues lists the fields of a body whose value goes into the audit
 // record. Of all others it names the field only, so a new field cannot leak
 // a secret.
-var auditedValues = []string{"role"}
+var auditedValues = []string{"role", "scope"}
 
 // entry is the audit record of the request that runs.
 type entry struct {
@@ -75,7 +75,9 @@ func (a *api) audit(next gen.StrictHandlerFunc, operation string) gen.StrictHand
 		e.record.Address, _ = ctx.Value(addressKey).(string)
 		if caller, ok := ctx.Value(callerKey).(Caller); ok {
 			e.record.OrganizationID, e.record.APITokenID = caller.OrganizationID, caller.apiToken
-			e.by(caller.UserID)
+			if e.record.Actor = store.ActorService; caller.UserID != "" {
+				e.by(caller.UserID)
+			}
 		}
 		ctx = context.WithValue(ctx, entryKey, e)
 		if ownTransaction[operation] {

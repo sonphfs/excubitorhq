@@ -171,6 +171,10 @@ func (i *installation) newToken(t *testing.T, name, role string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The first use is written down. That is no change by the command.
+	if _, err := i.store.UserOfAPIToken(t.Context(), token, noon); err != nil {
+		t.Fatal(err)
+	}
 	return token
 }
 

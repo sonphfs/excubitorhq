@@ -71,6 +71,11 @@ func TestEveryOperationAsksThePolicy(t *testing.T) {
 	}
 	admin, user := tokenOf(f.admin.ID), tokenOf(bob.ID)
 
+	serviceToken, _, err := f.store.AddAPIToken(t.Context(), store.Default.OrganizationID, store.APIToken{Role: auth.Admin, Name: "x", Scope: store.ScopeWrite}, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	// call returns the status and the code of the problem, if it is one.
 	call := func(method, path, token string) (int, string) {
 		t.Helper()
@@ -128,6 +133,10 @@ func TestEveryOperationAsksThePolicy(t *testing.T) {
 			}
 			if _, code := call(method, target, admin); code == "forbidden" {
 				t.Errorf("%s as an admin is forbidden", id)
+			}
+			// A service token belongs to nobody. No operation may stumble over that.
+			if status, code := call(method, target, serviceToken); code == "forbidden" || status >= 500 {
+				t.Errorf("%s as a service that is an admin: %d %s", id, status, code)
 			}
 		}
 	}

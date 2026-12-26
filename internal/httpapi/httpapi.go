@@ -6,6 +6,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -31,12 +32,16 @@ const (
 // Caller is who sends a request.
 type Caller struct {
 	OrganizationID string
-	UserID         string
+	UserID         string // empty for a service token
 	Role           string // auth.Admin or auth.User
 
 	session  string // the value of the cookie, if the request has one
 	apiToken string // the ID of the API token, if the request has one
+	scope    string // of that token
 }
+
+// id identifies the caller within the organization.
+func (c Caller) id() string { return cmp.Or(c.UserID, c.apiToken) }
 
 // Config holds what the API needs. Every field except Audit, Telegram and
 // Proxies is required.
@@ -126,7 +131,7 @@ func (a *api) admit(next http.Handler) http.Handler {
 				a.fail(w, r, err)
 				return
 			}
-			if err != nil || caller.OrganizationID == "" || caller.UserID == "" {
+			if err != nil || caller.OrganizationID == "" || caller.id() == "" {
 				write(w, newProblem(ctx, http.StatusUnauthorized, "unauthenticated", "Sign in, or send a valid API token."))
 				return
 			}
@@ -196,7 +201,7 @@ func once[T any](ctx context.Context, a *api, key *string, operation, resource s
 	}
 	caller := callerOf(ctx)
 	answer, err := a.Store.Once(ctx, store.IdempotentRequest{
-		OrganizationID: caller.OrganizationID, UserID: caller.UserID, Key: *key, Hash: sha256.Sum256(request),
+		OrganizationID: caller.OrganizationID, UserID: caller.id(), Key: *key, Hash: sha256.Sum256(request),
 	}, a.Clock.Now(), func(tx *store.Store) ([]byte, error) {
 		ran = true
 		result, err := do(tx)

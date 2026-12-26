@@ -82,6 +82,8 @@ curl -s http://127.0.0.1:8082/v1/api_tokens -H 'Cookie: <from Set-Cookie>' -H 'X
 curl -s http://127.0.0.1:8082/v1/integrations -H "Authorization: Bearer $EXCUBITOR_API_TOKEN"
 ```
 
+The token can do what you can do. Add `"scope": "read"` for one that can only read, and `"expires_at": "2027-06-30T00:00:00Z"` for one that ends. For a machine, an admin creates a service token under `/v1/service_tokens` with a `role` as well. It belongs to nobody and stays when its creator leaves. Lists show when each token was last used.
+
 Before another machine reaches the API, put a proxy with TLS in front of it. The proxy sends the paths under `/v1/ingest/` to `EXCUBITOR_LISTEN_ADDRESS` and all others to `EXCUBITOR_API_ADDRESS`. A browser sends the session cookie over HTTPS only. There is no web UI yet.
 
 ## The audit log

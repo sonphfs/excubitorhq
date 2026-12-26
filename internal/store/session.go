@@ -11,12 +11,13 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/store/gen"
 )
 
-// Identity is a user that a session or a token stands for.
+// Identity is what a session or a token stands for.
 type Identity struct {
 	OrganizationID string
-	UserID         string
+	UserID         string // empty for a service token
 	Role           string // admin or user
 	APITokenID     string // empty for a session
+	Scope          string // of the token; empty for a session
 }
 
 // CreateAdmin stores a new admin who can sign in, and the organization if it

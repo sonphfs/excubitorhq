@@ -40,11 +40,11 @@ func Authenticate(s *store.Store, c clock.Clock) func(*http.Request) (Caller, er
 			if !found || !strings.HasPrefix(raw, token.API) {
 				return Caller{}, errUnauthenticated
 			}
-			who, err := s.UserOfAPIToken(r.Context(), raw)
+			who, err := s.UserOfAPIToken(r.Context(), raw, c.Now())
 			if errors.Is(err, store.ErrNotFound) {
 				return Caller{}, errUnauthenticated
 			}
-			return Caller{OrganizationID: who.OrganizationID, UserID: who.UserID, Role: who.Role, apiToken: who.APITokenID}, err
+			return Caller{OrganizationID: who.OrganizationID, UserID: who.UserID, Role: who.Role, apiToken: who.APITokenID, scope: who.Scope}, err
 		}
 		cookie, err := r.Cookie(sessionCookie)
 		if err != nil {

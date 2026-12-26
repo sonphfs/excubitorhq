@@ -16,6 +16,42 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for ApiTokenScope.
+const (
+	ApiTokenScopeRead  ApiTokenScope = "read"
+	ApiTokenScopeWrite ApiTokenScope = "write"
+)
+
+// Valid indicates whether the value is a known member of the ApiTokenScope enum.
+func (e ApiTokenScope) Valid() bool {
+	switch e {
+	case ApiTokenScopeRead:
+		return true
+	case ApiTokenScopeWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ApiTokenCreateScope.
+const (
+	ApiTokenCreateScopeRead  ApiTokenCreateScope = "read"
+	ApiTokenCreateScopeWrite ApiTokenCreateScope = "write"
+)
+
+// Valid indicates whether the value is a known member of the ApiTokenCreateScope enum.
+func (e ApiTokenCreateScope) Valid() bool {
+	switch e {
+	case ApiTokenCreateScopeRead:
+		return true
+	case ApiTokenCreateScopeWrite:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ChatChannelProvider.
 const (
 	ChatChannelProviderTelegram ChatChannelProvider = "telegram"
@@ -211,6 +247,60 @@ func (e EscalationStepTargetType) Valid() bool {
 	}
 }
 
+// Defines values for NewApiTokenScope.
+const (
+	NewApiTokenScopeRead  NewApiTokenScope = "read"
+	NewApiTokenScopeWrite NewApiTokenScope = "write"
+)
+
+// Valid indicates whether the value is a known member of the NewApiTokenScope enum.
+func (e NewApiTokenScope) Valid() bool {
+	switch e {
+	case NewApiTokenScopeRead:
+		return true
+	case NewApiTokenScopeWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NewServiceTokenRole.
+const (
+	NewServiceTokenRoleAdmin NewServiceTokenRole = "admin"
+	NewServiceTokenRoleUser  NewServiceTokenRole = "user"
+)
+
+// Valid indicates whether the value is a known member of the NewServiceTokenRole enum.
+func (e NewServiceTokenRole) Valid() bool {
+	switch e {
+	case NewServiceTokenRoleAdmin:
+		return true
+	case NewServiceTokenRoleUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NewServiceTokenScope.
+const (
+	NewServiceTokenScopeRead  NewServiceTokenScope = "read"
+	NewServiceTokenScopeWrite NewServiceTokenScope = "write"
+)
+
+// Valid indicates whether the value is a known member of the NewServiceTokenScope enum.
+func (e NewServiceTokenScope) Valid() bool {
+	switch e {
+	case NewServiceTokenScopeRead:
+		return true
+	case NewServiceTokenScopeWrite:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for NormalizedAlertSeverity.
 const (
 	Critical NormalizedAlertSeverity = "critical"
@@ -316,6 +406,78 @@ func (e RotationType) Valid() bool {
 	}
 }
 
+// Defines values for ServiceTokenRole.
+const (
+	ServiceTokenRoleAdmin ServiceTokenRole = "admin"
+	ServiceTokenRoleUser  ServiceTokenRole = "user"
+)
+
+// Valid indicates whether the value is a known member of the ServiceTokenRole enum.
+func (e ServiceTokenRole) Valid() bool {
+	switch e {
+	case ServiceTokenRoleAdmin:
+		return true
+	case ServiceTokenRoleUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ServiceTokenScope.
+const (
+	ServiceTokenScopeRead  ServiceTokenScope = "read"
+	ServiceTokenScopeWrite ServiceTokenScope = "write"
+)
+
+// Valid indicates whether the value is a known member of the ServiceTokenScope enum.
+func (e ServiceTokenScope) Valid() bool {
+	switch e {
+	case ServiceTokenScopeRead:
+		return true
+	case ServiceTokenScopeWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ServiceTokenCreateRole.
+const (
+	ServiceTokenCreateRoleAdmin ServiceTokenCreateRole = "admin"
+	ServiceTokenCreateRoleUser  ServiceTokenCreateRole = "user"
+)
+
+// Valid indicates whether the value is a known member of the ServiceTokenCreateRole enum.
+func (e ServiceTokenCreateRole) Valid() bool {
+	switch e {
+	case ServiceTokenCreateRoleAdmin:
+		return true
+	case ServiceTokenCreateRoleUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ServiceTokenCreateScope.
+const (
+	ServiceTokenCreateScopeRead  ServiceTokenCreateScope = "read"
+	ServiceTokenCreateScopeWrite ServiceTokenCreateScope = "write"
+)
+
+// Valid indicates whether the value is a known member of the ServiceTokenCreateScope enum.
+func (e ServiceTokenCreateScope) Valid() bool {
+	switch e {
+	case ServiceTokenCreateScopeRead:
+		return true
+	case ServiceTokenCreateScopeWrite:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TeamMemberRole.
 const (
 	TeamMemberRoleManager TeamMemberRole = "manager"
@@ -408,19 +570,40 @@ func (e UserUpdateRole) Valid() bool {
 
 // ApiToken defines model for ApiToken.
 type ApiToken struct {
-	CreatedAt time.Time          `json:"created_at"`
+	CreatedAt time.Time `json:"created_at"`
+
+	// ExpiresAt From then on the token is refused. Absent if it has no end.
+	ExpiresAt *time.Time         `json:"expires_at,omitempty"`
 	Id        openapi_types.UUID `json:"id"`
-	Name      string             `json:"name"`
+
+	// LastUsedAt To the minute. Absent if nobody has used it.
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	Name       string     `json:"name"`
 
 	// Prefix How the token begins, to tell tokens apart.
 	Prefix string `json:"prefix"`
+
+	// Scope With read, every change is refused with 403. With write, the token can also read.
+	Scope ApiTokenScope `json:"scope"`
 }
+
+// ApiTokenScope With read, every change is refused with 403. With write, the token can also read.
+type ApiTokenScope string
 
 // ApiTokenCreate defines model for ApiTokenCreate.
 type ApiTokenCreate struct {
+	// ExpiresAt From then on the token is refused. Must be in the future. Without it, the token has no end.
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+
 	// Name What the token is for. At most 80 characters.
 	Name string `json:"name"`
+
+	// Scope With read, every change is refused with 403. The default is write.
+	Scope *ApiTokenCreateScope `json:"scope,omitempty"`
 }
+
+// ApiTokenCreateScope With read, every change is refused with 403. The default is write.
+type ApiTokenCreateScope string
 
 // ApiTokenList defines model for ApiTokenList.
 type ApiTokenList struct {
@@ -995,16 +1178,25 @@ type MappingTestResult struct {
 
 // NewApiToken defines model for NewApiToken.
 type NewApiToken struct {
-	CreatedAt time.Time          `json:"created_at"`
+	CreatedAt time.Time `json:"created_at"`
+
+	// ExpiresAt From then on the token is refused. Absent if it has no end.
+	ExpiresAt *time.Time         `json:"expires_at,omitempty"`
 	Id        openapi_types.UUID `json:"id"`
 	Name      string             `json:"name"`
 
 	// Prefix How the token begins, to tell tokens apart.
 	Prefix string `json:"prefix"`
 
+	// Scope With read, every change is refused with 403. With write, the token can also read.
+	Scope NewApiTokenScope `json:"scope"`
+
 	// Token Send it as `Authorization: Bearer <token>`.
 	Token string `json:"token"`
 }
+
+// NewApiTokenScope With read, every change is refused with 403. With write, the token can also read.
+type NewApiTokenScope string
 
 // NewIntegrationToken defines model for NewIntegrationToken.
 type NewIntegrationToken struct {
@@ -1020,6 +1212,34 @@ type NewIntegrationToken struct {
 	// Token The secret that the source sends.
 	Token string `json:"token"`
 }
+
+// NewServiceToken defines model for NewServiceToken.
+type NewServiceToken struct {
+	CreatedAt time.Time `json:"created_at"`
+
+	// ExpiresAt From then on the token is refused. Absent if it has no end.
+	ExpiresAt *time.Time         `json:"expires_at,omitempty"`
+	Id        openapi_types.UUID `json:"id"`
+	Name      string             `json:"name"`
+
+	// Prefix How the token begins, to tell tokens apart.
+	Prefix string `json:"prefix"`
+
+	// Role What the token may do, like the role of a user.
+	Role NewServiceTokenRole `json:"role"`
+
+	// Scope With read, every change is refused with 403. With write, the token can also read.
+	Scope NewServiceTokenScope `json:"scope"`
+
+	// Token Send it as `Authorization: Bearer <token>`.
+	Token string `json:"token"`
+}
+
+// NewServiceTokenRole What the token may do, like the role of a user.
+type NewServiceTokenRole string
+
+// NewServiceTokenScope With read, every change is refused with 403. With write, the token can also read.
+type NewServiceTokenScope string
 
 // NormalizedAlert defines model for NormalizedAlert.
 type NormalizedAlert struct {
@@ -1307,6 +1527,63 @@ type ServiceList struct {
 	NextCursor *string `json:"next_cursor,omitempty"`
 }
 
+// ServiceToken defines model for ServiceToken.
+type ServiceToken struct {
+	CreatedAt time.Time `json:"created_at"`
+
+	// ExpiresAt From then on the token is refused. Absent if it has no end.
+	ExpiresAt *time.Time         `json:"expires_at,omitempty"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// LastUsedAt To the minute. Absent if nobody has used it.
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	Name       string     `json:"name"`
+
+	// Prefix How the token begins, to tell tokens apart.
+	Prefix string `json:"prefix"`
+
+	// Role What the token may do, like the role of a user.
+	Role ServiceTokenRole `json:"role"`
+
+	// Scope With read, every change is refused with 403. With write, the token can also read.
+	Scope ServiceTokenScope `json:"scope"`
+}
+
+// ServiceTokenRole What the token may do, like the role of a user.
+type ServiceTokenRole string
+
+// ServiceTokenScope With read, every change is refused with 403. With write, the token can also read.
+type ServiceTokenScope string
+
+// ServiceTokenCreate defines model for ServiceTokenCreate.
+type ServiceTokenCreate struct {
+	// ExpiresAt From then on the token is refused. Must be in the future. Without it, the token has no end.
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+
+	// Name What the token is for. At most 80 characters.
+	Name string `json:"name"`
+
+	// Role What the token may do, like the role of a user.
+	Role ServiceTokenCreateRole `json:"role"`
+
+	// Scope With read, every change is refused with 403. The default is write.
+	Scope *ServiceTokenCreateScope `json:"scope,omitempty"`
+}
+
+// ServiceTokenCreateRole What the token may do, like the role of a user.
+type ServiceTokenCreateRole string
+
+// ServiceTokenCreateScope With read, every change is refused with 403. The default is write.
+type ServiceTokenCreateScope string
+
+// ServiceTokenList defines model for ServiceTokenList.
+type ServiceTokenList struct {
+	Items []ServiceToken `json:"items"`
+
+	// NextCursor Pass it as `cursor` to get the next page. Absent on the last page.
+	NextCursor *string `json:"next_cursor,omitempty"`
+}
+
 // ServiceUpdate defines model for ServiceUpdate.
 type ServiceUpdate struct {
 	// Name Unique within the organization.
@@ -1584,6 +1861,9 @@ type ScheduleId = openapi_types.UUID
 // ServiceId defines model for ServiceId.
 type ServiceId = openapi_types.UUID
 
+// ServiceTokenId defines model for ServiceTokenId.
+type ServiceTokenId = openapi_types.UUID
+
 // TeamId defines model for TeamId.
 type TeamId = openapi_types.UUID
 
@@ -1797,6 +2077,16 @@ type CreateOverrideParams struct {
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
+// ListServiceTokensParams defines parameters for ListServiceTokens.
+type ListServiceTokensParams struct {
+	// Cursor Opaque position returned as `next_cursor` by the previous page. Omit
+	// it to get the first page. A client must not build or change a cursor.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Maximum number of items in the page. The default and the maximum are proposals.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // ListServicesParams defines parameters for ListServices.
 type ListServicesParams struct {
 	// Cursor Opaque position returned as `next_cursor` by the previous page. Omit
@@ -1956,6 +2246,9 @@ type UpdateScheduleJSONRequestBody = ScheduleUpdate
 // CreateOverrideJSONRequestBody defines body for CreateOverride for application/json ContentType.
 type CreateOverrideJSONRequestBody = OverrideCreate
 
+// CreateServiceTokenJSONRequestBody defines body for CreateServiceToken for application/json ContentType.
+type CreateServiceTokenJSONRequestBody = ServiceTokenCreate
+
 // CreateServiceJSONRequestBody defines body for CreateService for application/json ContentType.
 type CreateServiceJSONRequestBody = ServiceCreate
 
@@ -2090,6 +2383,15 @@ type ServerInterface interface {
 	// DeleteOverride Delete an override
 	// (DELETE /schedules/{schedule_id}/overrides/{override_id})
 	DeleteOverride(w http.ResponseWriter, r *http.Request, scheduleId ScheduleId, overrideId OverrideId)
+	// ListServiceTokens List the service tokens
+	// (GET /service_tokens)
+	ListServiceTokens(w http.ResponseWriter, r *http.Request, params ListServiceTokensParams)
+	// CreateServiceToken Create a token for a service
+	// (POST /service_tokens)
+	CreateServiceToken(w http.ResponseWriter, r *http.Request)
+	// DeleteServiceToken Revoke a service token
+	// (DELETE /service_tokens/{service_token_id})
+	DeleteServiceToken(w http.ResponseWriter, r *http.Request, serviceTokenId ServiceTokenId)
 	// ListServices List services
 	// (GET /services)
 	ListServices(w http.ResponseWriter, r *http.Request, params ListServicesParams)
@@ -2374,6 +2676,24 @@ func (_ Unimplemented) CreateOverride(w http.ResponseWriter, r *http.Request, sc
 // DeleteOverride Delete an override
 // (DELETE /schedules/{schedule_id}/overrides/{override_id})
 func (_ Unimplemented) DeleteOverride(w http.ResponseWriter, r *http.Request, scheduleId ScheduleId, overrideId OverrideId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListServiceTokens List the service tokens
+// (GET /service_tokens)
+func (_ Unimplemented) ListServiceTokens(w http.ResponseWriter, r *http.Request, params ListServiceTokensParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateServiceToken Create a token for a service
+// (POST /service_tokens)
+func (_ Unimplemented) CreateServiceToken(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteServiceToken Revoke a service token
+// (DELETE /service_tokens/{service_token_id})
+func (_ Unimplemented) DeleteServiceToken(w http.ResponseWriter, r *http.Request, serviceTokenId ServiceTokenId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3800,6 +4120,92 @@ func (siw *ServerInterfaceWrapper) DeleteOverride(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// ListServiceTokens operation middleware
+func (siw *ServerInterfaceWrapper) ListServiceTokens(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListServiceTokensParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListServiceTokens(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateServiceToken operation middleware
+func (siw *ServerInterfaceWrapper) CreateServiceToken(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateServiceToken(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteServiceToken operation middleware
+func (siw *ServerInterfaceWrapper) DeleteServiceToken(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "service_token_id" -------------
+	var serviceTokenId ServiceTokenId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "service_token_id", chi.URLParam(r, "service_token_id"), &serviceTokenId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "service_token_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteServiceToken(w, r, serviceTokenId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListServices operation middleware
 func (siw *ServerInterfaceWrapper) ListServices(w http.ResponseWriter, r *http.Request) {
 
@@ -4836,6 +5242,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/api_tokens/{api_token_id}", wrapper.DeleteApiToken)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/service_tokens", wrapper.ListServiceTokens)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/service_tokens", wrapper.CreateServiceToken)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/service_tokens/{service_token_id}", wrapper.DeleteServiceToken)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/teams", wrapper.ListTeams)
@@ -10036,6 +10451,424 @@ func (response DeleteOverride503ApplicationProblemPlusJSONResponse) VisitDeleteO
 	return err
 }
 
+type ListServiceTokensRequestObject struct {
+	Params ListServiceTokensParams
+}
+
+type ListServiceTokensResponseObject interface {
+	VisitListServiceTokensResponse(w http.ResponseWriter) error
+}
+
+type ListServiceTokens200JSONResponse ServiceTokenList
+
+func (response ListServiceTokens200JSONResponse) VisitListServiceTokensResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListServiceTokens400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListServiceTokens400ApplicationProblemPlusJSONResponse) VisitListServiceTokensResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListServiceTokens401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListServiceTokens401ApplicationProblemPlusJSONResponse) VisitListServiceTokensResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListServiceTokens403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ListServiceTokens403ApplicationProblemPlusJSONResponse) VisitListServiceTokensResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListServiceTokens429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response ListServiceTokens429ApplicationProblemPlusJSONResponse) VisitListServiceTokensResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int32"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListServiceTokens503ApplicationProblemPlusJSONResponse struct {
+	ServiceUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response ListServiceTokens503ApplicationProblemPlusJSONResponse) VisitListServiceTokensResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int32"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateServiceTokenRequestObject struct {
+	Body *CreateServiceTokenJSONRequestBody
+}
+
+type CreateServiceTokenResponseObject interface {
+	VisitCreateServiceTokenResponse(w http.ResponseWriter) error
+}
+
+type CreateServiceToken201ResponseHeaders struct {
+	CacheControl *string
+}
+
+type CreateServiceToken201JSONResponse struct {
+	Body    NewServiceToken
+	Headers CreateServiceToken201ResponseHeaders
+}
+
+func (response CreateServiceToken201JSONResponse) VisitCreateServiceTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateServiceToken400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response CreateServiceToken400ApplicationProblemPlusJSONResponse) VisitCreateServiceTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateServiceToken401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateServiceToken401ApplicationProblemPlusJSONResponse) VisitCreateServiceTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateServiceToken403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response CreateServiceToken403ApplicationProblemPlusJSONResponse) VisitCreateServiceTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateServiceToken413ApplicationProblemPlusJSONResponse struct {
+	ContentTooLargeApplicationProblemPlusJSONResponse
+}
+
+func (response CreateServiceToken413ApplicationProblemPlusJSONResponse) VisitCreateServiceTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ContentTooLargeApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateServiceToken422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableContentApplicationProblemPlusJSONResponse
+}
+
+func (response CreateServiceToken422ApplicationProblemPlusJSONResponse) VisitCreateServiceTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableContentApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateServiceToken429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response CreateServiceToken429ApplicationProblemPlusJSONResponse) VisitCreateServiceTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int32"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateServiceToken503ApplicationProblemPlusJSONResponse struct {
+	ServiceUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response CreateServiceToken503ApplicationProblemPlusJSONResponse) VisitCreateServiceTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int32"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteServiceTokenRequestObject struct {
+	ServiceTokenId ServiceTokenId `json:"service_token_id"`
+}
+
+type DeleteServiceTokenResponseObject interface {
+	VisitDeleteServiceTokenResponse(w http.ResponseWriter) error
+}
+
+type DeleteServiceToken204Response struct {
+}
+
+func (response DeleteServiceToken204Response) VisitDeleteServiceTokenResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteServiceToken400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteServiceToken400ApplicationProblemPlusJSONResponse) VisitDeleteServiceTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteServiceToken401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteServiceToken401ApplicationProblemPlusJSONResponse) VisitDeleteServiceTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteServiceToken403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteServiceToken403ApplicationProblemPlusJSONResponse) VisitDeleteServiceTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteServiceToken404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteServiceToken404ApplicationProblemPlusJSONResponse) VisitDeleteServiceTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteServiceToken429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteServiceToken429ApplicationProblemPlusJSONResponse) VisitDeleteServiceTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int32"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteServiceToken503ApplicationProblemPlusJSONResponse struct {
+	ServiceUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteServiceToken503ApplicationProblemPlusJSONResponse) VisitDeleteServiceTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int32"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListServicesRequestObject struct {
 	Params ListServicesParams
 }
@@ -13974,6 +14807,15 @@ type StrictServerInterface interface {
 	// DeleteOverride Delete an override
 	// (DELETE /schedules/{schedule_id}/overrides/{override_id})
 	DeleteOverride(ctx context.Context, request DeleteOverrideRequestObject) (DeleteOverrideResponseObject, error)
+	// ListServiceTokens List the service tokens
+	// (GET /service_tokens)
+	ListServiceTokens(ctx context.Context, request ListServiceTokensRequestObject) (ListServiceTokensResponseObject, error)
+	// CreateServiceToken Create a token for a service
+	// (POST /service_tokens)
+	CreateServiceToken(ctx context.Context, request CreateServiceTokenRequestObject) (CreateServiceTokenResponseObject, error)
+	// DeleteServiceToken Revoke a service token
+	// (DELETE /service_tokens/{service_token_id})
+	DeleteServiceToken(ctx context.Context, request DeleteServiceTokenRequestObject) (DeleteServiceTokenResponseObject, error)
 	// ListServices List services
 	// (GET /services)
 	ListServices(ctx context.Context, request ListServicesRequestObject) (ListServicesResponseObject, error)
@@ -15070,6 +15912,89 @@ func (sh *strictHandler) DeleteOverride(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeleteOverrideResponseObject); ok {
 		if err := validResponse.VisitDeleteOverrideResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListServiceTokens operation middleware
+func (sh *strictHandler) ListServiceTokens(w http.ResponseWriter, r *http.Request, params ListServiceTokensParams) {
+	var request ListServiceTokensRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListServiceTokens(ctx, request.(ListServiceTokensRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListServiceTokens")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListServiceTokensResponseObject); ok {
+		if err := validResponse.VisitListServiceTokensResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateServiceToken operation middleware
+func (sh *strictHandler) CreateServiceToken(w http.ResponseWriter, r *http.Request) {
+	var request CreateServiceTokenRequestObject
+
+	var body CreateServiceTokenJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateServiceToken(ctx, request.(CreateServiceTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateServiceToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateServiceTokenResponseObject); ok {
+		if err := validResponse.VisitCreateServiceTokenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteServiceToken operation middleware
+func (sh *strictHandler) DeleteServiceToken(w http.ResponseWriter, r *http.Request, serviceTokenId ServiceTokenId) {
+	var request DeleteServiceTokenRequestObject
+
+	request.ServiceTokenId = serviceTokenId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteServiceToken(ctx, request.(DeleteServiceTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteServiceToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteServiceTokenResponseObject); ok {
+		if err := validResponse.VisitDeleteServiceTokenResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
