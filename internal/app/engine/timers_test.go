@@ -101,7 +101,7 @@ func timers(t *testing.T, kinds ...string) (databaseURL string, s *store.Store, 
 	}
 }
 
-// The acceptance test of EXC-190: a replica dies in the middle of a tick.
+// The acceptance test of EXC-190, and E35: a replica dies in the middle of a tick.
 func TestAnotherReplicaTakesTheTimerOfADeadOne(t *testing.T) {
 	t.Parallel()
 	databaseURL, s, states := timers(t, "acknowledgement_expiry")

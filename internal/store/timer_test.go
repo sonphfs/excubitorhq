@@ -143,7 +143,7 @@ func TestATimerAndItsWorkAreOneChange(t *testing.T) {
 	}
 }
 
-// Somebody acknowledges an alert at the moment when its timer falls due.
+// E15: somebody acknowledges an alert at the moment when its timer falls due.
 // Either the timer comes first or it never runs, and nobody waits in a
 // circle.
 func TestCancelAgainstExecute(t *testing.T) {

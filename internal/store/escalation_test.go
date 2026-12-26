@@ -210,7 +210,7 @@ func TestTheRightPersonAtTheRightMinute(t *testing.T) {
 	}
 }
 
-// E02 to E06 and E13. A person without a channel does not cost a minute.
+// E03 to E06 and E13. A person without a channel does not cost a minute.
 func TestPeopleWhoCannotBePaged(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -221,11 +221,15 @@ func TestPeopleWhoCannotBePaged(t *testing.T) {
 		{"E03 first", []string{"eve", "dan"}, []string{"0 dan page 1.2", "0 shared skipped 1.1 eve[eve]", "2 shared unclaimed"}},
 		{"E03 later", []string{"dan", "eve", "ann"}, []string{"0 dan page 1.1", "1 ann page 1.3", "1 shared skipped 1.2 eve[eve]", "4 shared unclaimed"}},
 		{"E04 and E06", []string{"team"}, []string{"0 dan page 1.1", "0 shared skipped 1.1 Core[eve]", "1 shared unclaimed"}},
+		{"E05", []string{"team", "ann"}, []string{"0 ann page 1.2", "0 shared skipped 1.1 Core[dan eve]", "2 shared unclaimed"}},
 		{"E13", []string{"eve", "eve"}, []string{"0 shared unclaimed 1.1 eve[eve] 1.2 eve[eve]"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			o := newOffice(t, 0, tt.steps...)
+			if tt.name == "E05" {
+				exec(t, o.pool, "UPDATE contact_method SET verified_at = NULL WHERE user_id = $1", o.ids["dan"])
+			}
 			o.receive(t, 0, "a firing")
 			o.pass(t, 0, 10)
 			o.want(t, tt.want...)
@@ -422,6 +426,20 @@ func TestAResolveEndsTheRunAndAReopenStartsANewOne(t *testing.T) {
 	o.want(t, "0 ann page 1.1", "0.5 shared a resolved", "3 ann page 1.1", "4 bob page 1.2")
 	if got := o.one(t, runs); got != "resolved, active" {
 		t.Error(got)
+	}
+}
+
+// E32: the group stays closed, and a new one pages from the first step.
+func TestAFiringEventAfterTheReopenWindow(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t, 0, "ann", "bob")
+	o.receive(t, 0, "a firing")
+	o.receive(t, 0.5, "a resolved")
+	o.receive(t, 5.5, "a firing")
+	o.pass(t, 5.5, 6.5)
+	o.want(t, "0 ann page 1.1", "0.5 shared a resolved", "5.5 ann page 1.1", "6.5 bob page 1.2")
+	if got := o.one(t, "SELECT string_agg(status, ', ' ORDER BY first_event_at) FROM alert_group"); got != "resolved, firing" {
+		t.Errorf("groups %s", got)
 	}
 }
 

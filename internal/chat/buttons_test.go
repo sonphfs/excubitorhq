@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -212,7 +213,7 @@ func TestPressesThatAreRefused(t *testing.T) {
 	}
 }
 
-// AC-N9-05 and AC-N9-06, E14, E16, E20 to E22.
+// AC-N9-05 and AC-N9-06, E14, E16, E18, E20 to E22.
 func TestAnAlertFromAckToResolve(t *testing.T) {
 	t.Parallel()
 	s := newScene(t)
@@ -265,6 +266,34 @@ func TestASnooze(t *testing.T) {
 	s.want(t, 5, "Back", "", "Resolve")
 	if got := s.state(t); got.Status != "snoozed" || !got.SnoozedUntil.Equal(s.Clock.Now().Add(time.Hour)) {
 		t.Errorf("the group is %+v", got)
+	}
+}
+
+// E36: Telegram delivers a press again. The second one finds the new state and
+// moves nothing, least of all the end of a snooze.
+func TestAPressThatArrivesTwice(t *testing.T) {
+	t.Parallel()
+	for _, label := range []string{"Ack", "1 hour", "Resolve"} {
+		t.Run(label, func(t *testing.T) {
+			t.Parallel()
+			s := newScene(t)
+			if label == "1 hour" {
+				s.press(t, 5, "Snooze")
+			}
+			first, _ := s.press(t, 5, label)
+			after := s.state(t)
+			if after.Status == "firing" {
+				t.Fatalf("the first press did nothing: %q", first)
+			}
+			s.Clock.Advance(time.Second)
+			second, _ := s.press(t, 5, label)
+			if got := s.state(t); !reflect.DeepEqual(got, after) {
+				t.Errorf("the group was %+v, and is %+v", after, got)
+			}
+			if second == first {
+				t.Errorf("both presses are told %q", second)
+			}
+		})
 	}
 }
 

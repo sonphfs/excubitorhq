@@ -57,7 +57,8 @@ func groups(t *testing.T, pool *pgxpool.Pool) (string, string) {
 	return all, messages
 }
 
-// The table of ADR-0007, one case per cell and per side of a limit.
+// The table of ADR-0007, one case per cell and per side of a limit. Of the
+// escalation decision table: E27 to E29, E31 and E32.
 func TestAlertGroups(t *testing.T) {
 	t.Parallel()
 	type event struct {
@@ -123,6 +124,7 @@ func TestAGroupShowsTheLastAlert(t *testing.T) {
 	}
 }
 
+// E27 and E30.
 func TestAnAcknowledgedOrSnoozedGroupIsOpen(t *testing.T) {
 	t.Parallel()
 	for _, status := range []string{"acknowledged", "snoozed"} {
@@ -145,6 +147,7 @@ func TestAnAcknowledgedOrSnoozedGroupIsOpen(t *testing.T) {
 	}
 }
 
+// E08, also for what the source says.
 func TestASuppressedGroupTellsNobody(t *testing.T) {
 	t.Parallel()
 	s, pool := setup(t)
