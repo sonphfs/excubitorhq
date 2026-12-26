@@ -2,7 +2,7 @@
 
 This page maps every field of the [neutral JSON](../opsgenie/neutral-schema.md) of the Opsgenie export tool to the configuration of this project, and lists what cannot be imported. It is the document of backlog task EXC-341 and the basis of EXC-343. The rules that all importers share, among them the split of a schedule in which several people are on call, are in [Import from another on-call system](import.md).
 
-> **Status: Proposed, 2026-12-26.** Not implemented yet. The neutral format was written from the public documentation of the API and never compared with real data (EXC-142), and no design partner team has provided an export. A test compares the tables below with the schema once the importer exists.
+> **Status: Proposed, 2026-12-26.** The reader is implemented in `internal/importer/opsgenie/load`. The neutral format was written from the public documentation of the API and never compared with real data (EXC-142), and no design partner team has provided an export. A test checks that every property of the schema has a row in the tables below.
 
 The importer accepts `schema_version` 1.x with `source.system` `opsgenie`. It ignores a field that a later minor version adds, and lists the name of the field in the report.
 

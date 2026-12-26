@@ -404,3 +404,27 @@ func TestTheConverterCannotUseTheNetwork(t *testing.T) {
 		}
 	}
 }
+
+// The tests of the import read this document too.
+func TestTheExampleAccount(t *testing.T) {
+	const path = "testdata/account.json"
+	doc := convertHistory(t, withHistory(map[string]string{"2026-12.json": timeline("2026-12-01T00:00:00Z", "2027-01-01T00:00:00Z",
+		period("2026-12-21T08:00:00Z", "2026-12-28T08:00:00Z", "default", one))}), day(12, 1), day(12, 31))
+	got, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = append(got, '\n')
+	if os.Getenv("EXCUBITOR_UPDATE_TESTDATA") != "" {
+		if err := os.WriteFile(path, got, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("%s is out of date. Run this test with EXCUBITOR_UPDATE_TESTDATA=1 and look at the difference", path)
+	}
+}
