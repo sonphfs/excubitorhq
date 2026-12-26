@@ -1401,8 +1401,9 @@ paths:
       x-permission: admin
       summary: Update a schedule
       description: |
-        Changes only the fields present in the request body. `rotation` is
-        replaced as a whole. The change takes effect immediately.
+        Changes only the fields present in the request body. `rotation` and
+        `upper_layers` are each replaced as a whole; an empty list removes the
+        upper layers. The change takes effect immediately.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -1494,7 +1495,7 @@ paths:
       x-permission: signed_in
       summary: Create an override
       description: |
-        Puts a user on call for a time, in place of the rotation. It takes
+        Puts a user on call for a time, in place of every rotation. It takes
         effect immediately. An override that overlaps another one of the
         schedule is refused with 409.
       parameters:
@@ -3117,6 +3118,40 @@ components:
           items:
             type: string
             format: uuid
+        interval:
+          type: integer
+          format: int32
+          description: |
+            A handover every so many days or weeks, from 1 to 100. Weeks begin
+            on Monday. The default is 1.
+        time_windows:
+          type: array
+          description: |
+            1 to 50 windows. Outside of them the rotation has nobody on call,
+            and the layer below it decides. Handovers happen outside of them
+            too. Without windows, the rotation is in force all the time.
+          items:
+            $ref: '#/components/schemas/TimeWindow'
+
+    TimeWindow:
+      type: object
+      description: |
+        A local time of the day. It ends at the next end_time, which is on the
+        day after unless end_time is later than start_time. Two equal times
+        stand for 24 hours.
+      required: [start_time, end_time]
+      properties:
+        weekdays:
+          type: array
+          description: The days on which the window begins, from monday to sunday. Every day, if absent.
+          items:
+            type: string
+        start_time:
+          type: string
+          description: Local time in the form 09:30.
+        end_time:
+          type: string
+          description: Local time in the form 17:00. The first minute after the window.
 
     Schedule:
       type: object
@@ -3139,6 +3174,14 @@ components:
           description: IANA name, such as Europe/Berlin, or UTC. The rotation is local to it.
         rotation:
           $ref: '#/components/schemas/Rotation'
+        upper_layers:
+          type: array
+          description: |
+            Up to 9 rotations above the first. The last one whose first
+            handover is over and which is inside its time windows decides who
+            is on call.
+          items:
+            $ref: '#/components/schemas/Rotation'
         created_at:
           type: string
           format: date-time
@@ -3164,6 +3207,14 @@ components:
           description: IANA name, such as Europe/Berlin, or UTC. The rotation is local to it.
         rotation:
           $ref: '#/components/schemas/Rotation'
+        upper_layers:
+          type: array
+          description: |
+            Up to 9 rotations above the first. The last one whose first
+            handover is over and which is inside its time windows decides who
+            is on call.
+          items:
+            $ref: '#/components/schemas/Rotation'
 
     ScheduleUpdate:
       type: object
@@ -3182,6 +3233,14 @@ components:
           description: IANA name, such as Europe/Berlin, or UTC. The rotation is local to it.
         rotation:
           $ref: '#/components/schemas/Rotation'
+        upper_layers:
+          type: array
+          description: |
+            Up to 9 rotations above the first. The last one whose first
+            handover is over and which is inside its time windows decides who
+            is on call.
+          items:
+            $ref: '#/components/schemas/Rotation'
 
     ScheduleList:
       type: object
@@ -3262,7 +3321,7 @@ components:
         override_id:
           type: string
           format: uuid
-          description: The override that puts the user on call. Absent for the rotation.
+          description: The override that puts the user on call. Absent for a rotation.
         warnings:
           type: array
           items:
@@ -3695,6 +3754,14 @@ components:
           description: IANA name, such as Europe/Berlin, or UTC. The rotation is local to it.
         rotation:
           $ref: '#/components/schemas/ConfigurationRotation'
+        upper_layers:
+          type: array
+          description: |
+            Up to 9 rotations above the first. The last one whose first
+            handover is over and which is inside its time windows decides who
+            is on call.
+          items:
+            $ref: '#/components/schemas/ConfigurationRotation'
 
     ConfigurationRotation:
       type: object
@@ -3718,6 +3785,15 @@ components:
           description: Email addresses of 1 to 100 users, in order.
           items:
             type: string
+        interval:
+          type: integer
+          format: int32
+          description: A handover every so many days or weeks, from 1 to 100. The default is 1.
+        time_windows:
+          type: array
+          description: The times in which the rotation is in force. All the time, if absent.
+          items:
+            $ref: '#/components/schemas/TimeWindow'
 
     ConfigurationPolicy:
       type: object

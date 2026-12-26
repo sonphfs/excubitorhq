@@ -115,6 +115,8 @@ type ScheduleLayer struct {
 	Frequency      string
 	StartDate      pgtype.Date
 	HandoverTime   pgtype.Time
+	IntervalCount  int32
+	Windows        []byte
 }
 
 type ScheduleOverride struct {

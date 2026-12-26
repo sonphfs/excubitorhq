@@ -1,0 +1,23 @@
+{
+  "about": "In New York two layers that take turns at 01:30, which comes twice on 7 November, and a gap in the night to Monday",
+  "schedule": {
+    "time_zone": "America/New_York",
+    "layers": [
+      {"frequency": "weekly", "interval": 1, "starts_on": "2027-11-01", "handover_time": "09:00", "participants": ["ann", "bob"],
+        "windows": [{"start": "09:00", "end": "01:30"}]},
+      {"frequency": "daily", "interval": 1, "starts_on": "2027-11-05", "handover_time": "01:30", "participants": ["cho", "dee"],
+        "windows": [{"by_day": [0, 6], "start": "01:30", "end": "09:00"}]}
+    ]
+  },
+  "from": "2027-11-05T12:00:00-04:00",
+  "to": "2027-11-08T12:00:00-05:00",
+  "want": [
+    "2027-11-05T12:00:00-04:00 ann",
+    "2027-11-06T01:30:00-04:00 dee",
+    "2027-11-06T09:00:00-04:00 ann",
+    "2027-11-07T01:30:00-04:00 cho",
+    "2027-11-07T09:00:00-05:00 ann",
+    "2027-11-08T01:30:00-05:00 nobody",
+    "2027-11-08T09:00:00-05:00 bob"
+  ]
+}

@@ -57,7 +57,7 @@ Rules with more than one handover per day are out of scope. Time-of-day windows 
 - The log holds the identifiers of the schedule, the user and the override as plain values. Deleting any of them neither fails because of the log nor changes it.
 - The exact columns are set in schema v0 (EXC-103).
 
-**Delivery by milestone.** The single-layer calculator ships in M1a (EXC-177), with overrides and the "who is on call" API (EXC-178) and the shift log (EXC-180). Multiple layers follow in M1b.
+**Delivery by milestone.** The single-layer calculator ships in M1a (EXC-177), with overrides and the "who is on call" API (EXC-178) and the shift log (EXC-180). Multiple layers and time windows follow in M1b (EXC-303); the [schedule specification](../specs/schedule-dst.md#layers-and-time-windows) defines them.
 
 **DST test cases.** Task EXC-096 requires 20 cases written as a table. All dates use the daylight-saving rules in force on 2026-12-24:
 

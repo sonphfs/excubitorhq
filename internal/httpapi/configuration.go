@@ -236,10 +236,11 @@ func (c *configurator) checkValues(in gen.Configuration) error {
 		var f fields
 		f.text("/name", v.Name, maxScheduleName)
 		f.zone("/time_zone", v.TimeZone)
-		rotation := f.rotation(rotationOf(v.Rotation))
+		rotation := f.rotation("/rotation", rotationOf(v.Rotation))
+		upper := f.upperLayers(upperLayersOf(v.UpperLayers))
 		c.fields.under(at("schedules", i), f)
 		merge(c, schedules, c.schedules, scheduleKey{v.Team, v.Name}, at("schedules", i)+"/name", func(w *store.Schedule) {
-			w.Name, w.TimeZone, w.Rotation = v.Name, v.TimeZone, rotation
+			w.Name, w.TimeZone, w.Rotation, w.UpperLayers = v.Name, v.TimeZone, rotation, upper
 		})
 	}
 	policies := map[string]bool{}
@@ -283,6 +284,32 @@ func rotationOf(r gen.ConfigurationRotation) gen.Rotation {
 	return gen.Rotation{
 		Type: gen.RotationType(r.Type), HandoverTime: r.HandoverTime, StartDate: r.StartDate,
 		HandoverWeekday: (*gen.RotationHandoverWeekday)(r.HandoverWeekday), Participants: make([]uuid.UUID, len(r.Participants)),
+		Interval: r.Interval, TimeWindows: r.TimeWindows,
+	}
+}
+
+func upperLayersOf(layers *[]gen.ConfigurationRotation) *[]gen.Rotation {
+	if layers == nil {
+		return nil
+	}
+	rotations := make([]gen.Rotation, len(*layers))
+	for i, r := range *layers {
+		rotations[i] = rotationOf(r)
+	}
+	return &rotations
+}
+
+// participants calls each with every person of a schedule and the pointer
+// to the name, layer by layer. Layer number 0 is the rotation.
+func participants(schedule string, v gen.ConfigurationSchedule, each func(pointer, person string, layer, position int)) {
+	for i, r := range append([]gen.ConfigurationRotation{v.Rotation}, items(v.UpperLayers)...) {
+		pointer := schedule + "/rotation"
+		if i > 0 {
+			pointer = fmt.Sprintf("%s/upper_layers/%d", schedule, i-1)
+		}
+		for j, person := range r.Participants {
+			each(fmt.Sprintf("%s/participants/%d", pointer, j), person, i, j)
+		}
 	}
 }
 
@@ -399,9 +426,7 @@ func (c *configurator) checkReferences(in gen.Configuration) {
 	}
 	for i, v := range items(in.Schedules) {
 		c.reference(at("schedules", i)+"/team", escalation.Team, v.Team, "")
-		for j, person := range v.Rotation.Participants {
-			c.reference(fmt.Sprintf("%s/rotation/participants/%d", at("schedules", i), j), escalation.User, person, "")
-		}
+		participants(at("schedules", i), v, func(pointer, person string, _, _ int) { c.reference(pointer, escalation.User, person, "") })
 	}
 	for i, v := range items(in.EscalationPolicies) {
 		c.reference(at("escalation_policies", i)+"/team", escalation.Team, v.Team, "")
@@ -609,34 +634,64 @@ func (c *configurator) writeMembers(teamID string, members []gen.ConfigurationMe
 	return nil
 }
 
+// describeLayer returns the fields of a rotation.
+func (c *configurator) describeLayer(l schedule.Layer) []attribute {
+	people := make([]string, len(l.Participants))
+	for i, id := range l.Participants {
+		people[i] = c.names[id]
+	}
+	day := ""
+	if l.Frequency == schedule.Weekly {
+		day = string(weekday(l.StartsOn))
+	}
+	windows := make([]string, len(l.Windows))
+	for i, w := range l.Windows {
+		for _, day := range w.ByDay {
+			windows[i] += dayName(day) + " "
+		}
+		windows[i] += w.Start.String() + "-" + w.End.String()
+	}
+	return []attribute{
+		{"type", string(l.Frequency)},
+		{"interval", strconv.Itoa(l.Interval)},
+		{"handover_time", l.HandoverTime.String()},
+		{"handover_weekday", day},
+		{"start_date", l.StartsOn.String()},
+		{"time_windows", strings.Join(windows, ", ")},
+		{"participants", strings.Join(people, ", ")},
+	}
+}
+
 func (c *configurator) writeSchedules(in gen.Configuration) error {
 	k := kind[store.Schedule]{gen.ConfigurationObjectTypeSchedule, c.tx.CreateSchedule, c.tx.UpdateSchedule, func(v store.Schedule) string { return v.ID }, func(v store.Schedule) []attribute {
-		people := make([]string, len(v.Rotation.Participants))
-		for i, id := range v.Rotation.Participants {
-			people[i] = c.names[id]
+		fields := []attribute{{"time_zone", v.TimeZone}}
+		for _, a := range c.describeLayer(v.Rotation) {
+			fields = append(fields, attribute{"rotation." + a.field, a.value})
 		}
-		day := ""
-		if v.Rotation.Frequency == schedule.Weekly {
-			day = string(weekday(v.Rotation.StartsOn))
+		layers := make([]string, len(v.UpperLayers))
+		for i, l := range v.UpperLayers {
+			var words []string
+			for _, a := range c.describeLayer(l) {
+				if a.value != "" {
+					words = append(words, a.field+" "+a.value)
+				}
+			}
+			layers[i] = strings.Join(words, "; ")
 		}
-		return []attribute{
-			{"time_zone", v.TimeZone},
-			{"rotation.type", string(v.Rotation.Frequency)},
-			{"rotation.handover_time", v.Rotation.HandoverTime.String()},
-			{"rotation.handover_weekday", day},
-			{"rotation.start_date", v.Rotation.StartsOn.String()},
-			{"rotation.participants", strings.Join(people, ", ")},
-		}
+		return append(fields, attribute{"upper_layers", strings.Join(layers, " | ")})
 	}}
 	for _, v := range items(in.Schedules) {
 		key := scheduleKey{v.Team, v.Name}
 		var f fields // checked before
-		rotation := f.rotation(rotationOf(v.Rotation))
-		for i, person := range v.Rotation.Participants {
-			rotation.Participants[i] = c.id(escalation.User, person, "")
-		}
+		layers := append([]schedule.Layer{f.rotation("/rotation", rotationOf(v.Rotation))}, f.upperLayers(upperLayersOf(v.UpperLayers))...)
+		participants("", v, func(_, person string, layer, position int) {
+			layers[layer].Participants[position] = c.id(escalation.User, person, "")
+		})
 		row, err := put(c, k, c.schedules[key].ID, key.String(), func(w *store.Schedule) {
-			w.TeamID, w.Name, w.TimeZone, w.Rotation = c.id(escalation.Team, v.Team, ""), v.Name, v.TimeZone, rotation
+			w.TeamID, w.Name, w.TimeZone, w.Rotation = c.id(escalation.Team, v.Team, ""), v.Name, v.TimeZone, layers[0]
+			if w.UpperLayers = nil; len(layers) > 1 {
+				w.UpperLayers = layers[1:]
+			}
 		})
 		if err != nil {
 			return err
@@ -756,9 +811,7 @@ func (c *configurator) warn(in gen.Configuration) error {
 		}
 	}
 	for i, v := range items(in.Schedules) {
-		for j, person := range v.Rotation.Participants {
-			add(fmt.Sprintf("%s/rotation/participants/%d", at("schedules", i), j), c.id(escalation.User, person, ""))
-		}
+		participants(at("schedules", i), v, func(pointer, person string, _, _ int) { add(pointer, c.id(escalation.User, person, "")) })
 	}
 	for i, v := range items(in.EscalationPolicies) {
 		for j, step := range v.Steps {

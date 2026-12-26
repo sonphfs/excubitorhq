@@ -103,14 +103,15 @@ func (q *Queries) DeleteScheduleLayers(ctx context.Context, arg DeleteScheduleLa
 	return err
 }
 
-const getSchedule = `-- name: GetSchedule :one
-SELECT s.organization_id, s.id, s.team_id, s.name, s.time_zone, s.created_at, s.updated_at, s.recorded_until, s.record_at, l.organization_id, l.schedule_id, l.position, l.frequency, l.start_date, l.handover_time, array_agg(p.user_id::text ORDER BY p.position)::text[] AS participants
+const getSchedule = `-- name: GetSchedule :many
+SELECT s.organization_id, s.id, s.team_id, s.name, s.time_zone, s.created_at, s.updated_at, s.recorded_until, s.record_at, l.organization_id, l.schedule_id, l.position, l.frequency, l.start_date, l.handover_time, l.interval_count, l.windows, array_agg(p.user_id::text ORDER BY p.position)::text[] AS participants
 FROM schedule AS s
 JOIN schedule_layer AS l ON l.organization_id = s.organization_id AND l.schedule_id = s.id
 JOIN schedule_participant AS p
     ON p.organization_id = l.organization_id AND p.schedule_id = l.schedule_id AND p.layer_position = l.position
 WHERE s.organization_id = $1 AND s.id = $2
 GROUP BY s.organization_id, s.id, l.organization_id, l.schedule_id, l.position
+ORDER BY l.position
 `
 
 type GetScheduleParams struct {
@@ -124,30 +125,45 @@ type GetScheduleRow struct {
 	Participants  []string
 }
 
-// One statement reads the schedule with its rotation, so it never sees half
-// of a change.
-func (q *Queries) GetSchedule(ctx context.Context, arg GetScheduleParams) (GetScheduleRow, error) {
-	row := q.db.QueryRow(ctx, getSchedule, arg.OrganizationID, arg.ID)
-	var i GetScheduleRow
-	err := row.Scan(
-		&i.Schedule.OrganizationID,
-		&i.Schedule.ID,
-		&i.Schedule.TeamID,
-		&i.Schedule.Name,
-		&i.Schedule.TimeZone,
-		&i.Schedule.CreatedAt,
-		&i.Schedule.UpdatedAt,
-		&i.Schedule.RecordedUntil,
-		&i.Schedule.RecordAt,
-		&i.ScheduleLayer.OrganizationID,
-		&i.ScheduleLayer.ScheduleID,
-		&i.ScheduleLayer.Position,
-		&i.ScheduleLayer.Frequency,
-		&i.ScheduleLayer.StartDate,
-		&i.ScheduleLayer.HandoverTime,
-		&i.Participants,
-	)
-	return i, err
+// One statement reads the schedule with its layers, one in each row, so it
+// never sees half of a change.
+func (q *Queries) GetSchedule(ctx context.Context, arg GetScheduleParams) ([]GetScheduleRow, error) {
+	rows, err := q.db.Query(ctx, getSchedule, arg.OrganizationID, arg.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetScheduleRow
+	for rows.Next() {
+		var i GetScheduleRow
+		if err := rows.Scan(
+			&i.Schedule.OrganizationID,
+			&i.Schedule.ID,
+			&i.Schedule.TeamID,
+			&i.Schedule.Name,
+			&i.Schedule.TimeZone,
+			&i.Schedule.CreatedAt,
+			&i.Schedule.UpdatedAt,
+			&i.Schedule.RecordedUntil,
+			&i.Schedule.RecordAt,
+			&i.ScheduleLayer.OrganizationID,
+			&i.ScheduleLayer.ScheduleID,
+			&i.ScheduleLayer.Position,
+			&i.ScheduleLayer.Frequency,
+			&i.ScheduleLayer.StartDate,
+			&i.ScheduleLayer.HandoverTime,
+			&i.ScheduleLayer.IntervalCount,
+			&i.ScheduleLayer.Windows,
+			&i.Participants,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getShiftAt = `-- name: GetShiftAt :one
@@ -244,37 +260,44 @@ func (q *Queries) InsertSchedule(ctx context.Context, arg InsertScheduleParams) 
 }
 
 const insertScheduleLayer = `-- name: InsertScheduleLayer :exec
-INSERT INTO schedule_layer (organization_id, schedule_id, position, frequency, start_date, handover_time)
-VALUES ($1, $2, 0, $3, $4, $5)
+INSERT INTO schedule_layer (organization_id, schedule_id, position, frequency, interval_count, start_date, handover_time, windows)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `
 
 type InsertScheduleLayerParams struct {
 	OrganizationID string
 	ScheduleID     string
+	Position       int32
 	Frequency      string
+	IntervalCount  int32
 	StartDate      pgtype.Date
 	HandoverTime   pgtype.Time
+	Windows        []byte
 }
 
 func (q *Queries) InsertScheduleLayer(ctx context.Context, arg InsertScheduleLayerParams) error {
 	_, err := q.db.Exec(ctx, insertScheduleLayer,
 		arg.OrganizationID,
 		arg.ScheduleID,
+		arg.Position,
 		arg.Frequency,
+		arg.IntervalCount,
 		arg.StartDate,
 		arg.HandoverTime,
+		arg.Windows,
 	)
 	return err
 }
 
 const insertScheduleParticipant = `-- name: InsertScheduleParticipant :exec
 INSERT INTO schedule_participant (organization_id, schedule_id, layer_position, position, user_id)
-VALUES ($1, $2, 0, $3, $4)
+VALUES ($1, $2, $3, $4, $5)
 `
 
 type InsertScheduleParticipantParams struct {
 	OrganizationID string
 	ScheduleID     string
+	LayerPosition  int32
 	Position       int32
 	UserID         string
 }
@@ -283,6 +306,7 @@ func (q *Queries) InsertScheduleParticipant(ctx context.Context, arg InsertSched
 	_, err := q.db.Exec(ctx, insertScheduleParticipant,
 		arg.OrganizationID,
 		arg.ScheduleID,
+		arg.LayerPosition,
 		arg.Position,
 		arg.UserID,
 	)
@@ -413,15 +437,19 @@ func (q *Queries) ListOverridesBetween(ctx context.Context, arg ListOverridesBet
 }
 
 const listSchedules = `-- name: ListSchedules :many
-SELECT s.organization_id, s.id, s.team_id, s.name, s.time_zone, s.created_at, s.updated_at, s.recorded_until, s.record_at, l.organization_id, l.schedule_id, l.position, l.frequency, l.start_date, l.handover_time, array_agg(p.user_id::text ORDER BY p.position)::text[] AS participants
+SELECT s.organization_id, s.id, s.team_id, s.name, s.time_zone, s.created_at, s.updated_at, s.recorded_until, s.record_at, l.organization_id, l.schedule_id, l.position, l.frequency, l.start_date, l.handover_time, l.interval_count, l.windows, array_agg(p.user_id::text ORDER BY p.position)::text[] AS participants
 FROM schedule AS s
 JOIN schedule_layer AS l ON l.organization_id = s.organization_id AND l.schedule_id = s.id
 JOIN schedule_participant AS p
     ON p.organization_id = l.organization_id AND p.schedule_id = l.schedule_id AND p.layer_position = l.position
-WHERE s.organization_id = $1 AND s.id::text > $2::text
+WHERE s.organization_id = $1 AND s.id IN (
+    SELECT page.id FROM schedule AS page
+    WHERE page.organization_id = $1 AND page.id::text > $2::text
+    ORDER BY page.id::text
+    LIMIT $3
+)
 GROUP BY s.organization_id, s.id, l.organization_id, l.schedule_id, l.position
-ORDER BY s.id::text
-LIMIT $3
+ORDER BY s.id::text, l.position
 `
 
 type ListSchedulesParams struct {
@@ -461,6 +489,8 @@ func (q *Queries) ListSchedules(ctx context.Context, arg ListSchedulesParams) ([
 			&i.ScheduleLayer.Frequency,
 			&i.ScheduleLayer.StartDate,
 			&i.ScheduleLayer.HandoverTime,
+			&i.ScheduleLayer.IntervalCount,
+			&i.ScheduleLayer.Windows,
 			&i.Participants,
 		); err != nil {
 			return nil, err

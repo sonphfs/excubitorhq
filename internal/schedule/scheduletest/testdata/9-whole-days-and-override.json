@@ -1,0 +1,22 @@
+{
+  "about": "In Kathmandu a layer that hands over every second day, in force for 24 hours from Wednesday and Friday 18:00, under an override",
+  "schedule": {
+    "time_zone": "Asia/Kathmandu",
+    "layers": [
+      {"frequency": "daily", "interval": 1, "starts_on": "2027-06-01", "handover_time": "06:00", "participants": ["ann", "bob"]},
+      {"frequency": "daily", "interval": 2, "starts_on": "2027-06-02", "handover_time": "18:00", "participants": ["cho", "dee"],
+        "windows": [{"by_day": [3, 5], "start": "18:00", "end": "18:00"}]}
+    ],
+    "overrides": [{"participant": "eve", "start": "2027-06-03T10:00:00+05:45", "end": "2027-06-04T20:00:00+05:45"}]
+  },
+  "from": "2027-06-02T00:00:00+05:45",
+  "to": "2027-06-06T00:00:00+05:45",
+  "want": [
+    "2027-06-02T00:00:00+05:45 ann",
+    "2027-06-02T06:00:00+05:45 bob",
+    "2027-06-02T18:00:00+05:45 cho",
+    "2027-06-03T10:00:00+05:45 eve",
+    "2027-06-04T20:00:00+05:45 dee",
+    "2027-06-05T18:00:00+05:45 ann"
+  ]
+}

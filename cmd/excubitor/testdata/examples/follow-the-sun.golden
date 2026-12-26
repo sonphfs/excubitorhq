@@ -1,0 +1,38 @@
+$ excubitor apply -file follow-the-sun.yaml -preview
++ user user-2@example.com
++ user user-3@example.com
++ user user-4@example.com
++ team Platform
++ schedule Around the clock (Platform)
++ escalation policy Platform policy
++ service Cluster
++ integration Prometheus
+follow-the-sun.yaml:48:11: warning: schedules[0].rotation.participants[0]: User One (user-1@example.com) is on call, but has no verified paging channel. Email does not count.
+follow-the-sun.yaml:49:11: warning: schedules[0].rotation.participants[1]: User Three (user-3@example.com) is on call, but has no verified paging channel. Email does not count.
+follow-the-sun.yaml:50:11: warning: schedules[0].rotation.participants[2]: User Two (user-2@example.com) is on call, but has no verified paging channel. Email does not count.
+follow-the-sun.yaml:51:11: warning: schedules[0].rotation.participants[3]: User Four (user-4@example.com) is on call, but has no verified paging channel. Email does not count.
+Preview: 8 to create, 0 to change, 1 unchanged, 0 not in the file, 4 warnings. Nothing was applied.
+
+$ excubitor apply -file follow-the-sun.yaml
++ user user-2@example.com
++ user user-3@example.com
++ user user-4@example.com
++ team Platform
++ schedule Around the clock (Platform)
++ escalation policy Platform policy
++ service Cluster
++ integration Prometheus
+follow-the-sun.yaml:48:11: warning: schedules[0].rotation.participants[0]: User One (user-1@example.com) is on call, but has no verified paging channel. Email does not count.
+follow-the-sun.yaml:49:11: warning: schedules[0].rotation.participants[1]: User Three (user-3@example.com) is on call, but has no verified paging channel. Email does not count.
+follow-the-sun.yaml:50:11: warning: schedules[0].rotation.participants[2]: User Two (user-2@example.com) is on call, but has no verified paging channel. Email does not count.
+follow-the-sun.yaml:51:11: warning: schedules[0].rotation.participants[3]: User Four (user-4@example.com) is on call, but has no verified paging channel. Email does not count.
+Token of the integration Prometheus, for /v1/ingest/alertmanager. It is not shown again:
+    exc_int_...
+Applied: 8 created, 0 changed, 1 unchanged, 0 not in the file, 4 warnings.
+
+$ excubitor apply -file follow-the-sun.yaml
+follow-the-sun.yaml:48:11: warning: schedules[0].rotation.participants[0]: User One (user-1@example.com) is on call, but has no verified paging channel. Email does not count.
+follow-the-sun.yaml:49:11: warning: schedules[0].rotation.participants[1]: User Three (user-3@example.com) is on call, but has no verified paging channel. Email does not count.
+follow-the-sun.yaml:50:11: warning: schedules[0].rotation.participants[2]: User Two (user-2@example.com) is on call, but has no verified paging channel. Email does not count.
+follow-the-sun.yaml:51:11: warning: schedules[0].rotation.participants[3]: User Four (user-4@example.com) is on call, but has no verified paging channel. Email does not count.
+Applied: 0 created, 0 changed, 9 unchanged, 0 not in the file, 4 warnings.

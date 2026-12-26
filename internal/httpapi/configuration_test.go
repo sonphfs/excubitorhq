@@ -170,6 +170,14 @@ func TestApplyAChangedConfiguration(t *testing.T) {
 			"updated schedule Primary (Core)", "  rotation.type: weekly -> daily", "  rotation.handover_time: 09:00 -> 10:30", "  rotation.handover_weekday: monday -> ",
 			"  rotation.participants: bob@example.com, ann@example.com -> cid@example.com",
 		}},
+		{"layers and windows", []string{"[bob@example.com, ann@example.com]}", `[bob@example.com, ann@example.com], interval: 2, time_windows: [{weekdays: [saturday, sunday], start_time: "09:00", end_time: "17:00"}, {start_time: "20:00", end_time: "08:00"}]}
+    upper_layers:
+      - {type: daily, handover_time: "10:30", start_date: "2027-01-05", participants: [cid@example.com]}
+      - {type: weekly, handover_time: "00:00", handover_weekday: monday, start_date: "2027-01-04", participants: [ann@example.com, CID@example.com], time_windows: [{start_time: "12:00", end_time: "13:00"}]}`}, []string{
+			"updated schedule Primary (Core)", "  rotation.interval: 1 -> 2", "  rotation.time_windows:  -> saturday sunday 09:00-17:00, 20:00-08:00",
+			"  upper_layers:  -> type daily; interval 1; handover_time 10:30; start_date 2027-01-05; participants cid@example.com | " +
+				"type weekly; interval 1; handover_time 00:00; handover_weekday monday; start_date 2027-01-04; time_windows 12:00-13:00; participants ann@example.com, cid@example.com",
+		}},
 		{"a title, which others use", []string{"title: Core alerts", "title: Alerts", "shared_chat_channel: Core alerts", "shared_chat_channel: Alerts", "chat_channel: Core alerts}", "chat_channel: Alerts}"}, []string{
 			"updated chat_channel Alerts", "  title: Core alerts -> Alerts",
 		}},

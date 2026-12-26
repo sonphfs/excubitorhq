@@ -90,6 +90,11 @@ The meaning of every key is in the [schedule and DST specification](schedule-dst
 | `rotation.handover_weekday` | For `weekly` | `monday` to `sunday`; forbidden for `daily` |
 | `rotation.start_date` | Yes | Local date `YYYY-MM-DD`; for `weekly` it falls on `handover_weekday`. Nobody is on call before it. A date in the past puts somebody on call at once |
 | `rotation.participants` | Yes | Ordered list of 1 to 100 email addresses. A person may appear more than once, and does not have to be a member of the team |
+| `rotation.interval` | No | Integer 1 to 100: a handover every so many days or weeks. The default is 1 |
+| `rotation.time_windows` | No | 1 to 50 times in which the rotation is in force. Left out: all the time |
+| `rotation.time_windows[].start_time`, `end_time` | Yes | Local times `HH:MM`. An end that is not later than the start is on the next day |
+| `rotation.time_windows[].weekdays` | No | List of days, `monday` to `sunday`, on which the window begins. Left out: every day |
+| `upper_layers` | No | Up to 9 rotations with the same keys as `rotation`. Each comes before those above it in the file and before `rotation` |
 
 Overrides are not in the file. They are created through the API and `apply` never touches them (Proposed).
 
@@ -227,7 +232,7 @@ The command checks rules V01 to V04. The server checks the others; except for V0
 | V07 | `handover_time` is `HH:MM`; `start_date` is `YYYY-MM-DD` and a real date |
 | V08 | Numbers and the lengths of texts and lists are inside the limits given above |
 | V09 | Every reference points to exactly one object, in the file or on the server |
-| V10 | `handover_weekday` is present for `weekly` and absent for `daily`; `start_date` falls on that weekday |
+| V10 | In every layer, `handover_weekday` is present for `weekly` and absent for `daily`; `start_date` falls on that weekday |
 | V11 | `participants` and `steps` are not empty |
 | V12 | Each `target` has exactly one of `schedule`, `user`, `team`, `chat_channel` |
 | V13 | Every email address has the form of one |
@@ -289,7 +294,7 @@ A new installation shows this warning for every person on the first run, because
 
 ## Complete example
 
-One team of 5 people, 1 weekly schedule, 1 escalation policy with 3 steps, 1 service and 1 Alertmanager integration. The names, addresses and the chat identifier are placeholders. The file is [examples/small-team.yaml](../../examples/small-team.yaml). CI applies it to a new installation, and checks that an alert from Alertmanager then pages the person on call (EXC-242).
+One team of 5 people, 1 weekly schedule, 1 escalation policy with 3 steps, 1 service and 1 Alertmanager integration. The names, addresses and the chat identifier are placeholders. The file is [examples/small-team.yaml](../../examples/small-team.yaml). A second one, [examples/follow-the-sun.yaml](../../examples/follow-the-sun.yaml), has a schedule with several layers. CI applies it to a new installation, and checks that an alert from Alertmanager then pages the person on call (EXC-242).
 
 ```yaml
 # SPDX-License-Identifier: Apache-2.0
