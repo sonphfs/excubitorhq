@@ -36,7 +36,7 @@ GATES = (
     Gate("2", "Fuzzing: the saved inputs, and no crash in 7 nights", ("Test",), nightly="fuzz.yml"),
     Gate("3", "Coverage of the core packages", ("Test",)),
     Gate("4", "Two servers: 100 rounds, nothing lost, nothing twice", ("Two processes, 100 rounds",)),
-    Gate("5", "Fixtures of other products import, and 30 days of schedules match", missing="no job compares 30 days yet (EXC-345)"),
+    Gate("5", "Fixtures of other products import, and 30 days of schedules match", ("Test",)),
     Gate("6", "Upgrade from the previous release", missing="there is no upgrade test yet (EXC-411)"),
     Gate("Smoke", "Real Telegram and Slack, in the last 7 days", missing="there are no accounts for it yet (EXC-397)"),
 )

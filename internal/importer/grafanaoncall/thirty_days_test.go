@@ -63,7 +63,7 @@ func convert(t *testing.T, path string) (importer.Result, answers) {
 
 var asWell = regexp.MustCompile(`on call as well from (\S+) to (\S+)`)
 
-// EXC-345: for the 30 days after the capture the imported schedules have the
+// Requirement N2 (Grafana OnCall importer), EXC-345: for the 30 days after the capture the imported schedules have the
 // same people on call as Grafana OnCall says.
 func TestThirtyDays(t *testing.T) {
 	t.Parallel()
