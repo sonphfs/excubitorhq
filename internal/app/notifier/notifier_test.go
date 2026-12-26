@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"sync"
 	"testing"
 	"time"
@@ -33,6 +34,8 @@ type fakeOutbox struct {
 	unwanted string
 	// closed holds the recipients of messages without buttons.
 	closed []string
+	// releases is the last one of each recipient.
+	releases map[string]store.Release
 }
 
 func (o *fakeOutbox) ClaimNotifications(_ context.Context, _ string, _ time.Time, _ time.Duration, limit int32) ([]store.Notification, error) {
@@ -72,8 +75,18 @@ func (o *fakeOutbox) Buttons(context.Context, string, string) ([]store.Button, e
 	return []store.Button{{Token: make([]byte, 16), Action: store.DoAcknowledge}}, nil
 }
 
-func (o *fakeOutbox) ClaimEdits(context.Context, string, time.Time, time.Duration, int32) ([]store.Edit, error) {
-	return nil, nil
+func (o *fakeOutbox) ReleaseSlot(_ context.Context, _ string, slot store.Slot, now time.Time, r store.Release) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.releases == nil {
+		o.releases = map[string]store.Release{}
+	}
+	o.releases[slot.Recipient] = r
+	return nil
+}
+
+func (o *fakeOutbox) ClaimEdit(context.Context, string, time.Time, time.Duration) (store.Edit, error) {
+	return store.Edit{}, store.ErrNotFound
 }
 
 func (o *fakeOutbox) FinishEdit(ctx context.Context, _ string, e store.Edit, closed bool) error {
@@ -113,9 +126,9 @@ func TestResultsAreRecorded(t *testing.T) {
 	}
 	o := &fakeOutbox{}
 	for name := range answers {
-		o.waiting = append(o.waiting, store.Notification{ID: name, Recipient: name, Channel: "telegram", Attempt: 3})
+		o.waiting = append(o.waiting, store.Notification{Slot: store.Slot{Channel: "telegram", Recipient: name}, ID: name, Attempt: 3})
 	}
-	o.waiting = append(o.waiting, store.Notification{ID: "pigeon", Channel: "pigeon", Attempt: 1})
+	o.waiting = append(o.waiting, store.Notification{Slot: store.Slot{Channel: "pigeon"}, ID: "pigeon", Attempt: 1})
 	n := newNotifier(o, clock.NewFake(start), func(_ context.Context, m notify.Message) (string, error) {
 		return "id", answers[m.Recipient]
 	})
@@ -137,7 +150,7 @@ func TestResultsAreRecorded(t *testing.T) {
 		}
 	}
 	o.lost = true
-	if err := n.send(t.Context(), store.Notification{Recipient: "ok", Channel: "telegram"}); err != nil {
+	if err := n.send(t.Context(), store.Notification{Slot: store.Slot{Channel: "telegram", Recipient: "ok"}}); err != nil {
 		t.Errorf("a lost lease stopped the notifier: %v", err)
 	}
 }
@@ -145,7 +158,7 @@ func TestResultsAreRecorded(t *testing.T) {
 // A stop signal must not cut a send in half: the message would go out twice.
 func TestStopWaitsForTheSendThatHasBegun(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
-	o := &fakeOutbox{waiting: []store.Notification{{ID: "a", Channel: "telegram"}}}
+	o := &fakeOutbox{waiting: []store.Notification{{Slot: store.Slot{Channel: "telegram"}, ID: "a"}}}
 	n := newNotifier(o, clock.NewFake(start), func(ctx context.Context, _ notify.Message) (string, error) {
 		stop()
 		return "id", ctx.Err()
@@ -167,7 +180,7 @@ func TestRetryWaitGrowsToALimit(t *testing.T) {
 }
 
 func TestAnUnwantedPageIsNotSent(t *testing.T) {
-	outbox := &fakeOutbox{waiting: []store.Notification{{ID: "a", Channel: "telegram"}, {ID: "b", Channel: "telegram"}}, results: map[string]result{}, unwanted: "a"}
+	outbox := &fakeOutbox{waiting: []store.Notification{{Slot: store.Slot{Channel: "telegram"}, ID: "a"}, {Slot: store.Slot{Channel: "telegram"}, ID: "b"}}, results: map[string]result{}, unwanted: "a"}
 	n := newNotifier(outbox, clock.NewFake(start), func(context.Context, notify.Message) (string, error) { return "1", nil })
 	for _, item := range outbox.waiting {
 		if err := n.send(t.Context(), item); err != nil {
@@ -188,7 +201,7 @@ func TestButtonsFitTheAlertGroup(t *testing.T) {
 		return "id", nil
 	})
 	for _, group := range []string{"", "broken", "firing", "resolved"} {
-		if err := n.send(t.Context(), store.Notification{ID: "a", Channel: "telegram", Recipient: group, GroupID: group}); err != nil {
+		if err := n.send(t.Context(), store.Notification{Slot: store.Slot{Channel: "telegram", Recipient: group}, ID: "a", GroupID: group}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -208,11 +221,48 @@ func TestAnEditThatFails(t *testing.T) {
 		return m.Replaces, answers[m.Replaces]
 	})
 	for id := range answers {
-		if err := n.edit(t.Context(), store.Edit{ID: id, Channel: "telegram", ProviderMessageID: id, GroupID: "a"}); err != nil {
+		if err := n.edit(t.Context(), store.Edit{Slot: store.Slot{Channel: "telegram"}, ID: id, ProviderMessageID: id, GroupID: "a"}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if _, finished := o.results["down"]; finished || o.results["gone"].detail != "closed true" {
 		t.Errorf("results: %v; want one more try for down, and none for gone", o.results)
+	}
+}
+
+// AC-B6-08: a chat that the provider wants to have a rest gets one, and every
+// message counts for the pace of its chat.
+func TestASendReleasesTheQueue(t *testing.T) {
+	pace := func(recipient string) notify.Pace {
+		if recipient == "group" {
+			return notify.Pace{Every: 4 * time.Second, Burst: 5}
+		}
+		return notify.Pace{Every: time.Second}
+	}
+	o := &fakeOutbox{unwanted: "unwanted"}
+	n := newNotifier(o, clock.NewFake(start), func(_ context.Context, m notify.Message) (string, error) {
+		if m.Recipient == "busy" || m.Recipient == "busy edit" {
+			return "", &notify.SendError{Reason: "slow down", RetryAfter: 30 * time.Second}
+		}
+		return "1", nil
+	})
+	n.Paces = map[string]func(string) notify.Pace{"telegram": pace}
+	for _, name := range []string{"group", "person", "busy", "unwanted"} {
+		if err := n.send(t.Context(), store.Notification{Slot: store.Slot{Channel: "telegram", Recipient: name}, ID: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"edit", "busy edit"} {
+		if err := n.edit(t.Context(), store.Edit{Slot: store.Slot{Channel: "telegram", Recipient: name}, GroupID: "firing"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	paused := start.Add(30 * time.Second)
+	want := map[string]store.Release{
+		"group": {Cost: 4 * time.Second, Slack: 16 * time.Second}, "person": {Cost: time.Second}, "unwanted": {},
+		"busy": {Cost: time.Second, PausedUntil: paused}, "edit": {Cost: time.Second}, "busy edit": {Cost: time.Second, PausedUntil: paused},
+	}
+	if !maps.Equal(o.releases, want) {
+		t.Errorf("releases\n%v\nwant\n%v", o.releases, want)
 	}
 }

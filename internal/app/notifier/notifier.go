@@ -20,7 +20,7 @@ import (
 
 const (
 	pollInterval = time.Second
-	batchSize    = 10 // sent at the same time
+	batchSize    = 10 // sent at the same time, each to another chat
 	// lease must be longer than sendTimeout, or a second process sends the
 	// same message while the first is still at it.
 	lease       = 60 * time.Second
@@ -36,7 +36,8 @@ type Outbox interface {
 	CancelUnwanted(ctx context.Context, organizationID string, n store.Notification) (bool, error)
 	Buttons(ctx context.Context, organizationID, groupID string) ([]store.Button, error)
 	DescribeGroup(ctx context.Context, organizationID, groupID string) (store.GroupDescription, error)
-	ClaimEdits(ctx context.Context, organizationID string, now time.Time, lease time.Duration, limit int32) ([]store.Edit, error)
+	ReleaseSlot(ctx context.Context, organizationID string, slot store.Slot, now time.Time, r store.Release) error
+	ClaimEdit(ctx context.Context, organizationID string, now time.Time, lease time.Duration) (store.Edit, error)
 	FinishEdit(ctx context.Context, organizationID string, e store.Edit, closed bool) error
 	MarkSent(ctx context.Context, organizationID string, n store.Notification, now time.Time, providerMessageID string) error
 	MarkRetry(ctx context.Context, organizationID string, n store.Notification, nextAttempt time.Time, reason string) error
@@ -52,6 +53,8 @@ type Notifier struct {
 	Hints          <-chan struct{} // announces new notifications; nil to poll only
 	OrganizationID string
 	Channels       map[string]notify.Channel // by the name in notification.channel
+	// Paces has the limit for one recipient of a channel; nil for no limit.
+	Paces map[string]func(recipient string) notify.Pace
 }
 
 // Run sends messages, and changes those that were sent, until ctx ends.
@@ -77,7 +80,7 @@ func (n *Notifier) runSends(ctx context.Context) error {
 			if err := errors.Join(failures...); err != nil {
 				return err
 			}
-			if len(claimed) < batchSize {
+			if len(claimed) == 0 { // or the queues of all chats have to wait
 				return nil
 			}
 			if now, err = n.Clock.Sync(ctx); err != nil {
@@ -98,6 +101,7 @@ func (n *Notifier) send(ctx context.Context, item store.Notification) error {
 	if cancelled, err := n.Outbox.CancelUnwanted(ctx, n.OrganizationID, item); err != nil || cancelled {
 		if cancelled {
 			logger.Info("notification cancelled: nobody needs it any more")
+			return n.release(ctx, item.Slot, false, nil)
 		}
 		return err // the lease ends, and then the notification is due again
 	}
@@ -110,6 +114,11 @@ func (n *Notifier) send(ctx context.Context, item store.Notification) error {
 		err = errors.New("the channel is not configured in this process")
 	}
 
+	if failure := n.release(ctx, item.Slot, true, err); failure != nil {
+		// The chat waits a little longer. What happened to the message counts
+		// more.
+		logger.Error("the queue of the chat was not released", "error", failure.Error())
+	}
 	now := n.Clock.Now()
 	if err == nil {
 		logger.Info("notification sent")
@@ -123,6 +132,26 @@ func (n *Notifier) send(ctx context.Context, item store.Notification) error {
 	wait := max(retryWait(item.Attempt), advice.RetryAfter)
 	logger.Warn("notification not sent, trying again", "error", advice.Reason, "retry_in_seconds", wait.Seconds())
 	return n.recorded(logger, n.Outbox.MarkRetry(ctx, n.OrganizationID, item, now.Add(wait), advice.Reason))
+}
+
+// release lets the next message go to a chat. An error of the channel can ask
+// for a pause.
+func (n *Notifier) release(ctx context.Context, slot store.Slot, sent bool, err error) error {
+	var pace notify.Pace
+	if of, ok := n.Paces[slot.Channel]; ok {
+		pace = of(slot.Recipient)
+	}
+	now := n.Clock.Now()
+	r := store.Release{Slack: time.Duration(max(pace.Burst, 1)-1) * pace.Every}
+	if sent {
+		r.Cost = pace.Every
+	}
+	if err != nil {
+		if wait := notify.Advice(err).RetryAfter; wait > 0 {
+			r.PausedUntil = now.Add(wait)
+		}
+	}
+	return n.Outbox.ReleaseSlot(ctx, n.OrganizationID, slot, now, r)
 }
 
 // buttons returns those that fit the state of the alert group. A message

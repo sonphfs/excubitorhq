@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sonphfs/excubitorhq/internal/notify"
+	"github.com/sonphfs/excubitorhq/internal/notify/telegram"
 	"github.com/sonphfs/excubitorhq/internal/schedule"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
@@ -234,5 +235,78 @@ func TestAnAcknowledgementBeforeTheSend(t *testing.T) {
 	}
 	if got := len(c.Replicas[0].Channel.Sent()); got != 1 || c.Statuses(t) != "cancelled 1" {
 		t.Errorf("%d calls of the provider, %s", got, c.Statuses(t))
+	}
+}
+
+// sentTo returns the times of the messages to a chat, from all replicas.
+func (c *Cluster) sentTo(recipient string) []time.Duration {
+	var all []time.Duration
+	for _, r := range c.Replicas {
+		for _, sent := range r.Channel.Sent() {
+			if sent.Recipient == recipient {
+				all = append(all, sent.At.Sub(Start))
+			}
+		}
+	}
+	slices.Sort(all)
+	return all
+}
+
+// A storm in one chat keeps to the limit of the provider, also with two
+// replicas, and does not hold up a page to somebody else.
+func TestAStormInOneChat(t *testing.T) {
+	t.Parallel()
+	c := New(t, 2)
+	c.SetPace(telegram.Pace("-100"))
+	const alerts = 24
+	for i := range alerts {
+		c.Alert(t, fmt.Sprint("alert ", i))
+	}
+	c.Tick(t, time.Second)
+	c.Tick(t, time.Second)
+	c.Escalate(t, 0, "ann")
+	c.Alert(t, "a page")
+	for range 90 {
+		c.Tick(t, time.Second)
+	}
+	got := c.sentTo(ChatID)
+	for i := range got {
+		if i >= 20 && got[i]-got[i-20] < time.Minute {
+			t.Errorf("more than 20 messages in a minute: %v", got)
+			break
+		}
+	}
+	for text, times := range c.Sent() {
+		if times != 1 {
+			t.Errorf("%q was sent %d times", text, times)
+		}
+	}
+	if len(got) < alerts || got[4] > 3*time.Second || got[alerts-1] > 85*time.Second {
+		t.Errorf("%d messages after %v, want %d, the first five at once", len(got), got, alerts)
+	}
+	if page := c.sentTo("ann"); len(page) != 1 || page[0] > 5*time.Second {
+		t.Errorf("the page went out after %v", page)
+	}
+}
+
+// AC-B6-08: no replica writes to a chat while the provider asks to wait.
+func TestAChatThatHasToRest(t *testing.T) {
+	t.Parallel()
+	c := New(t, 2)
+	for _, r := range c.Replicas {
+		r.Channel.FailNext(&notify.SendError{Reason: "busy", RetryAfter: 20 * time.Second})
+	}
+	for i := range 3 {
+		c.Alert(t, fmt.Sprint("alert ", i))
+	}
+	for range 60 {
+		c.Tick(t, time.Second)
+	}
+	got := c.sentTo(ChatID)
+	if len(got) < 4 || got[1]-got[0] < 20*time.Second {
+		t.Errorf("sent after %v, want a rest of 20 s after the first", got)
+	}
+	if status := c.Statuses(t); status != "sent 3" {
+		t.Errorf("notifications: %s, want sent 3", status)
 	}
 }

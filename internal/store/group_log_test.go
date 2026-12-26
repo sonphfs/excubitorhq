@@ -55,10 +55,13 @@ func groupID(t *testing.T, pool *pgxpool.Pool) string {
 // send lets a notifier send everything that is due.
 func send(t *testing.T, s *store.Store, at time.Time) {
 	t.Helper()
-	for _, n := range claim(t, s, at) {
-		if err := s.MarkSent(t.Context(), org, n, at, "1"); err != nil {
-			t.Fatal(err)
+	for all := claim(t, s, at); len(all) > 0; all = claim(t, s, at) {
+		for _, n := range all {
+			if err := s.MarkSent(t.Context(), org, n, at, "1"); err != nil {
+				t.Fatal(err)
+			}
 		}
+		release(t, s, at, store.Release{}, all...)
 	}
 }
 

@@ -13,11 +13,8 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
-const (
-	editBatch = 5
-	// editLease is also the wait before the next try.
-	editLease = time.Minute
-)
+// editLease is also the wait before the next try.
+const editLease = time.Minute
 
 // runEdits changes the messages of alert groups whose state has changed. It
 // is a loop of its own, and changes one message at a time, so that a page
@@ -25,17 +22,18 @@ const (
 func (n *Notifier) runEdits(ctx context.Context) error {
 	return app.Loop(ctx, n.Clock, pollInterval, nil, n.Logger, nil, func(ctx context.Context, now time.Time) error {
 		for ctx.Err() == nil {
-			edits, err := n.Outbox.ClaimEdits(ctx, n.OrganizationID, now, editLease, editBatch)
+			e, err := n.Outbox.ClaimEdit(ctx, n.OrganizationID, now, editLease)
+			if errors.Is(err, store.ErrNotFound) {
+				return nil
+			}
 			if err != nil {
 				return err
 			}
-			for _, e := range edits {
-				if err := n.edit(ctx, e); err != nil {
-					return err
-				}
+			if err := n.edit(ctx, e); err != nil {
+				return err
 			}
-			if len(edits) < editBatch {
-				return nil
+			if now, err = n.Clock.Sync(ctx); err != nil {
+				return err
 			}
 		}
 		return ctx.Err()
@@ -59,6 +57,9 @@ func (n *Notifier) edit(ctx context.Context, e store.Edit) error {
 	err = errors.New("the channel is not configured in this process")
 	if channel, ok := n.Channels[e.Channel]; ok {
 		_, err = channel.Send(ctx, notify.Message{Recipient: e.Recipient, Content: content, Buttons: keyboard, Replaces: e.ProviderMessageID})
+	}
+	if err := n.release(context.WithoutCancel(ctx), e.Slot, true, err); err != nil {
+		return err
 	}
 	if err != nil {
 		advice := notify.Advice(err)

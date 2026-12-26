@@ -11,11 +11,10 @@ import (
 )
 
 // Edit is a message that was sent and does not show the state of its alert
-// group any more.
+// group any more. It holds the slot of its chat.
 type Edit struct {
+	Slot
 	ID                string
-	Channel           string
-	Recipient         string
 	Message           string // as it was sent
 	ProviderMessageID string
 	GroupID           string
@@ -24,23 +23,33 @@ type Edit struct {
 	due time.Time // proves the claim to FinishEdit
 }
 
-// ClaimEdits takes up to limit messages that have to be changed. They are due
-// again after the lease, unless FinishEdit is called.
-func (s *Store) ClaimEdits(ctx context.Context, organizationID string, now time.Time, lease time.Duration, limit int32) ([]Edit, error) {
-	rows, err := s.queries.ClaimEdits(ctx, gen.ClaimEditsParams{
-		OrganizationID: organizationID, EditDueAt: &now, EditDueAt_2: new(now.Add(lease)), Limit: limit,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("claim messages to change: %w", err)
-	}
-	edits := make([]Edit, len(rows))
-	for i, row := range rows {
-		edits[i] = Edit{
-			ID: row.ID, Channel: row.Channel, Recipient: row.Recipient, Message: row.Message,
+// ClaimEdit takes a message that has to be changed, or returns ErrNotFound.
+// It is due again after the lease, unless FinishEdit is called. Call
+// ReleaseSlot as well.
+func (s *Store) ClaimEdit(ctx context.Context, organizationID string, now time.Time, lease time.Duration) (Edit, error) {
+	held := now.Add(slotHold)
+	var edit Edit
+	err := s.inTx(ctx, func(q *gen.Queries) error {
+		slot, err := q.TakeSlotForEdit(ctx, gen.TakeSlotForEditParams{OrganizationID: organizationID, PacedUntil: now, FreeAt: held})
+		if err != nil {
+			return err
+		}
+		row, err := q.ClaimEdit(ctx, gen.ClaimEditParams{
+			OrganizationID: organizationID, EditDueAt: &now, EditDueAt_2: new(now.Add(lease)), Channel: slot.Channel, Recipient: slot.Recipient,
+		})
+		if err != nil {
+			return err // without a row the transaction gives the slot back
+		}
+		edit = Edit{
+			Slot: Slot{slot.Channel, slot.Recipient, held}, ID: row.ID, Message: row.Message,
 			ProviderMessageID: row.ProviderMessageID, GroupID: row.GroupID, TimeZone: row.TimeZone, due: *row.EditDueAt,
 		}
+		return nil
+	})
+	if err != nil {
+		return Edit{}, translate(err)
 	}
-	return edits, nil
+	return edit, nil
 }
 
 // FinishEdit records that a message was changed. Closed means that it has no

@@ -101,6 +101,7 @@ func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metri
 			return (&notifier.Notifier{
 				Outbox: s, Clock: dbClock, Logger: logger.With("component", "notifier"), Status: status, OrganizationID: store.Default.OrganizationID,
 				Channels: map[string]notify.Channel{"telegram": notify.Limited(telegram.New(c.TelegramAPI, c.TelegramBotToken), dbClock, telegram.Limit)},
+				Paces:    map[string]func(string) notify.Pace{"telegram": telegram.Pace},
 				Hints:    hints(db.OutboxChannel),
 			}).Run(ctx)
 		default:

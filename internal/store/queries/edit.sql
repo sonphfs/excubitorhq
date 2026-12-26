@@ -19,20 +19,21 @@ WHERE n.organization_id = $1 AND NOT n.closed AND n.status IN ('sending', 'sent'
       WHERE c.organization_id = n.organization_id AND c.user_id = n.user_id AND c.provider = n.channel
         AND c.external_user_id = n.recipient AND c.unlinked_at IS NULL));
 
--- Moves the time to $3, which is the lease: after it the edit is due again.
--- name: ClaimEdits :many
+-- Takes one message that has to be changed, in the chat whose slot the caller
+-- has taken in this transaction. The time moves to $3, which is the lease:
+-- after it the edit is due again.
+-- name: ClaimEdit :one
 WITH due AS (
     SELECT p.id
     FROM notification AS p
-    WHERE p.organization_id = $1 AND p.status = 'sent' AND p.edit_due_at <= $2
+    WHERE p.organization_id = $1 AND p.channel = $4 AND p.recipient = $5 AND p.status = 'sent' AND p.edit_due_at <= $2
     ORDER BY p.edit_due_at, p.id
-    LIMIT $4
-    FOR UPDATE SKIP LOCKED
+    LIMIT 1
 )
 UPDATE notification AS n
 SET edit_due_at = $3
 FROM due
-WHERE n.organization_id = $1 AND n.id = due.id
+WHERE n.organization_id = $1 AND n.id = due.id AND n.edit_due_at <= $2
 RETURNING n.id, n.channel, n.recipient, n.message, coalesce(n.provider_message_id, '')::text AS provider_message_id, n.edit_due_at,
     coalesce((SELECT u.time_zone FROM users AS u WHERE u.organization_id = n.organization_id AND u.id = n.user_id), '')::text AS time_zone,
     coalesce(n.alert_group_id::text, (

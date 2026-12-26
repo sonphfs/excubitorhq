@@ -15,7 +15,7 @@ It lays `m.Content` out in the markup of the provider and sends it to `m.Recipie
 | The notifier | How |
 | --- | --- |
 | Tries again | After 2 s, then twice as long each time, up to 5 minutes. Never before the time that the provider asked for |
-| Sends at the same time | Up to 10 messages per replica, so `Send` must be safe for concurrent use |
+| Sends at the same time | Up to 10 messages per replica, each to another recipient, so `Send` must be safe for concurrent use |
 | Sets a limit in time | `ctx` ends 30 seconds after the send began, also for the record of the result. Give a request its own limit of 10 seconds |
 | Sends twice in rare cases | If a replica dies after the provider took the message ([ADR-0006](adr/0006-notification-delivery-semantics-and-idempotency-key.md)) |
 
@@ -43,13 +43,15 @@ Return a `notify.SendError` when the provider refuses a message:
 
 ## Rate limits
 
-Declare how fast the provider takes messages, and wrap the channel where the server creates it, in `cmd/excubitor/roles.go`:
+A provider can have two limits. For all messages together, declare how fast it takes them, and wrap the channel where the server creates it, in `cmd/excubitor/roles.go`:
 
 ```go
 notify.Limited(telegram.New(api, token), clock, telegram.Limit)
 ```
 
 The limit holds for one process. With two replicas the provider can see twice as many messages, so choose a value with some room. After a `RetryAfter` the wrapper leaves that recipient alone, and nobody else.
+
+For the messages to one recipient, add a function such as `telegram.Pace` to `Paces` of the notifier in the same file. It returns the time between two messages and the size of a burst. The notifier keeps a queue for each recipient in the database, so this limit holds for all replicas together, and so does a `RetryAfter`. Without the function a recipient still gets one message at a time.
 
 ## Tests
 

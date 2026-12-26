@@ -13,8 +13,15 @@ import (
 // Limit is how fast a provider takes messages from one process. Zero means
 // no limit.
 type Limit struct {
-	Every          time.Duration // between two messages
-	EveryRecipient time.Duration // between two messages to the same recipient
+	Every time.Duration // between two messages
+}
+
+// Pace is how fast a provider takes messages for one recipient, from all
+// processes together. The notifier keeps to it with a queue for each
+// recipient in the database. Zero means one after the other without a pause.
+type Pace struct {
+	Every time.Duration // between two messages, after the burst
+	Burst int           // how many may go at once after a quiet time; 0 counts as 1
 }
 
 const (
@@ -33,7 +40,7 @@ type limited struct {
 
 	mu         sync.Mutex
 	next       time.Time            // when the next message may go
-	recipients map[string]time.Time // the same for each recipient
+	recipients map[string]time.Time // whom the provider asked to leave alone
 }
 
 // Limited returns a channel that keeps to a limit. It also leaves a recipient
@@ -51,7 +58,9 @@ func (l *limited) Send(ctx context.Context, m Message) (string, error) {
 		if pause := Advice(err).RetryAfter; pause > 0 {
 			l.mu.Lock()
 			defer l.mu.Unlock()
-			l.recipients[m.Recipient] = later(l.recipients[m.Recipient], l.clock.Now().Add(pause))
+			now := l.clock.Now()
+			l.recipients[m.Recipient] = later(l.recipients[m.Recipient], now.Add(pause))
+			l.forget(now)
 		}
 	}
 	return id, err
@@ -71,8 +80,6 @@ func (l *limited) wait(ctx context.Context, recipient string) error {
 		}
 		if mine {
 			l.next = turn.Add(l.limit.Every)
-			l.recipients[recipient] = turn.Add(l.limit.EveryRecipient)
-			l.forget(now)
 		}
 		l.mu.Unlock()
 		if turn.After(deadline) {

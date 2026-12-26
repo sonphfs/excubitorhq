@@ -13,35 +13,57 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/store/gen"
 )
 
-// Notification is a row of the outbox that this process may send.
+// Notification is a row of the outbox that this process may send. It holds
+// the slot of its chat.
 type Notification struct {
-	ID        string
-	Channel   string
-	Recipient string
-	Message   string
-	Attempt   int    // 1 for the first try
-	Lease     string // proves the claim to MarkSent and the others
-	IsPage    bool   // of an escalation: ask CancelUnwanted before the send
-	GroupID   string // the alert group that it is about; may be empty
-	Closed    bool   // for MarkSent: the message was sent without buttons, because the group is resolved
+	Slot
+	ID      string
+	Message string
+	Attempt int    // 1 for the first try
+	Lease   string // proves the claim to MarkSent and the others
+	IsPage  bool   // of an escalation: ask CancelUnwanted before the send
+	GroupID string // the alert group that it is about; may be empty
+	Closed  bool   // for MarkSent: the message was sent without buttons, because the group is resolved
 }
 
 // ClaimNotifications takes up to limit notifications that are due, and those
 // whose sender disappeared: a lease that ran out counts as due (ADR-0006).
+// It takes at most one for each chat. Call ReleaseSlot for each of them.
 func (s *Store) ClaimNotifications(ctx context.Context, organizationID string, now time.Time, lease time.Duration, limit int32) ([]Notification, error) {
-	owner, expires := newID(), now.Add(lease)
-	rows, err := s.queries.ClaimNotifications(ctx, gen.ClaimNotificationsParams{
-		OrganizationID: organizationID, NextAttemptAt: now, LeaseOwner: &owner, LeaseExpiresAt: &expires, Limit: limit,
+	owner, expires, held := newID(), now.Add(lease), now.Add(slotHold)
+	var claimed []Notification
+	err := s.inTx(ctx, func(q *gen.Queries) error {
+		slots, err := q.TakeSlots(ctx, gen.TakeSlotsParams{OrganizationID: organizationID, PacedUntil: now, Limit: limit, FreeAt: held})
+		if err != nil || len(slots) == 0 {
+			return err
+		}
+		claim := gen.ClaimNotificationsParams{OrganizationID: organizationID, NextAttemptAt: now, LeaseOwner: &owner, LeaseExpiresAt: &expires}
+		unused := map[Slot]bool{}
+		for _, slot := range slots {
+			claim.Column5, claim.Column6 = append(claim.Column5, slot.Channel), append(claim.Column6, slot.Recipient)
+			unused[Slot{slot.Channel, slot.Recipient, held}] = true
+		}
+		rows, err := q.ClaimNotifications(ctx, claim)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			slot := Slot{row.Channel, row.Recipient, held}
+			delete(unused, slot)
+			claimed = append(claimed, Notification{
+				Slot: slot, ID: row.ID, Message: row.Message,
+				Attempt: int(row.AttemptCount), Lease: owner, IsPage: row.IsPage, GroupID: row.GroupID,
+			})
+		}
+		for slot := range unused {
+			if err := q.FreeSlot(ctx, gen.FreeSlotParams{OrganizationID: organizationID, Channel: slot.Channel, Recipient: slot.Recipient, FreeAt: now}); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("claim notifications: %w", err)
-	}
-	claimed := make([]Notification, len(rows))
-	for i, row := range rows {
-		claimed[i] = Notification{
-			ID: row.ID, Channel: row.Channel, Recipient: row.Recipient, Message: row.Message,
-			Attempt: int(row.AttemptCount), Lease: owner, IsPage: row.IsPage, GroupID: row.GroupID,
-		}
 	}
 	return claimed, nil
 }
