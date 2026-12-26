@@ -58,7 +58,8 @@ func refusedToUsers(o operation) string {
 }
 
 // The matrix of two roles and two scopes on every operation, with objects
-// that exist. Who may not do something gets a refusal, and nothing changes.
+// that exist. Who may not do something gets a refusal, and nothing changes
+// (AC-N8-14).
 func TestEveryRoleAndScopeOnEveryOperation(t *testing.T) {
 	t.Parallel()
 	f := newSignIn(t)
@@ -171,7 +172,7 @@ func TestContactDataStaysWithItsOwner(t *testing.T) {
 }
 
 // A user cannot reach the personal objects of another one, although both are
-// in the same organization.
+// in the same organization (AC-N8-14).
 func TestPersonalObjectsOfAnotherUser(t *testing.T) {
 	t.Parallel()
 	f := newSignIn(t)

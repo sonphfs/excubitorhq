@@ -354,7 +354,7 @@ Gates 8 to 10 are design targets until measured. If the job with 1 vCPU and 512 
 | 2 | [fuzz.yml](../.github/workflows/fuzz.yml), every night; the saved inputs on every pull request ([Fuzzing](#fuzzing)) | EXC-392, EXC-393 | Runs for the webhook formats |
 | 3 | `make coverage` in [ci.yml](../.github/workflows/ci.yml), on every pull request and on `main`; for a release also against the tag of the previous one | EXC-396 | Runs |
 | 4 | [reliability.yml](../.github/workflows/reliability.yml), nightly | EXC-388 | Runs. Smaller tests run on every pull request |
-| 5 | Importer tests | EXC-345 | No importer yet |
+| 5 | [Importer tests](#importer-tests) in the check `Test`, on every pull request and on `main` | EXC-345 | Runs for Opsgenie and Grafana OnCall, on made-up fixtures. The intended differences are in the report of an import ([points 6 and 7](specs/import-grafana-oncall.md#the-model)) |
 | 6 | Upgrade test, on every pull request with a migration | EXC-271, EXC-411 | Waits for the first release |
 | 7 | [postgres.yml](../.github/workflows/postgres.yml), nightly | EXC-065, EXC-389 | The versions run. Through PgBouncer runs one test, not the suite |
 | 8 | Benchmark on the reference machine | EXC-432, EXC-521, EXC-526 | No test yet |
