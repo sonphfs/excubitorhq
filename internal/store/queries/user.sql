@@ -26,8 +26,8 @@ RETURNING *;
 DELETE FROM users WHERE organization_id = @organization_id AND id = @id;
 
 -- name: InsertEmailMethod :one
-INSERT INTO contact_method (organization_id, id, user_id, type, address, created_at)
-VALUES (@organization_id, @id, @user_id, 'email', @address, @created_at)
+INSERT INTO contact_method (organization_id, id, user_id, type, address, verified_at, created_at)
+VALUES (@organization_id, @id, @user_id, 'email', @address, sqlc.narg(verified_at), @created_at)
 RETURNING *;
 
 -- name: ListContactMethods :many

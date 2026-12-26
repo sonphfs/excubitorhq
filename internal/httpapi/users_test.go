@@ -112,7 +112,7 @@ func TestContactMethods(t *testing.T) {
 		t.Fatalf("add: %d %s", created.StatusCode(), created.Body)
 	}
 	method := *created.JSON201
-	same(t, "created", method, apiclient.ContactMethod{Id: method.Id, Type: "email", Address: ptr("pager@example.com"), CreatedAt: at})
+	same(t, "created", method, apiclient.ContactMethod{Id: method.Id, Type: "email", Address: ptr("pager@example.com"), VerifiedAt: ptr(at), CreatedAt: at})
 	same(t, "location", created.HTTPResponse.Header.Get("Location"), "/v1/users/"+user.Id.String()+"/contact_methods/"+method.Id.String())
 	wantCode(t, "the same address", add(ann, user.Id, "pager@example.com").ApplicationproblemJSON409, "contact_method_exists")
 	wantCode(t, "a user of another organization", add(eve, user.Id, "eve@example.com").ApplicationproblemJSON404, "not_found")

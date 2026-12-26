@@ -106,6 +106,7 @@ EXCUBITOR_SMTP_FROM=pager@example.com
 ```
 
 - **An email is a copy, not a page.** It wakes nobody and has no buttons. A person who has only an email address is skipped, and an email that arrives does not count when every Telegram message of a step fails.
+- **An admin decides which addresses count.** An address is verified if an admin has added it, with `POST /v1/users/<id>/contact_methods` and `{"type": "email", "address": "ann@example.com"}`. One that a user adds without being an admin gets nothing, because the server cannot check yet whose it is. The address to sign in with is not used by itself.
 - `starttls` is for port 587 and `tls` for port 465. Without TLS nothing is sent, and the certificate must be valid for the host. `none` is for a mail server on the same machine that asks for no sign-in.
 - The server signs in with the method PLAIN. A mail server that offers only LOGIN or OAuth does not work.
 - A status 4xx, an outage and a refused password or sender are tried again, like a message to Telegram. If the server refuses the recipient or the mail with 5xx, the email is given up and an error is logged.

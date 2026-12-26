@@ -177,9 +177,11 @@ func (a *api) CreateContactMethod(ctx context.Context, r gen.CreateContactMethod
 	if err := f.problem(ctx); err != nil {
 		return nil, err
 	}
-	id := r.UserId.String()
+	id, caller := r.UserId.String(), callerOf(ctx)
 	method, err := once(ctx, a, r.Params.IdempotencyKey, "createContactMethod", id, r.Body, func(s *store.Store) (gen.ContactMethod, error) {
-		return result(ctx, toContactMethod, contactMethodError)(s.AddEmail(ctx, callerOf(ctx).OrganizationID, id, address, a.Clock.Now()))
+		// Without this rule a user could have pages copied to a stranger.
+		verified := caller.Role == auth.Admin
+		return result(ctx, toContactMethod, contactMethodError)(s.AddEmail(ctx, caller.OrganizationID, id, address, verified, a.Clock.Now()))
 	})
 	if err != nil {
 		return nil, err
