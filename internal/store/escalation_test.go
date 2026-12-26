@@ -522,6 +522,110 @@ func TestTwoPagesFailTogether(t *testing.T) {
 	}
 }
 
+// Whoever has a verified address gets a copy of each page. It never stands for
+// the page itself (EXC-217).
+func TestCopiesByEmail(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t, 0, "dan", "eve", "bob")
+	copies := voice
+	copies.EmailCopies = true
+	address := func(name, address string, verified any) {
+		exec(t, o.pool, `INSERT INTO contact_method (organization_id, id, user_id, type, address, verified_at, created_at)
+			VALUES ($1, $2, $3, 'email', $4, $5, $6)`, org, uuid.NewString(), o.ids[name], address, verified, start)
+	}
+	address("dan", "dan@x", start)
+	address("dan", "typo@x", nil)
+	address("eve", "eve@x", start) // email alone is no way to page her
+	address("bob", "bob@x", start)
+	insertAt(t, o.Store, start, "a firing")
+	if _, err := o.ProcessInbox(t.Context(), org, start, 10, func(e store.Event) store.Decision {
+		d := toAlert(e)
+		d.Voice = copies
+		return d
+	}); err != nil {
+		t.Fatal(err)
+	}
+	o.want(t, "0 dan page 1.1", "0 dan@x page 1.1")
+
+	pages := map[string]store.Notification{}
+	for _, n := range claim(t, o.Store, start) {
+		pages[n.Channel] = n
+		if unwanted, err := o.CancelUnwanted(t.Context(), org, n); err != nil || unwanted != store.Wanted {
+			t.Errorf("%s is not wanted, %v", n.Channel, err)
+		}
+	}
+	const notified = "SELECT count(*)::text FROM alert_group_event WHERE kind = 'notified'"
+	if !pages["email"].CausedAt.IsZero() || pages["telegram"].CausedAt.IsZero() {
+		t.Error("a copy counts for the time to a page, or the page does not")
+	}
+	if _, err := o.MarkSent(t.Context(), org, pages["email"], start, "<1@x>"); err != nil {
+		t.Fatal(err)
+	}
+	if got := o.one(t, notified); got != "0" {
+		t.Error("a copy counts as a page in the log")
+	}
+	// Nobody has been paged, although the copy arrived.
+	if err := o.MarkFailed(t.Context(), org, pages["telegram"], start, "blocked"); err != nil {
+		t.Fatal(err)
+	}
+	fire := func(at float64) {
+		t.Helper()
+		due, err := o.DueTimers(t.Context(), org, minute(at), allTimers, store.Timer{}, 10)
+		if err != nil || len(due) != 1 {
+			t.Fatalf("%d timers at minute %v, %v", len(due), at, err)
+		}
+		if _, err := o.ExecuteTimer(t.Context(), org, due[0], minute(at), func(tx *store.Store) error {
+			return tx.Fire(t.Context(), org, due[0], minute(at), copies)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fire(0)
+	o.want(t, "0 bob page 1.3", "0 bob@x page 1.3", "0 dan page 1.1", "0 dan@x page 1.1", "0 shared skipped 1.1 [dan] failed 1.2 eve[eve]")
+
+	// A failed copy does not end the wait, and an address that is gone gets
+	// nothing.
+	exec(t, o.pool, "UPDATE contact_method SET verified_at = NULL WHERE address = 'bob@x'")
+	for _, n := range claim(t, o.Store, start) {
+		if n.Channel != "email" {
+			continue
+		}
+		if unwanted, err := o.CancelUnwanted(t.Context(), org, n); err != nil || unwanted == store.Wanted {
+			t.Errorf("a copy goes to an address that is not verified: %v", err)
+		}
+	}
+	if due, err := o.DueTimers(t.Context(), org, start, allTimers, store.Timer{}, 10); err != nil || len(due) != 0 {
+		t.Errorf("%d timers, %v", len(due), err)
+	}
+}
+
+// The time to a page ends with the page, also when a copy was faster.
+func TestACopyIsNotTheFirstPage(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t, 0, "dan")
+	exec(t, o.pool, `INSERT INTO contact_method (organization_id, id, user_id, type, address, verified_at, created_at)
+		VALUES ($1, $2, $3, 'email', 'dan@x', $4, $4)`, org, uuid.NewString(), o.ids["dan"], start)
+	insertAt(t, o.Store, start, "a firing")
+	if _, err := o.ProcessInbox(t.Context(), org, start, 10, func(e store.Event) store.Decision {
+		d := toAlert(e)
+		d.Voice = voice
+		d.EmailCopies = true
+		return d
+	}); err != nil {
+		t.Fatal(err)
+	}
+	pages := map[string]store.Notification{}
+	for _, n := range claim(t, o.Store, start) {
+		pages[n.Channel] = n
+	}
+	if _, err := o.MarkSent(t.Context(), org, pages["email"], start, "<1@x>"); err != nil {
+		t.Fatal(err)
+	}
+	if first, err := o.MarkSent(t.Context(), org, pages["telegram"], start, "1"); err != nil || !first {
+		t.Errorf("first %v, %v; want the page to count", first, err)
+	}
+}
+
 // E33: the next step sees an override that was made during the wait.
 func TestAScheduleThatChangesDuringAWait(t *testing.T) {
 	t.Parallel()

@@ -117,7 +117,7 @@ func (s *Store) MarkSent(ctx context.Context, organizationID string, n Notificat
 			OrganizationID: organizationID, ID: n.ID, LeaseOwner: &n.Lease, SentAt: &now, ProviderMessageID: &providerMessageID, Closed: n.Closed,
 		})
 		first = row.FirstAccepted
-		if err != nil || row.AlertGroupID == nil {
+		if err != nil || row.AlertGroupID == nil || n.Channel == "email" { // a copy is no page
 			return err
 		}
 		return q.LogAlertGroupNotified(ctx, gen.LogAlertGroupNotifiedParams{OrganizationID: organizationID, AlertGroupID: *row.AlertGroupID, OccurredAt: now})

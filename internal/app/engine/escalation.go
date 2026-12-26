@@ -18,7 +18,7 @@ import (
 
 // voice is how the engine speaks to people.
 func (e *Engine) voice() store.Voice {
-	return store.Voice{Channel: "telegram", Recipient: e.ChatID, Texts: texts{}}
+	return store.Voice{Channel: "telegram", Recipient: e.ChatID, Texts: texts{}, EmailCopies: e.EmailCopies}
 }
 
 // fire is the TimerHandler of every kind that the store knows.

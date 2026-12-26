@@ -101,7 +101,7 @@ WHERE n.organization_id = $1 AND n.id = $2 AND n.alert_group_id IS NOT NULL
       SELECT FROM notification AS o
       WHERE o.organization_id = n.organization_id AND o.escalation_run_id = n.escalation_run_id
         AND o.loop_number = n.loop_number AND o.step_position = n.step_position
-        AND o.alert_group_id IS NOT NULL AND o.status <> 'failed')
+        AND o.alert_group_id IS NOT NULL AND o.status <> 'failed' AND o.channel <> 'email')
 `
 
 type EndWaitOfFailedPageParams struct {
@@ -303,7 +303,7 @@ const hasPagedInLoop = `-- name: HasPagedInLoop :one
 SELECT EXISTS (
     SELECT FROM notification
     WHERE organization_id = $1 AND escalation_run_id = $2 AND loop_number = $3
-      AND alert_group_id IS NOT NULL AND status <> 'failed'
+      AND alert_group_id IS NOT NULL AND status <> 'failed' AND channel <> 'email'
 )
 `
 
@@ -314,7 +314,7 @@ type HasPagedInLoopParams struct {
 }
 
 // Whether a loop has paged somebody. A page that failed for good does not
-// count.
+// count, and neither does a copy by email.
 func (q *Queries) HasPagedInLoop(ctx context.Context, arg HasPagedInLoopParams) (bool, error) {
 	row := q.db.QueryRow(ctx, hasPagedInLoop, arg.OrganizationID, arg.EscalationRunID, arg.LoopNumber)
 	var exists bool
@@ -485,12 +485,12 @@ FROM notification AS n
 LEFT JOIN users AS u ON u.organization_id = n.organization_id AND u.id = n.user_id
 LEFT JOIN chat_channel AS c ON c.organization_id = n.organization_id AND c.id = n.chat_channel_id
 WHERE n.organization_id = $1 AND n.escalation_run_id = $2
-  AND n.loop_number = $3 AND n.step_position = $4 AND n.alert_group_id IS NOT NULL
+  AND n.loop_number = $3 AND n.step_position = $4 AND n.alert_group_id IS NOT NULL AND n.channel <> 'email'
   AND NOT EXISTS (
       SELECT FROM notification AS o
       WHERE o.organization_id = n.organization_id AND o.escalation_run_id = n.escalation_run_id
         AND o.loop_number = n.loop_number AND o.step_position = n.step_position
-        AND o.alert_group_id IS NOT NULL AND o.status <> 'failed')
+        AND o.alert_group_id IS NOT NULL AND o.status <> 'failed' AND o.channel <> 'email')
 ORDER BY name
 `
 
@@ -502,7 +502,7 @@ type ListFailedRecipientsParams struct {
 }
 
 // Who a step has tried to page, if every one of its pages failed for good
-// (E09).
+// (E09). Here and below, a copy by email does not count as a page.
 func (q *Queries) ListFailedRecipients(ctx context.Context, arg ListFailedRecipientsParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, listFailedRecipients,
 		arg.OrganizationID,
@@ -692,6 +692,43 @@ func (q *Queries) ListSteps(ctx context.Context, arg ListStepsParams) ([]ListSte
 			&i.TargetID,
 			&i.TargetName,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVerifiedEmails = `-- name: ListVerifiedEmails :many
+SELECT user_id, coalesce(address, '')::text AS address FROM contact_method
+WHERE organization_id = $1 AND user_id = ANY ($2::uuid[]) AND type = 'email' AND verified_at IS NOT NULL
+ORDER BY user_id, created_at, id
+`
+
+type ListVerifiedEmailsParams struct {
+	OrganizationID string
+	UserIds        []string
+}
+
+type ListVerifiedEmailsRow struct {
+	UserID  string
+	Address string
+}
+
+// Where copies of the pages of some people go.
+func (q *Queries) ListVerifiedEmails(ctx context.Context, arg ListVerifiedEmailsParams) ([]ListVerifiedEmailsRow, error) {
+	rows, err := q.db.Query(ctx, listVerifiedEmails, arg.OrganizationID, arg.UserIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListVerifiedEmailsRow
+	for rows.Next() {
+		var i ListVerifiedEmailsRow
+		if err := rows.Scan(&i.UserID, &i.Address); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

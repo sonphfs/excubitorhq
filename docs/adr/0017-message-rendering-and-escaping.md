@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-26. Built for Telegram and email in task EXC-216. No message has been shown by a real Telegram client or mail client yet (EXC-210, EXC-217).
+Proposed, 2026-12-26. Built for Telegram and email in task EXC-216. No message has been shown by a real Telegram client or mail client yet (EXC-210). A test reads an email back from Mailpit (EXC-217).
 
 ## Context
 

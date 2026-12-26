@@ -229,6 +229,9 @@ type Voice struct {
 	Channel   string
 	Recipient string
 	Texts     Texts
+	// EmailCopies sends every page of a person also to their verified email
+	// addresses. A copy never counts as a page.
+	EmailCopies bool
 }
 
 // startRun begins an escalation. The first step runs at once. Without a
@@ -330,6 +333,11 @@ func (s *Store) advance(ctx context.Context, organizationID, groupID, runID stri
 	}
 	page := gen.InsertPageParams{OrganizationID: organizationID, EscalationRunID: &runID, AlertEventReceivedAt: receivedAt, CreatedAt: now}
 	if plan.At != (escalation.Position{}) {
+		if v.EmailCopies {
+			if err := s.addEmails(ctx, organizationID, plan.UserIDs, people); err != nil {
+				return err
+			}
+		}
 		details.At = plan.At
 		page.AlertGroupID, page.LoopNumber, page.StepPosition = &groupID, number(plan.At.Loop), number(plan.At.Step)
 		if err := s.insertPages(ctx, page, plan, people, details, v.Texts); err != nil {
@@ -369,6 +377,7 @@ type person struct {
 	name     string
 	timeZone string
 	accounts []string // Telegram accounts, in a fixed order
+	emails   []string // for copies, in a fixed order
 }
 
 // directory keeps what the steps of one transaction have read.
@@ -426,6 +435,20 @@ func (s *Store) reach(ctx context.Context, organizationID string, step escalatio
 	return r, nil
 }
 
+// addEmails looks up where the copies of a page go.
+func (s *Store) addEmails(ctx context.Context, organizationID string, userIDs []string, d *directory) error {
+	rows, err := s.queries.ListVerifiedEmails(ctx, gen.ListVerifiedEmailsParams{OrganizationID: organizationID, UserIds: userIDs})
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		p := d.people[row.UserID]
+		p.emails = append(p.emails, row.Address)
+		d.people[row.UserID] = p
+	}
+	return nil
+}
+
 // failedStep returns the step before at if none of its pages arrived.
 func (s *Store) failedStep(ctx context.Context, organizationID, runID string, at escalation.Position) ([]Skip, error) {
 	at.Step--
@@ -460,14 +483,21 @@ func (s *Store) insertPages(ctx context.Context, page gen.InsertPageParams, plan
 		page.Message = texts.Page(g)
 		return s.insertPage(ctx, page)
 	}
+	receivedAt := page.AlertEventReceivedAt
 	for _, userID := range plan.UserIDs {
 		g.TimeZone = d.people[userID].timeZone
 		page.Message = texts.Page(g)
-		for i, account := range d.people[userID].accounts {
-			page.ID, page.UserID, page.Channel, page.Recipient = newID(), &userID, "telegram", account
-			page.RulePosition = int32(i)
-			if err := s.insertPage(ctx, page); err != nil {
-				return err
+		for channel, recipients := range map[string][]string{"telegram": d.people[userID].accounts, "email": d.people[userID].emails} {
+			for i, recipient := range recipients {
+				page.ID, page.UserID, page.Channel, page.Recipient = newID(), &userID, channel, recipient
+				page.RulePosition = int32(i)
+				page.AlertEventReceivedAt = receivedAt
+				if channel == "email" { // a copy does not count for the time to a page
+					page.AlertEventReceivedAt = nil
+				}
+				if err := s.insertPage(ctx, page); err != nil {
+					return err
+				}
 			}
 		}
 	}

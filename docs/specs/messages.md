@@ -2,7 +2,7 @@
 
 This page specifies the messages Excubitor sends on Telegram and by email in the first alpha: their content, the buttons, what a message looks like after a button is pressed, the error answers, and what happens when a user who is not linked presses a button. It prepares backlog task EXC-211 (milestone M1a).
 
-> **Status: design phase, Proposed, 2026-12-24.** The code words the Telegram messages of a new page, a step, a skipped step and an unclaimed alert, and their changes, like the templates below (EXC-216). Emails are worded but not sent (EXC-217). No message has been sent to a real chat. EXC-211 requires that the message templates are approved by 2 design partner teams. That approval has not happened: no design partner team has been recruited yet (EXC-051). Until it happens, every wording, layout, button label, limit and duration on this page is a proposal. Statements about the Telegram Bot API are written from existing knowledge and must be checked against the official documentation and in the spike of EXC-210.
+> **Status: design phase, Proposed, 2026-12-24.** The code words the Telegram messages of a new page, a step, a skipped step and an unclaimed alert, and their changes, like the templates below (EXC-216). Copies by email are sent over SMTP (EXC-217). No message has been sent to a real chat or a real mailbox. EXC-211 requires that the message templates are approved by 2 design partner teams. That approval has not happened: no design partner team has been recruited yet (EXC-051). Until it happens, every wording, layout, button label, limit and duration on this page is a proposal. Statements about the Telegram Bot API are written from existing knowledge and must be checked against the official documentation and in the spike of EXC-210.
 
 Sources: requirement B6 in the [system analysis](../../system-analysis.md); [ADR-0018](../adr/0018-chat-model-telegram-and-slack.md) (chat model); [ADR-0016](../adr/0016-expression-language-and-sandbox.md) (no user-written templates); [ADR-0030](../adr/0030-authentication-in-first-releases.md) (linked chat users); the [threat model](../threat-model.md); tasks EXC-211, EXC-214, EXC-215, EXC-216 and EXC-217 in the [backlog](../backlog.md). The behaviour behind each message is in the [escalation decision table](escalation-decision-table.md); its row codes (E01 to E36) are used below.
 
@@ -313,7 +313,7 @@ Sent by Excubitor at <installation-name>.
 
 The reason line is empty for a new page and is the "Not acknowledged", "Snooze ended" or "Acknowledgement expired" line of T2 and T3 otherwise.
 
-Proposed email rules: the message has a plain text part and an HTML part with the same content and no remote image; the subject has no line break; all emails of one alert group carry the same thread headers so that mail clients group them.
+Proposed email rules: the message has a plain text part and an HTML part with the same content and no remote image; the subject has no line break; all emails of one alert group carry the same thread headers so that mail clients group them. Built in EXC-217: `In-Reply-To` and `References` name an identifier made from the alert group and the domain of the sender.
 
 ## Escaping and truncation
 

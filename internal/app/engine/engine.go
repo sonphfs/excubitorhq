@@ -47,6 +47,7 @@ type Engine struct {
 	Hints          <-chan struct{}    // announces new events; nil to poll only
 	OrganizationID string
 	ChatID         string // the Telegram chat for alerts without a policy, and for notices of a team without a shared channel
+	EmailCopies    bool   // a page of a person also goes to their verified email addresses
 
 	// MaintainPartitions creates the partitions for the coming days and drops
 	// the old ones.
