@@ -1,0 +1,3 @@
+go test fuzz v1
+string("{e:d(+1,l.bind(3,+2,l.bind(4,+3,l.bind(5,+4,l.bind(v6, v5 + v5, cel.bind(v7, v6 + v6, cel.bind(v8, v7 + v7, cel.bind(v9+ v8, cel.bind(v10, v9 + v9, cel.bind(v11, v10 + v10, cel.bind(v12, v11 + v11, cel.bind(v13, v12 + v12, cel.bind(v14, v13 + v13, cel.bind(v15, v14 + v14, cel.bind(v16, v15 + v15, cel.bind(v17, v16 + v16, cel.bind(v18, v17 + v17, cel.bind(v19, v18 + v18, cel.bind(v20, v19 + v19D cel.bind(v21, v20 + v20, cel.bind(v22, v21 + v21, cel.bind(v23, v22 + v22, cel.bind(v24, v23 + v23, cel.bind(v25, v24 +bvcl4,  e2.ind(v26, v25 + v25, cel.bind(v27, v26 + v26, cel.bind(v28,v23 + v2\x94 + v27, cel.bind(v29, v28 + v28, v29)))))))))))\xfe))")
+[]byte("ert{title: string(cel.bi")

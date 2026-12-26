@@ -1,0 +1,4 @@
+go test fuzz v1
+string("0000\xec\"'000")
+string("v0=a8f40c0b2a006479f3830cd5b9c6f614fa81e1a9f839220a4596Rdfffa35f977")
+[]byte("")

@@ -1,0 +1,3 @@
+go test fuzz v1
+string("s.l(s.l(l()a]+s[]+[\"\")[)")
+string("Di sk is fu\x05\xc8\x16ll")

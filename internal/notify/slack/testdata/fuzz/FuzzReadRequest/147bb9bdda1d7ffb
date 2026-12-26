@@ -1,0 +1,4 @@
+go test fuzz v1
+string("00000")
+string("0")
+[]byte("'\xe4\xde\xc3r02%3A%5B%7B%22action_i%3P%22excubitor_ack%")
