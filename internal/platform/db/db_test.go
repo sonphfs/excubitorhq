@@ -66,6 +66,31 @@ func TestAFailedMigrationChangesNothing(t *testing.T) {
 	}
 }
 
+// The way to add an index in docs/migration-policy.md.
+func TestAnIndexIsBuiltConcurrently(t *testing.T) {
+	t.Parallel()
+	url := dbtest.Empty(t)
+	files := fstest.MapFS{
+		"00001_table.sql": {Data: []byte("-- +goose Up\nCREATE TABLE big (id int);\nINSERT INTO big VALUES (1), (1);\n")},
+		"00002_index.sql": {Data: []byte("-- +goose NO TRANSACTION\n-- +goose Up\nDROP INDEX CONCURRENTLY IF EXISTS big_key;\nCREATE UNIQUE INDEX CONCURRENTLY big_key ON big (id);\n")},
+	}
+	if _, err := db.Migrate(t.Context(), url, files); err == nil {
+		t.Fatal("a unique index was built although a value is there twice")
+	}
+	// The first try has left an invalid index.
+	pool := dbtest.Open(t, url)
+	if _, err := pool.Exec(t.Context(), "DELETE FROM big"); err != nil {
+		t.Fatal(err)
+	}
+	if applied, err := db.Migrate(t.Context(), url, files); err != nil || len(applied) != 1 {
+		t.Fatalf("applied %v, %v; want the second file", applied, err)
+	}
+	var valid bool
+	if err := pool.QueryRow(t.Context(), "SELECT indisvalid FROM pg_index WHERE indexrelid = 'big_key'::regclass").Scan(&valid); err != nil || !valid {
+		t.Errorf("valid %v, %v", valid, err)
+	}
+}
+
 // Rule T5 of ADR-0012. That no statement reads the clock (T3 and T4) is
 // checked by tools/check/sqlclock.py.
 func TestEveryInstantHasATimeZone(t *testing.T) {
