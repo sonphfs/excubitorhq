@@ -36,10 +36,27 @@ updates:
       prefix: "build"
     open-pull-requests-limit: 5
 
+  # Patroni in the reference deployment (docs/ha.md).
+  - package-ecosystem: "pip"
+    directory: "/deploy/ha"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    cooldown:
+      default-days: 7
+    groups:
+      patroni:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "build"
+    open-pull-requests-limit: 5
+
   - package-ecosystem: "docker"
     directories:
       - "/"
       - "/cmd/fake-telegram"
+      - "/deploy/ha"
       - "/dev"
     schedule:
       interval: "weekly"
@@ -50,12 +67,18 @@ updates:
       docker-images:
         patterns:
           - "*"
+    # deploy/ha has the PostgreSQL of internal/setup, see below.
+    ignore:
+      - dependency-name: "postgres"
+        update-types:
+          - "version-update:semver-major"
     commit-message:
       prefix: "build"
     open-pull-requests-limit: 5
 
   - package-ecosystem: "docker-compose"
     directories:
+      - "/deploy/ha"
       - "/dev"
       - "/internal/setup"
       - "/test/smoke"

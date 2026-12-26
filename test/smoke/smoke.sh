@@ -1,9 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
 #
-# The end-to-end tests (docs/testing.md). SUITE chooses one: "smoke", or
-# "replicas" with two servers. "make smoke" and "make replicas" build the images
-# and run it:
+# The end-to-end tests (docs/testing.md). SUITE chooses one: "smoke", "replicas"
+# with two servers, or "ha" with the reference deployment of docs/ha.md.
+# "make smoke", "make replicas" and "make ha" build the images and run it:
 #   run     install like a user, test the installation and delete it
 #   up      only install and start it
 #   test    only test it; needs a new installation
@@ -19,17 +19,24 @@ directory=$root/bin/$suite
 services=server
 [ "$suite" = smoke ] || services="server proxy"
 image=${IMAGE:-excubitor:local}
+overlay=$here/$suite.yaml
+[ "$suite" != ha ] || overlay=$directory/ha/compose.ha.yaml
 
 export FAKE_TELEGRAM_IMAGE="${FAKE_TELEGRAM_IMAGE:-excubitor-fake-telegram:local}"
 export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-excubitor-$suite}"
-export COMPOSE_FILE="$directory/compose.yaml:$root/tools/compose/fake-telegram.yaml:$here/$suite.yaml"
+export COMPOSE_FILE="$directory/compose.yaml:$overlay:$root/tools/compose/fake-telegram.yaml"
 export PUBLISH_INGEST=127.0.0.1:0 PUBLISH_API=127.0.0.1:0 PUBLISH_FAKE_TELEGRAM=0
 
 up() {
 	mkdir -p "$directory"
 	docker run --rm --user "$(id -u):$(id -g)" --volume "$directory:/work" \
 		--env EXCUBITOR_TELEGRAM_BOT_TOKEN=1:made-up --env EXCUBITOR_TELEGRAM_CHAT_ID=42 "$image" init -image "$image"
-	docker compose up --detach --wait --wait-timeout 120 $services
+	if [ "$suite" = ha ]; then # as docs/ha.md tells
+		cp -R "$root/deploy/ha" "$directory/ha"
+		printf 'PATRONI_%s_PASSWORD=made-up\n' SUPERUSER REPLICATION >> "$directory/.env"
+		docker compose build --quiet
+	fi
+	docker compose up --detach --wait --wait-timeout 180 $services
 }
 
 run_test() {

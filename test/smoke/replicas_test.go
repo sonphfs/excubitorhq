@@ -23,21 +23,19 @@ const chats = 100
 // installation is a new installation with a policy and an integration for each
 // chat.
 type installation struct {
-	servers []string // the address of the ingest listener of each replica
-	fake    telegram
-	tokens  []string // of the integration that pages the chat with this index
+	fake   telegram
+	tokens []string // of the integration that pages the chat with this index
+	// psql reads from the database.
+	psql func(t *testing.T, query string) string
 }
 
 func chatID(i int) string { return fmt.Sprint(5000 + i) }
 
-func setUp(t *testing.T) installation {
+// setUp uses the API at an address.
+func setUp(t *testing.T, address string, psql func(t *testing.T, query string) string) installation {
 	t.Helper()
-	in := installation{fake: telegram{"http://" + docker(t, "port", "fake-telegram", "8081")}}
-	for _, index := range []string{"1", "2"} {
-		in.servers = append(in.servers, "http://"+docker(t, "port", "--index", index, "server", "8080"))
-	}
-	api := "http://" + docker(t, "port", "--index", "1", "server", "8082") + "/v1"
-	c, _ := signIn(t, api, "ann@example.com", password(t, "create", "-email", "ann@example.com", "-name", "Ann"))
+	in := installation{fake: telegram{"http://" + docker(t, "port", "fake-telegram", "8081")}, psql: psql}
+	c, _ := signIn(t, "http://"+address+"/v1", "ann@example.com", password(t, "create", "-email", "ann@example.com", "-name", "Ann"))
 	ctx := t.Context()
 	team := must[apiclient.Team](t)(c.CreateTeamWithResponse(ctx, nil, apiclient.TeamCreate{Name: "Core"}))
 	service := must[apiclient.Service](t)(c.CreateServiceWithResponse(ctx, nil, apiclient.ServiceCreate{Name: "Database", TeamId: team.Id}))
@@ -53,7 +51,7 @@ func setUp(t *testing.T) installation {
 	return in
 }
 
-// psql reads from the database of the installation.
+// psql reads from the database of an installation that has one.
 func psql(t *testing.T, query string) string {
 	t.Helper()
 	return docker(t, "exec", "--no-TTY", "postgres", "psql", "--username=excubitor", "--tuples-only", "--no-align", "--command="+query)
@@ -70,6 +68,21 @@ func (in installation) send(t *testing.T, server string, alert int) error {
 	return nil
 }
 
+// place names an alert and its chat.
+func place(alert int) string { return fmt.Sprintf("Alert %05d to %s", alert, chatID(alert%chats)) }
+
+// sent counts the messages of each alert, by place, and those of each replica.
+func (in installation) sent(t *testing.T) (alerts, replicas map[string]int) {
+	t.Helper()
+	alerts, replicas = map[string]int{}, map[string]int{}
+	for _, m := range in.fake.messages(t, "sendMessage") {
+		_, title, _ := strings.Cut(m.text, "Alert ")
+		alerts["Alert "+title[:min(5, len(title))]+" to "+m.chat]++
+		replicas[m.from]++
+	}
+	return alerts, replicas
+}
+
 // check waits until the servers have nothing left to do. Then each alert below
 // count has to be one message to its chat, and nothing else was sent. It
 // returns the number of events that the groups have together.
@@ -80,19 +93,13 @@ func (in installation) check(t *testing.T, count int) (events int) {
 	want := fmt.Sprintf("0|%d|%d", count, count)
 	state := ""
 	waitUntil(t, "every message is sent", 3*time.Minute, func() bool {
-		state = psql(t, `SELECT (SELECT count(*) FROM alert_event WHERE processed_at IS NULL),
+		state = in.psql(t, `SELECT (SELECT count(*) FROM alert_event WHERE processed_at IS NULL),
 			count(*), count(*) FILTER (WHERE status = 'sent') FROM notification`)
 		return state == want || t.Failed()
 	})
-	sent := map[string]int{} // by title and chat
-	replicas := map[string]int{}
-	for _, m := range in.fake.messages(t, "sendMessage") {
-		_, title, _ := strings.Cut(m.text, "Alert ")
-		sent["Alert "+title[:min(5, len(title))]+" to "+m.chat]++
-		replicas[m.from]++
-	}
+	sent, replicas := in.sent(t)
 	for i := range count {
-		key := fmt.Sprintf("Alert %05d to %s", i, chatID(i%chats))
+		key := place(i)
 		if sent[key] != 1 {
 			t.Errorf("%s: %d messages, want 1", key, sent[key])
 		}
@@ -105,7 +112,7 @@ func (in installation) check(t *testing.T, count int) (events int) {
 	if len(replicas) != 2 {
 		t.Errorf("%d replicas have sent messages, want 2", len(replicas))
 	}
-	groups, sum, _ := strings.Cut(psql(t, "SELECT count(*), sum(event_count) FROM alert_group"), "|")
+	groups, sum, _ := strings.Cut(in.psql(t, "SELECT count(*), sum(event_count) FROM alert_group"), "|")
 	if groups != strconv.Itoa(count) {
 		t.Errorf("%s groups, want %d", groups, count)
 	}
@@ -120,7 +127,7 @@ func TestTwoReplicas(t *testing.T) {
 	if os.Getenv("EXCUBITOR_SMOKE") != "replicas" {
 		t.Skip("run it with: make replicas")
 	}
-	in := setUp(t)
+	in := setUp(t, docker(t, "port", "--index", "1", "server", "8082"), psql)
 	const alerts = 1000
 	if !t.Run("each page is sent once", func(t *testing.T) { testStorm(t, in, alerts) }) {
 		return // the next test counts on it
@@ -131,6 +138,10 @@ func TestTwoReplicas(t *testing.T) {
 // The test of EXC-410: each of 1,000 alerts comes to both replicas at once, as
 // from a pair of monitoring servers, and each is one message to its chat.
 func testStorm(t *testing.T, in installation, alerts int) {
+	var servers []string // the ingest listener of each replica
+	for _, index := range []string{"1", "2"} {
+		servers = append(servers, "http://"+docker(t, "port", "--index", index, "server", "8080"))
+	}
 	began := system.Now()
 	numbers := make(chan int)
 	var senders sync.WaitGroup
@@ -138,7 +149,7 @@ func testStorm(t *testing.T, in installation, alerts int) {
 		senders.Go(func() {
 			for i := range numbers {
 				var both sync.WaitGroup
-				for _, server := range in.servers {
+				for _, server := range servers {
 					both.Go(func() {
 						if err := in.send(t, server, i); err != nil {
 							t.Error(err)

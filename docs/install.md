@@ -7,7 +7,7 @@ This page goes from an empty directory, or a fresh Linux machine, to a test aler
 | You bring | Docker Engine 25 or later, with Compose | Linux with systemd, and PostgreSQL 16 or later |
 | You get | Server and database in containers, set up by one command | A service that uses your database |
 
-Both run one server, on amd64 or arm64. The server needs little: the setup allows it 512 MB of memory, and PostgreSQL 1 GB with Compose. These numbers are a proposal that no load test has confirmed.
+Both run one server, on amd64 or arm64. For two servers and a database with a standby, see [Run Excubitor with high availability](ha.md). The server needs little: the setup allows it 512 MB of memory, and PostgreSQL 1 GB with Compose. These numbers are a proposal that no load test has confirmed.
 
 > **There is no release yet.** The commands below name version 0.2.0, the first one that is planned to have an image. Until then, build the image yourself: run `make image` in a clone of this repository (needs Go and Docker), use `excubitor:local` as the image in the commands, and add `-image excubitor:local` after `init`. `make build` gives you the binary `bin/excubitor`.
 >

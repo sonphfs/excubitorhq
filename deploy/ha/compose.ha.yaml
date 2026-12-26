@@ -1,0 +1,185 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Two servers, and PostgreSQL with a synchronous standby and automatic failover,
+# on one machine: to try out and to copy from, see docs/ha.md. Put this
+# directory next to the files of "excubitor init", and add to .env:
+#   COMPOSE_FILE=compose.yaml:ha/compose.ha.yaml
+#   PATRONI_SUPERUSER_PASSWORD and PATRONI_REPLICATION_PASSWORD
+#
+# In production, each group below is a machine of its own:
+#   1: postgres-1, etcd-1, a server     2: postgres-2, etcd-2, a server
+#   3: etcd-3, which only votes
+x-etcd: &etcd
+  image: quay.io/coreos/etcd:v3.6.18@sha256:e7cdad1d740f7bc56a7a7e74fcb25a69da77cf73794d9c196023c9d848fc084f
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  networks: [cluster]
+  mem_limit: 128m
+  restart: unless-stopped
+x-etcd-environment: &etcd-environment
+  ETCD_DATA_DIR: /etcd-data
+  ETCD_LISTEN_CLIENT_URLS: http://0.0.0.0:2379
+  ETCD_LISTEN_PEER_URLS: http://0.0.0.0:2380
+  ETCD_INITIAL_CLUSTER: etcd-1=http://etcd-1:2380,etcd-2=http://etcd-2:2380,etcd-3=http://etcd-3:2380
+  ETCD_INITIAL_CLUSTER_STATE: new
+
+x-postgres: &postgres
+  build: ./ha
+  image: ${POSTGRES_HA_IMAGE:-excubitor-postgres-ha:local}
+  read_only: true
+  tmpfs:
+    - /tmp
+    - /var/run/postgresql:uid=70,gid=70,mode=0775
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  healthcheck:
+    # Patroni answers 200 for the primary and for a standby that replicates.
+    test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:8008/health"]
+    interval: 5s
+    timeout: 3s
+    start_period: 120s
+    start_interval: 1s
+  depends_on: [etcd-1, etcd-2, etcd-3]
+  mem_limit: 1g
+  shm_size: 128m
+  stop_grace_period: 60s
+  restart: unless-stopped
+x-postgres-environment: &postgres-environment
+  PATRONI_ETCD3_HOSTS: "'etcd-1:2379','etcd-2:2379','etcd-3:2379'"
+  PATRONI_SUPERUSER_PASSWORD: ${PATRONI_SUPERUSER_PASSWORD:?a long random password in the file .env}
+  PATRONI_REPLICATION_PASSWORD: ${PATRONI_REPLICATION_PASSWORD:?a long random password in the file .env}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+# Both hosts. The driver takes the one that accepts writes, which is the primary.
+x-database: &database
+  EXCUBITOR_DATABASE_URL: postgres://excubitor:${POSTGRES_PASSWORD}@postgres-1:5432,postgres-2:5432/excubitor?sslmode=disable&target_session_attrs=read-write&connect_timeout=3
+x-after-postgres: &after-postgres
+  postgres-1:
+    condition: service_healthy
+  postgres-2:
+    condition: service_healthy
+
+services:
+  postgres: !reset null
+
+  etcd-1:
+    <<: *etcd
+    environment:
+      <<: *etcd-environment
+      ETCD_NAME: etcd-1
+      ETCD_ADVERTISE_CLIENT_URLS: http://etcd-1:2379
+      ETCD_INITIAL_ADVERTISE_PEER_URLS: http://etcd-1:2380
+    volumes: ["etcd-1:/etcd-data"]
+  etcd-2:
+    <<: *etcd
+    environment:
+      <<: *etcd-environment
+      ETCD_NAME: etcd-2
+      ETCD_ADVERTISE_CLIENT_URLS: http://etcd-2:2379
+      ETCD_INITIAL_ADVERTISE_PEER_URLS: http://etcd-2:2380
+    volumes: ["etcd-2:/etcd-data"]
+  etcd-3:
+    <<: *etcd
+    environment:
+      <<: *etcd-environment
+      ETCD_NAME: etcd-3
+      ETCD_ADVERTISE_CLIENT_URLS: http://etcd-3:2379
+      ETCD_INITIAL_ADVERTISE_PEER_URLS: http://etcd-3:2380
+    volumes: ["etcd-3:/etcd-data"]
+
+  postgres-1:
+    <<: *postgres
+    environment:
+      <<: *postgres-environment
+      PATRONI_NAME: postgres-1
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: postgres-1.cluster:5432
+      PATRONI_RESTAPI_CONNECT_ADDRESS: postgres-1.cluster:8008
+    networks:
+      database:
+      cluster:
+        aliases: [postgres-1.cluster]
+    volumes: ["postgres-1:/var/lib/postgresql/patroni"]
+  postgres-2:
+    <<: *postgres
+    environment:
+      <<: *postgres-environment
+      PATRONI_NAME: postgres-2
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: postgres-2.cluster:5432
+      PATRONI_RESTAPI_CONNECT_ADDRESS: postgres-2.cluster:8008
+    networks:
+      database:
+      cluster:
+        aliases: [postgres-2.cluster]
+    volumes: ["postgres-2:/var/lib/postgresql/patroni"]
+
+  migrate:
+    environment: *database
+    depends_on: !override
+      <<: *after-postgres
+
+  server:
+    environment:
+      <<: *database
+      # Only for PostgreSQL. .env would hand them to the server.
+      PATRONI_SUPERUSER_PASSWORD: ""
+      PATRONI_REPLICATION_PASSWORD: ""
+    depends_on: !override
+      <<: *after-postgres
+      migrate:
+        condition: service_completed_successfully
+    ports: !reset []
+    deploy:
+      replicas: 2
+
+  # One address for the alert sources and the API. In production this is your
+  # load balancer, with the same rules.
+  proxy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    configs:
+      - source: caddy
+        target: /etc/caddy/Caddyfile
+    ports:
+      - "${PUBLISH_INGEST:-127.0.0.1:8080}:8080"
+      - "${PUBLISH_API:-127.0.0.1:8082}:8082"
+    networks: [default]
+    mem_limit: 128m
+    restart: unless-stopped
+
+configs:
+  caddy:
+    # docs/running.md, "Restart without a gap", explains the settings.
+    content: |
+      {
+        auto_https off
+        admin off
+      }
+      (servers) {
+        lb_try_duration 10s
+        fail_duration 5s
+      }
+      :8080 {
+        reverse_proxy ${COMPOSE_PROJECT_NAME}-server-1:8080 ${COMPOSE_PROJECT_NAME}-server-2:8080 {
+          import servers
+          lb_retry_match path /v1/ingest/*
+          request_buffers 2MB
+        }
+      }
+      :8082 {
+        reverse_proxy ${COMPOSE_PROJECT_NAME}-server-1:8082 ${COMPOSE_PROJECT_NAME}-server-2:8082 {
+          import servers
+        }
+      }
+
+networks:
+  # Between the machines: replication, etcd and Patroni.
+  cluster:
+    internal: true
+
+volumes:
+  postgres: !reset null
+  etcd-1:
+  etcd-2:
+  etcd-3:
+  postgres-1:
+  postgres-2:
