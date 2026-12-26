@@ -8,6 +8,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -23,19 +25,28 @@ const (
 	pollInterval = time.Second
 	batchSize    = 10 // sent at the same time, each to another chat
 	// lease must be longer than sendTimeout, or a second process sends the
-	// same message while the first is still at it.
-	lease       = 60 * time.Second
-	sendTimeout = 30 * time.Second // one send and its record
+	// same message while the first is still at it. After a crash the message
+	// waits for its end.
+	lease       = 20 * time.Second
+	sendTimeout = 15 * time.Second // one send and its record
+	// lastStart is how much of the lease must be left to begin a send: the
+	// longest one, by email, and the wait for the limit of the channel.
+	lastStart = 12 * time.Second
+
+	// enoughAttempts to send a page have to fail before it is given up because
+	// it has reached the person through another channel or account.
+	enoughAttempts = 3
 
 	recordTimeout = 5 * time.Second // the record of a test page
 
 	firstRetryWait = 2 * time.Second
 	maxRetryWait   = 5 * time.Minute
+	maxPageWait    = 15 * time.Second // a page goes out soon after the provider is back
 )
 
 // Outbox is the part of the store that the notifier uses.
 type Outbox interface {
-	ClaimNotifications(ctx context.Context, organizationID string, now time.Time, lease time.Duration, limit int32) ([]store.Notification, error)
+	ClaimNotifications(ctx context.Context, organizationID, channel string, now time.Time, lease time.Duration, limit int32) ([]store.Notification, error)
 	CancelUnwanted(ctx context.Context, organizationID string, n store.Notification) (store.Unwanted, error)
 	Buttons(ctx context.Context, organizationID, groupID string) ([]store.Button, error)
 	DescribeGroup(ctx context.Context, organizationID, groupID string) (store.GroupDescription, error)
@@ -45,6 +56,7 @@ type Outbox interface {
 	LogAttempt(ctx context.Context, organizationID string, n store.Notification, a store.Attempt) error
 	MarkSent(ctx context.Context, organizationID string, n store.Notification, now time.Time, providerMessageID string) (first bool, err error)
 	MarkRetry(ctx context.Context, organizationID string, n store.Notification, nextAttempt time.Time, reason string) error
+	MarkCovered(ctx context.Context, organizationID string, n store.Notification, now time.Time, enoughAttempts int) (bool, error)
 	MarkFailed(ctx context.Context, organizationID string, n store.Notification, now time.Time, reason string) error
 }
 
@@ -64,15 +76,23 @@ type Notifier struct {
 
 // Run sends messages, and changes those that were sent, until ctx ends.
 func (n *Notifier) Run(ctx context.Context) error {
-	return app.Together(ctx, n.runSends, n.runEdits)
+	// Each channel has a loop of its own, so that a provider that hangs does
+	// not hold up the messages of the others.
+	names := slices.Sorted(maps.Keys(n.Channels))
+	statuses, hints := n.Status.Split(len(names)), app.Share(ctx, n.Hints, len(names))
+	runs := []app.RunFunc{n.runEdits}
+	for i, name := range names {
+		runs = append(runs, func(ctx context.Context) error { return n.runSends(ctx, name, hints[i], statuses[i]) })
+	}
+	return app.Together(ctx, runs...)
 }
 
-// runSends works until ctx ends. A send that has begun is finished first, because
-// a message without its record would be sent again.
-func (n *Notifier) runSends(ctx context.Context) error {
-	return app.Loop(ctx, n.Clock, pollInterval, n.Hints, n.Logger, n.Status, func(ctx context.Context, now time.Time) error {
+// runSends sends through one channel until ctx ends. A send that has begun is
+// finished first, because a message without its record would be sent again.
+func (n *Notifier) runSends(ctx context.Context, channel string, hints <-chan struct{}, status *app.Status) error {
+	return app.Loop(ctx, n.Clock, pollInterval, hints, n.Logger.With("channel", channel), status, func(ctx context.Context, now time.Time) error {
 		for ctx.Err() == nil {
-			claimed, err := n.Outbox.ClaimNotifications(ctx, n.OrganizationID, now, lease, batchSize)
+			claimed, err := n.Outbox.ClaimNotifications(ctx, n.OrganizationID, channel, now, lease, batchSize)
 			if err != nil {
 				return err
 			}
@@ -118,11 +138,32 @@ func (n *Notifier) send(ctx context.Context, item store.Notification) error {
 		return n.release(ctx, item.Slot, false, nil)
 	}
 
+	if item.IsPage && item.Attempt > 1 {
+		// Asked before the next try, not after the last one: the other message
+		// may have been on its way then.
+		covered, err := n.Outbox.MarkCovered(ctx, n.OrganizationID, item, n.Clock.Now(), enoughAttempts)
+		if err != nil {
+			return err
+		}
+		if covered {
+			logger.Warn("notification given up: the page has reached the person in another way")
+			return n.release(ctx, item.Slot, false, nil)
+		}
+	}
+
+	buttons := n.buttons(ctx, &item, logger)
+
 	var id string
 	began := n.Clock.Now()
+	if !item.Until.IsZero() && item.Until.Sub(began) < lastStart {
+		// This process has slept, or the database was slow. Whoever claims
+		// the message next must not send it a second time.
+		logger.Warn("the send came too late for its lease; the notification stays in line")
+		return nil
+	}
 	channel, ok := n.Channels[item.Channel]
 	if ok {
-		id, err = channel.Send(ctx, notify.Message{Recipient: item.Recipient, Content: notify.Decode(item.Message), Buttons: n.buttons(ctx, &item, logger), Thread: item.GroupID})
+		id, err = channel.Send(ctx, notify.Message{Recipient: item.Recipient, Content: notify.Decode(item.Message), Buttons: buttons, Thread: item.GroupID})
 	} else {
 		err = errors.New("the channel is not configured in this process")
 	}
@@ -159,7 +200,14 @@ func (n *Notifier) send(ctx context.Context, item store.Notification) error {
 		logger.Error("notification failed for good", "error", advice.Reason)
 		return n.recorded(logger, n.Outbox.MarkFailed(ctx, n.OrganizationID, item, now, advice.Reason))
 	}
-	wait := max(retryWait(item.Attempt), advice.RetryAfter)
+	wait := retryWait(item.Attempt)
+	if item.IsPage && item.Channel != "email" {
+		wait = min(wait, maxPageWait)
+	}
+	wait = max(wait, advice.RetryAfter)
+	if held {
+		wait = advice.RetryAfter // it has not failed
+	}
 	logger.Warn("notification not sent, trying again", "error", advice.Reason, "retry_in_seconds", wait.Seconds())
 	return n.recorded(logger, n.Outbox.MarkRetry(ctx, n.OrganizationID, item, now.Add(wait), advice.Reason))
 }

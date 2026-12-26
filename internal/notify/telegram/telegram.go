@@ -26,9 +26,10 @@ import (
 // DefaultAPI is the address of the real Bot API.
 const DefaultAPI = "https://api.telegram.org"
 
-// requestTimeout bounds one call. It must stay well under the lease of a
-// notification, or a second process sends the message too.
-const requestTimeout = 10 * time.Second
+// requestTimeout bounds one call. A page has to go another way soon, and the
+// timeout must stay well under the lease of a notification, or a second
+// process sends the message too.
+const requestTimeout = 5 * time.Second
 
 // Limit keeps one process below the 30 messages a second that the Bot API
 // allows a bot. If several processes together are above it, the answer 429

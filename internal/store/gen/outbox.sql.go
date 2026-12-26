@@ -188,6 +188,46 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 	return result.RowsAffected(), nil
 }
 
+const markNotificationCovered = `-- name: MarkNotificationCovered :execrows
+UPDATE notification AS n
+SET status = 'failed', failed_at = $4, last_error = coalesce(n.last_error, 'no result'), lease_owner = NULL, lease_expires_at = NULL
+WHERE n.organization_id = $1 AND n.id = $2 AND n.lease_owner = $3 AND n.status = 'sending'
+  AND n.user_id IS NOT NULL AND n.alert_group_id IS NOT NULL AND n.channel <> 'email'
+  AND (n.attempt_count > $5 OR EXISTS (
+      SELECT FROM notification_attempt AS a
+      WHERE a.organization_id = n.organization_id AND a.notification_id = n.id AND a.outcome = 'timeout'))
+  AND EXISTS (
+      SELECT FROM notification AS o
+      WHERE o.organization_id = n.organization_id AND o.alert_group_id = n.alert_group_id AND o.escalation_run_id = n.escalation_run_id
+        AND o.loop_number = n.loop_number AND o.step_position = n.step_position AND o.user_id = n.user_id
+        AND o.id <> n.id AND o.status = 'sent' AND o.channel <> 'email')
+`
+
+type MarkNotificationCoveredParams struct {
+	OrganizationID string
+	ID             string
+	LeaseOwner     *string
+	FailedAt       *time.Time
+	AttemptCount   int32
+}
+
+// Gives up on a page if the same page has reached the person in another way.
+// A copy by email is no such way, and does not end like this itself. $5 is how
+// many attempts are enough; the present one counts already.
+func (q *Queries) MarkNotificationCovered(ctx context.Context, arg MarkNotificationCoveredParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markNotificationCovered,
+		arg.OrganizationID,
+		arg.ID,
+		arg.LeaseOwner,
+		arg.FailedAt,
+		arg.AttemptCount,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const markNotificationFailed = `-- name: MarkNotificationFailed :execrows
 UPDATE notification
 SET status = 'failed', failed_at = $4, last_error = $5, lease_owner = NULL, lease_expires_at = NULL

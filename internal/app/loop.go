@@ -44,6 +44,36 @@ func Loop(ctx context.Context, c clock.Clock, every time.Duration, hints <-chan 
 	}
 }
 
+// Share passes each hint on to count loops. It returns count nil channels if
+// hints is nil.
+func Share(ctx context.Context, hints <-chan struct{}, count int) []<-chan struct{} {
+	shared := make([]<-chan struct{}, count)
+	if hints == nil {
+		return shared
+	}
+	all := make([]chan struct{}, count)
+	for i := range all {
+		all[i] = make(chan struct{}, 1)
+		shared[i] = all[i]
+	}
+	go func() {
+		for {
+			select {
+			case <-hints:
+			case <-ctx.Done():
+				return
+			}
+			for _, one := range all {
+				select {
+				case one <- struct{}{}:
+				default: // it has not seen the last one yet
+				}
+			}
+		}
+	}()
+	return shared
+}
+
 // Together runs several loops of one role until the first of them returns,
 // ends the others, and returns what the first one did, together with what
 // goes wrong in the others at the end. A panic in one is an

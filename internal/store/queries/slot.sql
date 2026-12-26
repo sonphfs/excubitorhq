@@ -1,7 +1,15 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
--- Takes the slots of chats with a message that is due at $2, and holds them
--- until $4. A lease that ran out counts as due (ADR-0006). Of two processes
+-- Says whether TakeSlots can find something. Each channel asks every second,
+-- and mostly in vain, so this takes no transaction.
+-- name: IsChannelDue :one
+SELECT EXISTS (
+    SELECT FROM notification AS p
+    WHERE p.organization_id = $1 AND p.channel = $3
+      AND (p.status = 'pending' AND p.next_attempt_at <= $2 OR p.status = 'sending' AND p.lease_expires_at <= $2));
+
+-- Takes the slots of chats of a channel with a message that is due at $2, and
+-- holds them until $4. A lease that ran out counts as due (ADR-0006). Of two processes
 -- that want the same slot, the second waits for the first and then finds it
 -- taken.
 -- name: TakeSlots :many
@@ -9,7 +17,7 @@ WITH waiting AS (
     SELECT p.channel, p.recipient, min(p.next_attempt_at) AS since
     FROM notification AS p
     LEFT JOIN send_slot AS q ON q.organization_id = p.organization_id AND q.channel = p.channel AND q.recipient = p.recipient
-    WHERE p.organization_id = $1
+    WHERE p.organization_id = $1 AND p.channel = $5
       AND (p.status = 'pending' AND p.next_attempt_at <= $2 OR p.status = 'sending' AND p.lease_expires_at <= $2)
       AND (q.free_at IS NULL OR q.free_at <= $2)
     GROUP BY p.channel, p.recipient

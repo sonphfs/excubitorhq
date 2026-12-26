@@ -75,6 +75,13 @@ sequenceDiagram
     end
 ```
 
+**When a provider fails** (proposed, EXC-359).
+
+- A person is paged on every verified paging channel and account at once, and each channel has a loop of its own. So the next channel does not wait for the first one to fail. A fallback in sequence comes with the personal notification rules (M1c).
+- Failover and "nothing is sent twice" conflict after a timeout, because the provider may have the message. A lost page is worse than a second one. Therefore a page is tried again as long as it has not reached the person. If it has, on another paging channel or account, it is given up after 3 failed tries, or after the first one that ended without an answer. A copy by email does not count.
+- A request to a provider has 5 seconds, and email 10. A send with its record has 15, and the lease is 20. A send does not begin when less than 12 seconds of its lease are left, so a process that was frozen does not repeat what another one has sent.
+- After 5 failures in a row, a process holds the messages of this provider back for 10 seconds, and then lets one message try it.
+
 ## Consequences
 
 - The second loop of a policy pages again. Task EXC-195 tests this, together with "acknowledged before sending means no send" and "a crash produces no duplicate row".

@@ -138,3 +138,25 @@ func TestARoleIsReadyWhenAllItsLoopsAre(t *testing.T) {
 	}
 	(*Status)(nil).Split(1)[0].Set(true) // a role without a status
 }
+
+func TestAHintReachesEveryLoop(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		if shared := Share(t.Context(), nil, 2); len(shared) != 2 || shared[0] != nil || shared[1] != nil {
+			t.Errorf("without hints: %v", shared)
+		}
+		hints := make(chan struct{})
+		shared := Share(t.Context(), hints, 2)
+		// The first loop is busy and sees two hints as one.
+		for range 2 {
+			hints <- struct{}{}
+			synctest.Wait()
+			<-shared[1]
+		}
+		<-shared[0]
+		select {
+		case <-shared[0]:
+			t.Error("a hint came twice")
+		default:
+		}
+	})
+}

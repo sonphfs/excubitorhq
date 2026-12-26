@@ -54,6 +54,7 @@ type NotifierMetrics struct {
 	skipped      *prometheus.CounterVec
 	sends        *prometheus.CounterVec
 	sendDuration *prometheus.HistogramVec
+	circuitOpen  *prometheus.GaugeVec
 }
 
 // Notifier returns the metrics of the role notifier. They exist from the
@@ -88,10 +89,15 @@ func (m *Metrics) Notifier() *NotifierMetrics {
 				Help:    "Time from the start of a request to a provider to send a new message to its answer.",
 				Buckets: providerBuckets,
 			}, []string{"channel"}),
+			circuitOpen: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+				Name: "excubitor_channel_circuit_open",
+				Help: "1 while this process holds the messages of a channel back, because the provider has failed several times in a row.",
+			}, []string{"channel"}),
 		}
 		m.notifier.firstAttempt.WithLabelValues(string(ChannelTelegram))
 		for _, channel := range channels {
 			m.notifier.sendDuration.WithLabelValues(string(channel))
+			m.notifier.circuitOpen.WithLabelValues(string(channel))
 			for _, result := range []SendResult{SendAccepted, SendRateLimited, SendTimedOut, SendTemporaryFailure, SendPermanentFailure} {
 				m.notifier.sends.WithLabelValues(string(channel), string(result))
 			}
@@ -99,7 +105,7 @@ func (m *Metrics) Notifier() *NotifierMetrics {
 		for _, reason := range []SkipReason{SkippedNotFiring, SkippedSuppressed, SkippedSuperseded, SkippedUnlinked} {
 			m.notifier.skipped.WithLabelValues(string(reason))
 		}
-		m.registry.MustRegister(m.notifier.firstAttempt, m.notifier.accepted, m.notifier.leaseExpired, m.notifier.skipped, m.notifier.sends, m.notifier.sendDuration)
+		m.registry.MustRegister(m.notifier.firstAttempt, m.notifier.accepted, m.notifier.leaseExpired, m.notifier.skipped, m.notifier.sends, m.notifier.sendDuration, m.notifier.circuitOpen)
 	})
 	return m.notifier
 }
@@ -126,6 +132,18 @@ func (m *NotifierMetrics) Sent(channel Channel, result SendResult, took time.Dur
 	}
 	m.sends.WithLabelValues(string(channel), string(result)).Inc()
 	m.sendDuration.WithLabelValues(string(channel)).Observe(seconds(took))
+}
+
+// CircuitOpen records whether the messages of a channel are held back.
+func (m *NotifierMetrics) CircuitOpen(channel Channel, open bool) {
+	if m == nil {
+		return
+	}
+	value := 0.0
+	if open {
+		value = 1
+	}
+	m.circuitOpen.WithLabelValues(string(channel)).Set(value)
 }
 
 // LeaseExpired counts a notification that another process had claimed.

@@ -150,9 +150,21 @@ func role(name app.Role, c config.Config, upgrade *autoMigrate, status *app.Stat
 					metrics.Notifier().Sent(name, obs.SendResult(o), took)
 				})
 			}
-			channels := map[string]notify.Channel{"telegram": notify.Limited(observed(obs.ChannelTelegram, telegram.New(c.TelegramAPI, c.TelegramBotToken, c.Outbound)), dbClock, telegram.Limit)}
+			// guarded leaves a provider alone that fails again and again.
+			guarded := func(name obs.Channel, channel notify.Channel) notify.Channel {
+				log := logger.With("component", "channel", "channel", string(name))
+				return notify.Guarded(channel, dbClock, func(open bool, reason string) {
+					metrics.Notifier().CircuitOpen(name, open)
+					if open {
+						log.Error("the provider fails, its messages are held back", "error", reason)
+					} else {
+						log.Info("the provider works again")
+					}
+				})
+			}
+			channels := map[string]notify.Channel{"telegram": guarded(obs.ChannelTelegram, notify.Limited(observed(obs.ChannelTelegram, telegram.New(c.TelegramAPI, c.TelegramBotToken, c.Outbound)), dbClock, telegram.Limit))}
 			if c.SMTP.Address != "" {
-				channels["email"] = observed(obs.ChannelEmail, email.New(c.SMTP, dbClock))
+				channels["email"] = guarded(obs.ChannelEmail, observed(obs.ChannelEmail, email.New(c.SMTP, dbClock)))
 			}
 			return (&notifier.Notifier{
 				Metrics: metrics.Notifier(),

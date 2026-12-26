@@ -120,7 +120,7 @@ func TestConcurrentNotifiersShareTheQueueOfAChat(t *testing.T) {
 	for range 4 {
 		wg.Go(func() {
 			for sent.Load() < messages && t.Context().Err() == nil {
-				got, err := s.ClaimNotifications(t.Context(), org, start, time.Minute, 10)
+				got, err := s.ClaimNotifications(t.Context(), org, "telegram", start, time.Minute, 10)
 				if err != nil {
 					t.Error(err)
 					return
@@ -233,7 +233,7 @@ func TestTheSecondForASlot(t *testing.T) {
 					second <- nil
 					return
 				}
-				got, err := s.ClaimNotifications(t.Context(), org, start, time.Minute, 10)
+				got, err := s.ClaimNotifications(t.Context(), org, "telegram", start, time.Minute, 10)
 				if err != nil {
 					t.Error(err)
 				}
