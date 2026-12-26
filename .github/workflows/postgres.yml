@@ -73,6 +73,15 @@ jobs:
           done
           cat "$RUNNER_TEMP/pgbouncer.log"
           exit 1
+      - name: Let PostgreSQL not wait for the disk
+        # The data lives as long as this job. No test cuts the power of the
+        # server, and a slow disk of the runner makes the tests slow.
+        run: >-
+          psql --host localhost --username postgres
+          --command "ALTER SYSTEM SET fsync = off"
+          --command "ALTER SYSTEM SET full_page_writes = off"
+          --command "ALTER SYSTEM SET synchronous_commit = off"
+          --command "SELECT pg_reload_conf()"
       - name: Test
         env:
           EXCUBITOR_TEST_MAILPIT_HOST: localhost

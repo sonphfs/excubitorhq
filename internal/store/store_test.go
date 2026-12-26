@@ -31,7 +31,9 @@ func setup(t *testing.T) (*store.Store, *pgxpool.Pool) {
 
 func setupOn(t *testing.T, pool *pgxpool.Pool) *store.Store {
 	t.Helper()
-	if err := db.EnsurePartitions(t.Context(), pool, start); err != nil {
+	// Only the days that the tests use: eight for each test take longer than
+	// most of the tests.
+	if _, err := pool.Exec(t.Context(), "SELECT alert_event_create_partition($1::date + day) FROM generate_series(0, 1) AS day", start); err != nil {
 		t.Fatal(err)
 	}
 	s := store.New(pool)
