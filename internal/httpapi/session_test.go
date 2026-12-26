@@ -14,10 +14,13 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/apiclient"
 	"github.com/sonphfs/excubitorhq/internal/auth"
 	"github.com/sonphfs/excubitorhq/internal/httpapi"
+	"github.com/sonphfs/excubitorhq/internal/platform/db/dbtest"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
 const password = "correct horse battery"
+
+func init() { dbtest.Secrets = append(dbtest.Secrets, password) }
 
 // signInFixture is a fixture whose server knows sessions, with one admin.
 type signInFixture struct {

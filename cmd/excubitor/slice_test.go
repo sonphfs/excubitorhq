@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -36,8 +37,12 @@ func TestMain(m *testing.M) {
 		main()
 		return
 	}
+	dbtest.Secrets = []string{ingestToken, botToken, masterKey, strings.Repeat("\x5a", 32)} // the key as text and as bytes
 	os.Exit(m.Run())
 }
+
+// botToken is the one that startServer sets.
+const botToken = "1:made-up"
 
 // masterKey belongs to every test database.
 var masterKey = strings.Repeat("5a", 32)
@@ -50,7 +55,11 @@ type server struct {
 	internal string        // the internal listener
 	api      string        // set when the api role runs
 	logged   chan struct{} // closed at the end of the log
+	lines    int           // of the log; read it after logged is closed
 }
+
+// requestID looks like a secret and is none.
+var requestID = regexp.MustCompile(`"request_id":"[A-Z2-7]{26}"`)
 
 // startServer runs "excubitor serve" and waits until it is listening.
 func startServer(t *testing.T, databaseURL, telegramURL, roles string, settings ...string) *server {
@@ -58,7 +67,7 @@ func startServer(t *testing.T, databaseURL, telegramURL, roles string, settings 
 	command := exec.CommandContext(t.Context(), os.Args[0], "serve", "--roles", roles) //nolint:gosec // this test binary itself
 	command.Env = append(os.Environ(), asProgram+"=1",
 		config.DatabaseURL+"="+databaseURL, config.MasterKey+"="+masterKey, config.ListenAddress+"=127.0.0.1:0", config.APIAddress+"=127.0.0.1:0", config.InternalAddress+"=127.0.0.1:0", config.IngestToken+"="+ingestToken,
-		config.TelegramBotToken+"=1:made-up", config.TelegramChatID+"=42", config.TelegramAPI+"="+telegramURL)
+		config.TelegramBotToken+"="+botToken, config.TelegramChatID+"=42", config.TelegramAPI+"="+telegramURL)
 	command.Env = append(command.Env, settings...)
 	stderr, err := command.StderrPipe()
 	if err != nil {
@@ -74,6 +83,10 @@ func startServer(t *testing.T, databaseURL, telegramURL, roles string, settings 
 		lines := bufio.NewScanner(stderr)
 		for lines.Scan() {
 			t.Log(lines.Text())
+			s.lines++
+			if secret := dbtest.FindSecret(requestID.ReplaceAllString(lines.Text(), "")); secret != "" {
+				t.Errorf("the log holds a secret: %q", secret)
+			}
 			var entry struct{ Msg, Address string }
 			if json.Unmarshal(lines.Bytes(), &entry) != nil {
 				t.Errorf("not a JSON log line: %s", lines.Text())

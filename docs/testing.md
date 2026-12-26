@@ -81,6 +81,7 @@ All of the following is built in M0, epic E0.10 and E0.9, before the paging core
 - Tests run in parallel and do not depend on order.
 - Acceptance criterion from the backlog: 100 empty integration tests run in parallel in under 60 seconds. Measured on 2026-12-24 on a development machine: 1.5 seconds on PostgreSQL 16, and 6 to 7 seconds on 17, 18 and 19 running side by side.
 - The package is `internal/platform/db/dbtest`. It needs a server on which it may create databases, named by `EXCUBITOR_TEST_DATABASE_URL`. Without that variable the database tests are skipped.
+- Before a database is dropped, the harness reads all its tables and fails the test if one holds a raw token, password or session, or a value of `dbtest.Secrets` (EXC-229). The tests of `cmd/excubitor` search every log line of the server in the same way.
 
 ```sh
 docker run --rm -d -p 5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-alpine

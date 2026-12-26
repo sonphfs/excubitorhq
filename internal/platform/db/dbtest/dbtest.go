@@ -2,7 +2,8 @@
 
 // Package dbtest gives each test its own PostgreSQL database. The schema is
 // migrated once into a template, and every test gets a copy of it, so tests
-// run in parallel and in any order (backlog task EXC-117).
+// run in parallel and in any order (backlog task EXC-117). A test that leaves
+// a secret in its database fails.
 package dbtest
 
 import (
@@ -97,6 +98,9 @@ func create(t testing.TB, from string) string {
 		return err
 	})
 	t.Cleanup(func() {
+		if !t.Failed() {
+			checkStored(t, databaseURL(t, name))
+		}
 		admin(t, func(ctx context.Context, conn *pgx.Conn) error {
 			_, err := conn.Exec(ctx, fmt.Sprintf("DROP DATABASE %s WITH (FORCE)", quote(name)))
 			return err
