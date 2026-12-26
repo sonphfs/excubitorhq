@@ -35,13 +35,13 @@ func TestALimitSpacesTheMessages(t *testing.T) {
 		})
 	}
 	for waiting := messages - 1; waiting > 0; waiting-- {
-		fake.BlockUntil(waiting)
-		fake.Advance(100 * time.Millisecond)
-		for len(recorder.Sent()) < messages-waiting+1 { // the one whose turn it is
+		for len(recorder.Sent()) < messages-waiting { // the one whose turn it is
 			if err := clock.NewSystem().Sleep(t.Context(), time.Millisecond); err != nil {
 				t.Fatal(err)
 			}
 		}
+		fake.BlockUntil(waiting)
+		fake.Advance(100 * time.Millisecond)
 	}
 	all.Wait()
 	for i, sent := range recorder.Sent() {
