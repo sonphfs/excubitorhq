@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package notifier
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/sonphfs/excubitorhq/internal/app"
+	"github.com/sonphfs/excubitorhq/internal/chat"
+	"github.com/sonphfs/excubitorhq/internal/notify"
+	"github.com/sonphfs/excubitorhq/internal/store"
+)
+
+const (
+	editBatch = 5
+	// editLease is also the wait before the next try.
+	editLease = time.Minute
+)
+
+// runEdits changes the messages of alert groups whose state has changed. It
+// is a loop of its own, and changes one message at a time, so that a page
+// never waits for more than one of them.
+func (n *Notifier) runEdits(ctx context.Context) error {
+	return app.Loop(ctx, n.Clock, pollInterval, nil, n.Logger, nil, func(ctx context.Context, now time.Time) error {
+		for ctx.Err() == nil {
+			edits, err := n.Outbox.ClaimEdits(ctx, n.OrganizationID, now, editLease, editBatch)
+			if err != nil {
+				return err
+			}
+			for _, e := range edits {
+				if err := n.edit(ctx, e); err != nil {
+					return err
+				}
+			}
+			if len(edits) < editBatch {
+				return nil
+			}
+		}
+		return ctx.Err()
+	})
+}
+
+// edit returns an error only if the database fails. An edit that does not
+// arrive falls due again.
+func (n *Notifier) edit(ctx context.Context, e store.Edit) error {
+	logger := n.Logger.With("organization_id", n.OrganizationID, "notification_id", e.ID, "channel", e.Channel)
+	group, err := n.Outbox.DescribeGroup(ctx, n.OrganizationID, e.GroupID)
+	if err != nil {
+		return err
+	}
+	buttons, err := n.Outbox.Buttons(ctx, n.OrganizationID, e.GroupID)
+	if err != nil {
+		return err
+	}
+	text, keyboard := chat.Updated(e.Message, group, buttons)
+
+	err = errors.New("the channel is not configured in this process")
+	if channel, ok := n.Channels[e.Channel]; ok {
+		_, err = channel.Send(ctx, notify.Message{Recipient: e.Recipient, Text: text, Buttons: keyboard, Replaces: e.ProviderMessageID})
+	}
+	if err != nil {
+		advice := notify.Advice(err)
+		logger.Warn("message not changed", "error", advice.Reason, "permanent", advice.Permanent)
+		if !advice.Permanent {
+			return nil
+		}
+		keyboard = nil // never try again
+	}
+	return n.Outbox.FinishEdit(context.WithoutCancel(ctx), n.OrganizationID, e, len(keyboard) == 0)
+}

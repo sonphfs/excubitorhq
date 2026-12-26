@@ -91,6 +91,15 @@ func TestButtons(t *testing.T) {
 	if err := channel.SetButtons(t.Context(), p.ChatID, 99, nil); err == nil {
 		t.Error("a message that does not exist was changed")
 	}
+	id, err := channel.Send(t.Context(), notify.Message{Recipient: "42", Text: "y", Replaces: "1"})
+	if last := fake.Requests()[len(fake.Requests())-1]; err != nil || id != "1" || last.Method != "editMessageText" || !strings.Contains(string(last.Body), `"message_id":1`) {
+		t.Errorf("%q, %v after %s %s", id, err, last.Method, last.Body)
+	}
+	for _, id := range []string{"99", "x"} {
+		if _, err := channel.Send(t.Context(), notify.Message{Recipient: "42", Text: "y", Replaces: id}); err == nil || !notify.Advice(err).Permanent {
+			t.Errorf("message %s was changed: %v", id, err)
+		}
+	}
 	same := &notify.SendError{Reason: "telegram: status 400: Bad Request: message is not modified: specified new message content"}
 	if err := unchanged(same); err != nil {
 		t.Errorf("a message that is right already: %v", err)

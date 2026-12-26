@@ -29,8 +29,9 @@ import (
 var Start = time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC)
 
 // loopsPerReplica is the number of loops that wait on the clock between two
-// ticks: the inbox and the timers of the engine, and the notifier.
-const loopsPerReplica = 3
+// ticks: the inbox and the timers of the engine, and the sends and the edits of
+// the notifier.
+const loopsPerReplica = 4
 
 // ChatID receives every alert of a cluster.
 const ChatID = "42"

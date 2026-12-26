@@ -232,6 +232,64 @@ func TestPeopleWhoCannotBePaged(t *testing.T) {
 	}
 }
 
+// A change during an edit must not be lost, and a source counts as much as a
+// person.
+func TestAChangeDuringAnEdit(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t, 0, "dan")
+	o.receive(t, 0, "a firing")
+	claimed, err := o.ClaimNotifications(t.Context(), org, minute(0), time.Minute, 10)
+	if err != nil || len(claimed) != 1 {
+		t.Fatalf("%d messages, %v", len(claimed), err)
+	}
+	groupID := claimed[0].GroupID
+	if done, err := o.Acknowledge(t.Context(), org, groupID, o.ids["dan"], minute(1)); err != nil || !done { // while it is being sent
+		t.Fatal(done, err)
+	}
+	if err := o.MarkSent(t.Context(), org, claimed[0], minute(1), "77"); err != nil {
+		t.Fatal(err)
+	}
+	claim := func(at float64) []store.Edit {
+		t.Helper()
+		edits, err := o.ClaimEdits(t.Context(), org, minute(at), time.Minute, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return edits
+	}
+	first := claim(1)
+	if len(first) != 1 || first[0].ProviderMessageID != "77" || first[0].GroupID != groupID {
+		t.Fatalf("edits %+v", first)
+	}
+	if again := claim(1.5); len(again) != 0 {
+		t.Error("two processes have the same edit")
+	}
+	o.receive(t, 1.7, "a resolved")
+	if err := o.FinishEdit(t.Context(), org, first[0], false); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := o.DescribeGroup(t.Context(), org, groupID); err != nil || !d.BySource || d.Status != "resolved" || !d.Since.Equal(minute(1.7)) {
+		t.Errorf("the group is %+v, %v", d, err)
+	}
+	if crashed := claim(1.7); len(crashed) != 1 {
+		t.Fatalf("%d edits after the second change, want 1", len(crashed))
+	}
+	last := claim(2.8) // the lease has ended
+	if len(last) != 1 {
+		t.Fatalf("%d edits after a crash, want 1", len(last))
+	}
+	if err := o.FinishEdit(t.Context(), org, last[0], true); err != nil {
+		t.Fatal(err)
+	}
+	o.receive(t, 3, "a firing") // reopens the group
+	if done, err := o.Acknowledge(t.Context(), org, groupID, o.ids["dan"], minute(4)); err != nil || !done {
+		t.Fatal(done, err)
+	}
+	if edits := claim(10); len(edits) != 0 {
+		t.Errorf("a closed message is changed again: %+v", edits)
+	}
+}
+
 // Every message of an alert group names it, so that it gets buttons.
 func TestMessagesNameTheirGroup(t *testing.T) {
 	t.Parallel()

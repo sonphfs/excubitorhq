@@ -35,9 +35,8 @@ type Alert struct {
 }
 
 // applyAlert changes the group of an alert by the table in ADR-0007, and
-// logs the change. It
-// returns the group, nil if there is none, and whether people have to hear
-// of the change.
+// logs the change. It returns the group, nil if there is none, and whether
+// people have to hear of the change.
 func applyAlert(ctx context.Context, q *gen.Queries, organizationID, integrationID string, now, receivedAt time.Time, a *Alert) (*string, bool, error) {
 	log := func(groupID, kind string, from *string, to string) error {
 		return q.LogAlertGroupEvent(ctx, gen.LogAlertGroupEventParams{
@@ -53,6 +52,9 @@ func applyAlert(ctx context.Context, q *gen.Queries, organizationID, integration
 			return nil, false, nil // nobody was told that it fired
 		}
 		if err != nil {
+			return nil, false, err
+		}
+		if err := markForEdit(ctx, q, organizationID, group.ID, now); err != nil {
 			return nil, false, err
 		}
 		return &group.ID, !group.Suppressed, log(group.ID, "resolved", &group.OldStatus, resolved)

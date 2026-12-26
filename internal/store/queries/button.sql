@@ -32,16 +32,13 @@ LEFT JOIN escalation_policy AS p ON p.organization_id = i.organization_id AND p.
 LEFT JOIN team AS t ON t.organization_id = g.organization_id AND t.id = coalesce(s.team_id, p.team_id)
 WHERE g.organization_id = $1 AND g.id = $2;
 
--- The state of a group in the words of a message. The person is the one who
--- acknowledged or snoozed it.
+-- The state of a group in the words of a message: who or what brought it
+-- there, and when.
 -- name: DescribeGroup :one
-SELECT g.status, g.acknowledged_at, g.snoozed_until, g.resolved_at, coalesce(u.name, '')::text AS person
+SELECT g.status, g.snoozed_until, e.actor_kind, e.occurred_at, coalesce(u.name, '')::text AS person
 FROM alert_group AS g
-LEFT JOIN users AS u ON u.organization_id = g.organization_id AND u.id = CASE g.status
-    WHEN 'acknowledged' THEN g.acknowledged_by_user_id
-    WHEN 'snoozed' THEN (
-        SELECT e.actor_user_id FROM alert_group_event AS e
-        WHERE e.organization_id = g.organization_id AND e.alert_group_id = g.id AND e.kind = 'snoozed'
-        ORDER BY e.id DESC LIMIT 1)
-    END
-WHERE g.organization_id = @organization_id AND g.id = @id;
+JOIN alert_group_event AS e ON e.organization_id = g.organization_id AND e.alert_group_id = g.id AND e.to_status = g.status
+LEFT JOIN users AS u ON u.organization_id = e.organization_id AND u.id = e.actor_user_id
+WHERE g.organization_id = @organization_id AND g.id = @id
+ORDER BY e.id DESC
+LIMIT 1;

@@ -105,6 +105,9 @@ func (s *Store) respond(ctx context.Context, organizationID, groupID, userID, to
 		if err := then(tx); err != nil {
 			return err
 		}
+		if err := markForEdit(ctx, tx.queries, organizationID, groupID, now); err != nil {
+			return err
+		}
 		return tx.queries.LogAlertGroupEvent(ctx, gen.LogAlertGroupEventParams{
 			OrganizationID: organizationID, AlertGroupID: groupID, Kind: to, FromStatus: &from, ToStatus: &to,
 			ActorKind: "user", ActorUserID: &userID, OccurredAt: now,
@@ -134,5 +137,14 @@ func (s *Store) returnToFiring(ctx context.Context, organizationID, groupID, fro
 	if err := s.queries.LogAlertGroupEvent(ctx, event); err != nil {
 		return err
 	}
+	// Before the new pages are there, which are right as they are.
+	if err := markForEdit(ctx, s.queries, organizationID, groupID, now); err != nil {
+		return err
+	}
 	return s.startRun(ctx, organizationID, groupID, policyID, now, v)
+}
+
+// markForEdit has the messages of a group changed to its new state.
+func markForEdit(ctx context.Context, q *gen.Queries, organizationID, groupID string, now time.Time) error {
+	return q.MarkMessagesForEdit(ctx, gen.MarkMessagesForEditParams{OrganizationID: organizationID, AlertGroupID: &groupID, EditDueAt: &now})
 }

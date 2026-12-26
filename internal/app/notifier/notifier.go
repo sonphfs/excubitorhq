@@ -36,6 +36,8 @@ type Outbox interface {
 	CancelUnwanted(ctx context.Context, organizationID string, n store.Notification) (bool, error)
 	Buttons(ctx context.Context, organizationID, groupID string) ([]store.Button, error)
 	DescribeGroup(ctx context.Context, organizationID, groupID string) (store.GroupDescription, error)
+	ClaimEdits(ctx context.Context, organizationID string, now time.Time, lease time.Duration, limit int32) ([]store.Edit, error)
+	FinishEdit(ctx context.Context, organizationID string, e store.Edit, closed bool) error
 	MarkSent(ctx context.Context, organizationID string, n store.Notification, now time.Time, providerMessageID string) error
 	MarkRetry(ctx context.Context, organizationID string, n store.Notification, nextAttempt time.Time, reason string) error
 	MarkFailed(ctx context.Context, organizationID string, n store.Notification, now time.Time, reason string) error
@@ -52,9 +54,14 @@ type Notifier struct {
 	Channels       map[string]notify.Channel // by the name in notification.channel
 }
 
-// Run works until ctx ends. A send that has begun is finished first, because
-// a message without its record would be sent again.
+// Run sends messages, and changes those that were sent, until ctx ends.
 func (n *Notifier) Run(ctx context.Context) error {
+	return app.Together(ctx, n.runSends, n.runEdits)
+}
+
+// runSends works until ctx ends. A send that has begun is finished first, because
+// a message without its record would be sent again.
+func (n *Notifier) runSends(ctx context.Context) error {
 	return app.Loop(ctx, n.Clock, pollInterval, n.Hints, n.Logger, n.Status, func(ctx context.Context, now time.Time) error {
 		for ctx.Err() == nil {
 			claimed, err := n.Outbox.ClaimNotifications(ctx, n.OrganizationID, now, lease, batchSize)
@@ -98,7 +105,7 @@ func (n *Notifier) send(ctx context.Context, item store.Notification) error {
 	var id string
 	var err error
 	if channel, ok := n.Channels[item.Channel]; ok {
-		id, err = channel.Send(ctx, notify.Message{Recipient: item.Recipient, Text: item.Message, Buttons: n.buttons(ctx, item, logger)})
+		id, err = channel.Send(ctx, notify.Message{Recipient: item.Recipient, Text: item.Message, Buttons: n.buttons(ctx, &item, logger)})
 	} else {
 		err = errors.New("the channel is not configured in this process")
 	}
@@ -120,7 +127,7 @@ func (n *Notifier) send(ctx context.Context, item store.Notification) error {
 
 // buttons returns those that fit the state of the alert group. A message
 // without them is better than none.
-func (n *Notifier) buttons(ctx context.Context, item store.Notification, logger *slog.Logger) [][]notify.Button {
+func (n *Notifier) buttons(ctx context.Context, item *store.Notification, logger *slog.Logger) [][]notify.Button {
 	if item.GroupID == "" {
 		return nil
 	}
@@ -128,7 +135,9 @@ func (n *Notifier) buttons(ctx context.Context, item store.Notification, logger 
 	if err == nil {
 		var all []store.Button
 		if all, err = n.Outbox.Buttons(ctx, n.OrganizationID, item.GroupID); err == nil {
-			return chat.Keyboard(group.Status, all)
+			keyboard := chat.Keyboard(group.Status, all)
+			item.Closed = len(keyboard) == 0
+			return keyboard
 		}
 	}
 	logger.Error("the notification has no buttons", "error", err.Error())

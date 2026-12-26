@@ -15,6 +15,9 @@ type Message struct {
 	Recipient string
 	Text      string
 	Buttons   [][]Button // rows below the text; a channel without buttons leaves them out
+	// Replaces is the identifier of a message that was sent before, and that
+	// becomes this one. Such a change makes no sound.
+	Replaces string
 }
 
 // Button is something to press below a message.
