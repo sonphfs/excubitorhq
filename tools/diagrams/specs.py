@@ -452,7 +452,7 @@ SECRETS = {
         ("tk", "actor", 40, 390, 330, 70, "Token: type prefix and 256 bits from\ncrypto/rand, shown once at creation"),
         ("sha", "role", 480, 390, 320, 70, "SHA-256 of the token"),
         ("r4", "chip", 1050, 405, 380, 40, "hash column with a unique index"),
-        ("n1", "note", 40, 530, 1420, 90, "Rules\nThe additional authenticated data is built from the organization, table, column and row ID, so a ciphertext copied to another row fails to decrypt.\nkeys rotate re-encrypts the data keys under the current master key and leaves the secret values untouched. Without a usable master key the process does not start."),
+        ("n1", "note", 40, 530, 1420, 90, "Rules\nThe additional authenticated data is built from the organization and the name of the secret, so a ciphertext copied to another row fails to decrypt.\nkeys rotate re-encrypts the data keys under the current master key and leaves the secret values untouched. Without a usable master key the process does not start."),
     ],
     "edges": [
         ("mk", "dk", [(320, 140), (460, 140)], "wraps", {"at": (390, 140)}),

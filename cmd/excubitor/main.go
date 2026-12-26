@@ -20,6 +20,7 @@ const usage = `Usage: excubitor <command>
 Commands:
   serve        Run the server
   migrate      Create or upgrade the database schema
+  keys         Make a master key, or change the one that encrypts secrets
   admin        Create an admin, or give a user a new password
   healthcheck  Ask the server on this machine whether it works
   opsgenie     Save and convert the configuration of an Opsgenie account
@@ -54,6 +55,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		return runServe(ctx, args[1:], getenv, stderr)
 	case "migrate":
 		return runMigrate(ctx, args[1:], getenv, stdout, stderr)
+	case "keys":
+		return runKeys(ctx, args[1:], getenv, stdout, stderr)
 	case "admin":
 		return runAdmin(ctx, args[1:], getenv, stdout, stderr)
 	case "healthcheck":

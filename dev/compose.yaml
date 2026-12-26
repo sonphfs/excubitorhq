@@ -40,6 +40,7 @@ services:
     command: ["migrate"]
     environment: &environment
       EXCUBITOR_DATABASE_URL: postgres://excubitor:${DEV_DATABASE_PASSWORD:?run make dev-up}@postgres:5432/excubitor?sslmode=disable
+      EXCUBITOR_MASTER_KEY: ${DEV_MASTER_KEY:?run make dev-up}
       EXCUBITOR_INGEST_TOKEN: ${DEV_INGEST_TOKEN:?run make dev-up}
       EXCUBITOR_TELEGRAM_BOT_TOKEN: ${DEV_TELEGRAM_BOT_TOKEN:-1:fake}
       EXCUBITOR_TELEGRAM_CHAT_ID: ${DEV_TELEGRAM_CHAT_ID:-42}

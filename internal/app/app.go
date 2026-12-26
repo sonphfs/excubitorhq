@@ -77,17 +77,35 @@ type Supervisor struct {
 	Logger *slog.Logger
 }
 
-// Run starts every role and returns when ctx has ended and all of them have
-// stopped.
-func (s Supervisor) Run(ctx context.Context, roles map[Role]RunFunc) {
+type fatalError struct{ error }
+
+func (e fatalError) Unwrap() error { return e.error }
+
+// Fatal marks an error of a role that no restart can cure, such as a wrong
+// setting. It ends all roles.
+func Fatal(err error) error { return fatalError{err} }
+
+// Run starts every role and returns when all of them have stopped: nil after
+// ctx has ended, or the first error marked with Fatal.
+func (s Supervisor) Run(ctx context.Context, roles map[Role]RunFunc) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 	var wg sync.WaitGroup
 	for role, run := range roles {
-		wg.Go(func() { s.keepRunning(ctx, role, run) })
+		wg.Go(func() {
+			if err := s.keepRunning(ctx, role, run); err != nil {
+				cancel(err)
+			}
+		})
 	}
 	wg.Wait()
+	if err, fatal := errors.AsType[fatalError](context.Cause(ctx)); fatal {
+		return err
+	}
+	return nil
 }
 
-func (s Supervisor) keepRunning(ctx context.Context, role Role, run RunFunc) {
+func (s Supervisor) keepRunning(ctx context.Context, role Role, run RunFunc) error {
 	logger := s.Logger.With("role", string(role))
 	wait := firstRestartWait
 	for {
@@ -97,10 +115,13 @@ func (s Supervisor) keepRunning(ctx context.Context, role Role, run RunFunc) {
 		if ctx.Err() != nil {
 			if err != nil && !errors.Is(err, ctx.Err()) {
 				logger.Error("role failed while stopping", errorAttrs(err)...)
-				return
+				return nil
 			}
 			logger.Info("role stopped")
-			return
+			return nil
+		}
+		if _, fatal := errors.AsType[fatalError](err); fatal {
+			return err
 		}
 
 		// A role that ran well for a while starts from a short wait again.
@@ -110,7 +131,7 @@ func (s Supervisor) keepRunning(ctx context.Context, role Role, run RunFunc) {
 		logger.Error("role failed, restarting", append(errorAttrs(err), "restart_in_seconds", wait.Seconds())...)
 		if s.Clock.Sleep(ctx, wait) != nil {
 			logger.Info("role stopped")
-			return
+			return nil
 		}
 		wait = min(2*wait, maxRestartWait)
 	}

@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -51,6 +52,13 @@ func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metri
 			return fmt.Errorf("read the time of the database: %w", err)
 		}
 		s := store.New(pool)
+		err = s.CheckKeys(ctx, c.MasterKeys, store.Default.OrganizationID, dbClock.Now())
+		if errors.Is(err, store.ErrMasterKey) {
+			return app.Fatal(fmt.Errorf("%w. Put it into %s, or into %s while you change the key", err, config.MasterKey, config.OtherMasterKeys))
+		}
+		if err != nil {
+			return err
+		}
 		hints := func(channel string) <-chan struct{} {
 			if c.DatabasePollOnly {
 				return nil
