@@ -19,6 +19,7 @@ The server reads environment variables. `excubitor serve -h` lists them too.
 | `EXCUBITOR_INGEST_SOURCE_TYPE` | role `ingest` | Preset that reads the alerts sent with the token: `generic`, `alertmanager` or `grafana`. Default `generic` |
 | `EXCUBITOR_INGEST_MAX_BODY_BYTES` | role `ingest` | Largest payload of an alert source, from 1024 to 16777216 bytes. Default `1048576`, which is 1 MiB |
 | `EXCUBITOR_INGEST_RATE_PER_SECOND` | role `ingest` | How many requests a second each integration may send to one process, from 1 to 100000. Default `100`. See [Limits](#limits-for-alert-sources) |
+| `EXCUBITOR_INGEST_DAILY_BYTES` | role `ingest` | How many bytes in the database the alerts of each integration may use on a UTC day. Default `1073741824` (1 GiB), at least 4 times `EXCUBITOR_INGEST_MAX_BODY_BYTES`, or `0` for no limit. See [Limits](#limits-for-alert-sources) |
 | `EXCUBITOR_TRUSTED_PROXIES` | roles `ingest`, `api` | Networks and addresses of proxies in front of the server, such as `127.0.0.1,10.1.0.0/16`. The server believes their `X-Forwarded-For`, and nobody else's. Default: none |
 | `EXCUBITOR_EVENT_RETENTION_DAYS` | role `engine` | How many days received payloads are kept, from 1 to 3650. Default `90`. The server deletes older ones for good, a whole UTC day at a time. Alert groups and their log stay. Give every replica the same value: the smallest one decides |
 | `EXCUBITOR_TELEGRAM_BOT_TOKEN` | role `notifier` | Token of your bot. The role `api` runs without it, but then nobody can link a Telegram account |
@@ -316,10 +317,14 @@ curl -i http://localhost:8080/v1/ingest/generic \
 | --- | --- | --- |
 | Requests of one integration | 100 a second for each process, `EXCUBITOR_INGEST_RATE_PER_SECOND` | `429`, reason `integration_rate` |
 | Requests without a valid token from one address | 100 a second for each process | `429`, reason `address_rate` |
+| Bytes of one integration | 1 GiB on a UTC day for all processes together, `EXCUBITOR_INGEST_DAILY_BYTES` | `429` until midnight UTC, reason `daily_quota` |
 
 - After a quiet time, a source can send as much as in 20 seconds at once. With the default that is 2000 requests.
 - **Alertmanager does not try again after a `429`.** It sends the notification again with the next `group_interval`, which is 5 minutes by default. If the log says `alerts refused`, raise the limit or group the alerts of that source.
 - **Behind a proxy, set `EXCUBITOR_TRUSTED_PROXIES`.** Without it, all senders have the address of the proxy, and one that guesses tokens can lock out the others. The log then says `requests come through a proxy that is not trusted`, with its address.
+- **An integration that has used up its daily bytes pages nobody until midnight UTC.** Before that, at 80%, the log says `the integration has used most of its daily bytes`, and at the end `alerts refused until the next day in UTC`. Raise `EXCUBITOR_INGEST_DAILY_BYTES` and restart to let it send again.
+- The daily bytes are about what the alerts take in the table `alert_event`: twice the payload and 1 KiB for each request. A payload of 2 KB counts as about 5 KB, so 1 GiB is enough for about 200,000 of them on a day. For the disk, count with this limit, the number of integrations and the days of `EXCUBITOR_EVENT_RETENTION_DAYS`.
+- Processes share the count once a second, so together they can go over the limit by what they receive in about a second. A crash loses the count of the last second, but no alert.
 - The metric `excubitor_ingest_rejected_total` counts what was refused, by reason. The log names the integration, once a minute.
 
 ## Upgrade

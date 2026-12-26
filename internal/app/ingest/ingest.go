@@ -133,6 +133,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		tooMany(wait, true)
 		return
 	}
+	overQuota := func(size int) bool {
+		wait := h.Limits.overQuota(integration, size, arriving)
+		if wait > 0 {
+			retryAfter(w, wait)
+			refuse(http.StatusTooManyRequests, obs.RejectedQuota, "This integration has used up its quota for today, which ends at midnight UTC.")
+		}
+		return wait > 0
+	}
+	if overQuota(0) {
+		return
+	}
 	payload, err := io.ReadAll(http.MaxBytesReader(w, r.Body, h.MaxBody))
 	reading = h.Clock.Now().Sub(arriving)
 	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
@@ -145,6 +156,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		refuse(http.StatusBadRequest, obs.RejectedUnreadable, "The body could not be read.")
+		return
+	}
+	if overQuota(len(payload)) {
 		return
 	}
 	if tooDeep(payload) {
@@ -164,6 +178,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answered(http.StatusServiceUnavailable)
 		return
 	}
+	h.Limits.stored(integration, len(payload), arriving)
 	logger.Debug("event stored", "alert_event_id", id)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)

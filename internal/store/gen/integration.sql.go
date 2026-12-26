@@ -8,7 +8,33 @@ package gen
 import (
 	"context"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const addIngestUsage = `-- name: AddIngestUsage :exec
+INSERT INTO ingest_usage AS u (organization_id, integration_id, day, used_bytes)
+SELECT $1, i.id, $2, $3
+FROM integration AS i WHERE i.organization_id = $1 AND i.id = $4
+ON CONFLICT (organization_id, integration_id, day) DO UPDATE SET used_bytes = u.used_bytes + excluded.used_bytes
+`
+
+type AddIngestUsageParams struct {
+	OrganizationID string
+	Day            pgtype.Date
+	UsedBytes      int64
+	IntegrationID  string
+}
+
+func (q *Queries) AddIngestUsage(ctx context.Context, arg AddIngestUsageParams) error {
+	_, err := q.db.Exec(ctx, addIngestUsage,
+		arg.OrganizationID,
+		arg.Day,
+		arg.UsedBytes,
+		arg.IntegrationID,
+	)
+	return err
+}
 
 const deleteIntegration = `-- name: DeleteIntegration :execrows
 UPDATE integration SET deleted_at = $3, service_id = NULL, escalation_policy_id = NULL
@@ -152,28 +178,32 @@ func (q *Queries) GetIntegration(ctx context.Context, arg GetIntegrationParams) 
 
 const getIntegrationOfToken = `-- name: GetIntegrationOfToken :one
 
-SELECT i.organization_id, i.id
+SELECT i.organization_id, i.id, coalesce(u.used_bytes, 0)::bigint AS used_today
 FROM integration_token AS t
 JOIN integration AS i ON i.organization_id = t.organization_id AND i.id = t.integration_id
-WHERE t.token_hash = $1 AND (t.expires_at IS NULL OR t.expires_at > $2::timestamptz) AND i.disabled_at IS NULL AND i.deleted_at IS NULL
+LEFT JOIN ingest_usage AS u ON u.organization_id = i.organization_id AND u.integration_id = i.id
+    AND u.day = date(timezone('UTC', $1::timestamptz))
+WHERE t.token_hash = $2 AND (t.expires_at IS NULL OR t.expires_at > $1::timestamptz) AND i.disabled_at IS NULL AND i.deleted_at IS NULL
 `
 
 type GetIntegrationOfTokenParams struct {
-	TokenHash []byte
 	Present   time.Time
+	TokenHash []byte
 }
 
 type GetIntegrationOfTokenRow struct {
 	OrganizationID string
 	ID             string
+	UsedToday      int64
 }
 
 // SPDX-License-Identifier: Apache-2.0
-// Runs before the organization is known: the token tells it.
+// Runs before the organization is known: the token tells it. It also returns
+// what the events of the integration have used on this UTC day.
 func (q *Queries) GetIntegrationOfToken(ctx context.Context, arg GetIntegrationOfTokenParams) (GetIntegrationOfTokenRow, error) {
-	row := q.db.QueryRow(ctx, getIntegrationOfToken, arg.TokenHash, arg.Present)
+	row := q.db.QueryRow(ctx, getIntegrationOfToken, arg.Present, arg.TokenHash)
 	var i GetIntegrationOfTokenRow
-	err := row.Scan(&i.OrganizationID, &i.ID)
+	err := row.Scan(&i.OrganizationID, &i.ID, &i.UsedToday)
 	return i, err
 }
 

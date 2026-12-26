@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
+
 	"github.com/sonphfs/excubitorhq/internal/platform/token"
 	"github.com/sonphfs/excubitorhq/internal/routing"
 	"github.com/sonphfs/excubitorhq/internal/store/gen"
@@ -36,7 +38,24 @@ func (s *Store) IntegrationOfToken(ctx context.Context, raw string, now time.Tim
 	if err != nil {
 		return Integration{}, translate(err)
 	}
-	return Integration{OrganizationID: row.OrganizationID, ID: row.ID}, nil
+	return Integration{OrganizationID: row.OrganizationID, ID: row.ID, UsedToday: row.UsedToday}, nil
+}
+
+// EventBytes is what an event counts in Integration.UsedToday: about the most
+// that it takes in the database. The payload counts twice, because the engine
+// writes the row a second time and adds what it has read out of the payload.
+// The rest is for the other columns and the indexes.
+func EventBytes(payload int) int64 { return 2*int64(payload) + 1024 }
+
+// AddUsage adds to what an integration has used on the UTC day of a time.
+func (s *Store) AddUsage(ctx context.Context, i Integration, at time.Time, bytes int64) error {
+	err := s.queries.AddIngestUsage(ctx, gen.AddIngestUsageParams{
+		OrganizationID: i.OrganizationID, IntegrationID: i.ID, Day: pgtype.Date{Time: at.UTC().Truncate(24 * time.Hour), Valid: true}, UsedBytes: bytes,
+	})
+	if err != nil {
+		return fmt.Errorf("count what an integration has sent: %w", err)
+	}
+	return nil
 }
 
 // Source is an integration as people manage it: a name for the tool that

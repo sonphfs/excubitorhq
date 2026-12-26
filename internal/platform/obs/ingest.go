@@ -29,6 +29,7 @@ const (
 	RejectedUnauthenticated Rejection = "unauthenticated"
 	RejectedAddressRate     Rejection = "address_rate"
 	RejectedIntegrationRate Rejection = "integration_rate"
+	RejectedQuota           Rejection = "daily_quota"
 	RejectedTooLarge        Rejection = "body_too_large"
 	RejectedTooSlow         Rejection = "body_timeout"
 	RejectedUnreadable      Rejection = "body_unreadable"
@@ -68,7 +69,7 @@ func (m *Metrics) Ingest() *IngestMetrics {
 			}),
 		}
 		for _, reason := range []Rejection{
-			RejectedUnknownPath, RejectedWrongMethod, RejectedUnauthenticated, RejectedAddressRate, RejectedIntegrationRate, RejectedTooLarge, RejectedTooSlow, RejectedUnreadable, RejectedTooDeep,
+			RejectedUnknownPath, RejectedWrongMethod, RejectedUnauthenticated, RejectedAddressRate, RejectedIntegrationRate, RejectedQuota, RejectedTooLarge, RejectedTooSlow, RejectedUnreadable, RejectedTooDeep,
 		} {
 			m.ingest.rejected.WithLabelValues(string(reason))
 		}

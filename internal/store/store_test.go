@@ -11,10 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/sonphfs/excubitorhq/internal/platform/db"
 	"github.com/sonphfs/excubitorhq/internal/platform/db/dbtest"
+	"github.com/sonphfs/excubitorhq/internal/platform/token"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
@@ -183,6 +185,33 @@ func testBatch(t *testing.T, s *store.Store, pool *pgxpool.Pool) {
 	var count int
 	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM alert_event WHERE raw_payload = 'good'").Scan(&count); err != nil || count != 0 {
 		t.Errorf("%d events of the failed batch are stored, %v", count, err)
+	}
+}
+
+// What an integration uses counts for the UTC day.
+func TestTheUseOfAnIntegration(t *testing.T) {
+	t.Parallel()
+	s, _ := setup(t)
+	raw := token.New(token.Integration)
+	if err := s.SetDefaultToken(t.Context(), raw, start); err != nil {
+		t.Fatal(err)
+	}
+	midnight, elsewhere := start.Truncate(24*time.Hour), time.FixedZone("", 14*3600)
+	for _, add := range []struct {
+		at    time.Time
+		bytes int64
+	}{{midnight.Add(-time.Microsecond), 7}, {midnight, 2}, {start.In(elsewhere), 3}} {
+		if err := s.AddUsage(t.Context(), store.Default, add.at, add.bytes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for at, want := range map[time.Time]int64{midnight.Add(-time.Hour): 7, start: 5, midnight.AddDate(0, 0, 1): 0} {
+		if got, err := s.IntegrationOfToken(t.Context(), raw, at.In(elsewhere)); err != nil || got.UsedToday != want {
+			t.Errorf("%v: %d bytes, %v; want %d", at, got.UsedToday, err, want)
+		}
+	}
+	if err := s.AddUsage(t.Context(), store.Integration{OrganizationID: org, ID: uuid.NewString()}, start, 1); err != nil {
+		t.Errorf("an integration that is gone: %v", err)
 	}
 }
 

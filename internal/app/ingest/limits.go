@@ -3,13 +3,16 @@
 package ingest
 
 import (
+	"context"
 	"crypto/sha256"
 	"log/slog"
+	"maps"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/sonphfs/excubitorhq/internal/platform/clientip"
+	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
 const (
@@ -31,6 +34,7 @@ const (
 type Limits struct {
 	proxies      clientip.Proxies
 	logger       *slog.Logger
+	dailyBytes   int64 // for each integration; 0 for no quota
 	addresses    *buckets
 	integrations *buckets
 
@@ -38,14 +42,38 @@ type Limits struct {
 
 	mu    sync.Mutex
 	known map[[sha256.Size]byte]string // the integration of a token that was valid
+	told  map[string]quotaState        // by integration
+	used  map[usage]int64              // not yet in the database
 }
 
-// NewLimits lets each integration send rate requests a second.
-func NewLimits(rate int, proxies clientip.Proxies, logger *slog.Logger) *Limits {
+// usage is a day of an integration.
+type usage struct {
+	organizationID, integrationID string
+	day                           time.Time
+}
+
+func usageOf(i store.Integration, at time.Time) usage {
+	return usage{i.OrganizationID, i.ID, at.UTC().Truncate(24 * time.Hour)}
+}
+
+// Usage keeps what integrations have used, for all processes.
+type Usage interface {
+	AddUsage(ctx context.Context, i store.Integration, at time.Time, bytes int64) error
+}
+
+// quotaState is what the log has said about the quota of an integration.
+type quotaState struct {
+	day     time.Time
+	refused bool // and not only a warning before
+}
+
+// NewLimits lets each integration send rate requests a second to this process,
+// and dailyBytes on a UTC day to all processes together.
+func NewLimits(rate int, dailyBytes int64, proxies clientip.Proxies, logger *slog.Logger) *Limits {
 	return &Limits{
-		proxies: proxies, logger: logger,
+		proxies: proxies, logger: logger, dailyBytes: dailyBytes,
 		addresses: newBuckets(addressRate), integrations: newBuckets(float64(rate)),
-		known: map[[sha256.Size]byte]string{},
+		known: map[[sha256.Size]byte]string{}, told: map[string]quotaState{}, used: map[usage]int64{},
 	}
 }
 
@@ -105,6 +133,70 @@ func (l *Limits) ofIntegration(integration string, now time.Time, count bool) ti
 		l.logger.Warn("alerts refused: the integration sends too many requests", "integration_id", integration)
 	}
 	return wait
+}
+
+// overQuota returns how long to wait until a payload of this size fits into
+// the quota of the integration, which is until the next day. The log tells it
+// once a day, and once more when little is left.
+func (l *Limits) overQuota(i store.Integration, size int, now time.Time) time.Duration {
+	if l == nil || l.dailyBytes == 0 {
+		return 0
+	}
+	key := usageOf(i, now)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	used := i.UsedToday + l.used[key] + store.EventBytes(size)
+	refused := used > l.dailyBytes
+	if used < l.dailyBytes/5*4 {
+		return 0
+	}
+	told := l.told[i.ID]
+	news := !told.day.Equal(key.day) || refused && !told.refused
+	if news {
+		l.told[i.ID] = quotaState{key.day, refused}
+	}
+	switch logger := l.logger.With("integration_id", i.ID, "used_bytes", used-store.EventBytes(size), "daily_bytes", l.dailyBytes); {
+	case !news:
+	case refused:
+		logger.Error("alerts refused until the next day in UTC: the integration has used up its daily bytes")
+	default:
+		logger.Warn("the integration has used most of its daily bytes")
+	}
+	if !refused {
+		return 0
+	}
+	return key.day.AddDate(0, 0, 1).Sub(now)
+}
+
+// stored counts an event for the quota of its integration.
+func (l *Limits) stored(i store.Integration, size int, at time.Time) {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.used[usageOf(i, at)] += store.EventBytes(size)
+}
+
+// Save moves what was counted since the last call to the database. Doing this
+// for each event would make the events of an integration wait for each other.
+// So other processes know it a little later, and a crash loses the count, but
+// no event.
+func (l *Limits) Save(ctx context.Context, u Usage) error {
+	l.mu.Lock()
+	unsaved := maps.Clone(l.used)
+	l.mu.Unlock()
+	for key, bytes := range unsaved {
+		if err := u.AddUsage(ctx, store.Integration{OrganizationID: key.organizationID, ID: key.integrationID}, key.day, bytes); err != nil {
+			return err
+		}
+		l.mu.Lock()
+		if l.used[key] -= bytes; l.used[key] == 0 {
+			delete(l.used, key)
+		}
+		l.mu.Unlock()
+	}
+	return nil
 }
 
 // buckets is a token bucket for each sender.

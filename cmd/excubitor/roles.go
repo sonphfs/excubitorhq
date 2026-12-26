@@ -35,6 +35,10 @@ import (
 // It is also how fast /readyz notices that ingest has lost the database.
 const clockInterval = 5 * time.Second
 
+// usageInterval is how often the role ingest saves what integrations have
+// used of their quota.
+const usageInterval = time.Second
+
 // role returns the work of one role. It opens its own connections each time
 // it starts, so a database that is down at first only delays it.
 func role(name app.Role, c config.Config, upgrade *autoMigrate, status *app.Status, metrics *obs.Metrics, logger, audit *slog.Logger) app.RunFunc {
@@ -230,7 +234,8 @@ func serveIngest(ctx context.Context, door *app.Door, c config.Config, s *store.
 	mux := http.NewServeMux()
 	events := ingest.NewBatcher(s)
 	events.Metrics = metrics
-	mux.Handle(ingest.Path, &ingest.Handler{Tokens: s, Events: events, Clock: dbClock, Logger: logger, MaxBody: c.IngestMaxBody, Limits: ingest.NewLimits(c.IngestRate, c.TrustedProxies, logger), Metrics: metrics})
+	limits := ingest.NewLimits(c.IngestRate, c.IngestDailyBytes, c.TrustedProxies, logger)
+	mux.Handle(ingest.Path, &ingest.Handler{Tokens: s, Events: events, Clock: dbClock, Logger: logger, MaxBody: c.IngestMaxBody, Limits: limits, Metrics: metrics})
 	door.Answer(mux)
 
 	ctx, cancel := context.WithCancel(ctx)
@@ -241,12 +246,17 @@ func serveIngest(ctx context.Context, door *app.Door, c config.Config, s *store.
 	defer stopWriting()
 	running.Go(func() { events.Run(writing) })
 	running.Go(func() {
-		_ = app.Loop(ctx, dbClock, clockInterval, nil, logger, status, func(context.Context, time.Time) error { return nil })
+		_ = app.Loop(ctx, dbClock, usageInterval, nil, logger, status, func(ctx context.Context, _ time.Time) error { return limits.Save(ctx, s) })
 	})
 	err := door.Wait(ctx)
 	cancel()
 	stopWriting()
 	running.Wait()
+	saving, stopSaving := context.WithTimeout(context.WithoutCancel(ctx), usageInterval)
+	defer stopSaving()
+	if err := limits.Save(saving, s); err != nil {
+		logger.Warn("the last second is missing in the quota of the integrations", "error", err.Error())
+	}
 	return err
 }
 
