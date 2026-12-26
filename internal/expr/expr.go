@@ -177,10 +177,13 @@ func (e *expression) eval(ctx context.Context, variables map[string]any) (ref.Va
 		return nil, err
 	}
 	out, _, err := program.ContextEval(ctx, variables)
+	if err == nil {
+		return out, nil // also if it comes late: an answer is better than none
+	}
 	if _, stopped := errors.AsType[interpreter.EvalCancelledError](err); stopped || ctx.Err() != nil {
 		return nil, errTooMuchWork
 	}
-	return out, err
+	return nil, err
 }
 
 var errTooMuchWork = errors.New("the expression takes too much work")
