@@ -129,6 +129,12 @@ compose-test:
 systemd-test: build
 	CGO_ENABLED=0 $(GO) build -trimpath -o $(BIN_DIR)/fake-telegram ./cmd/fake-telegram
 	sudo ./tools/systemd/test.sh $(BINARY) $(BIN_DIR)/fake-telegram
+# A real Alertmanager pages a person through an installation of its own
+# (docs/testing.md). Needs Go and Docker, and takes about three minutes.
+.PHONY: smoke
+smoke: image
+	docker build --file cmd/fake-telegram/Dockerfile --tag excubitor-fake-telegram:local .
+	GO="$(GO)" IMAGE="$(IMAGE)" ./test/smoke/smoke.sh run
 
 actionlint:
 	$(GO) run $(ACTIONLINT)

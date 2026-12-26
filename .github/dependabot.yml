@@ -58,6 +58,7 @@ updates:
     directories:
       - "/dev"
       - "/internal/setup"
+      - "/test/smoke"
     schedule:
       interval: "weekly"
       day: "monday"
