@@ -48,7 +48,8 @@ func (o *office) timers(t *testing.T) string {
 		FROM alert_group_timer WHERE executed_at IS NULL`, start.Format(time.RFC3339)))
 }
 
-// Every cell of the state and event matrix (E14 to E32) at minute 1, half a
+// The state and event matrix, except for timers and for people without the
+// right to act: E14, E16 to E22 and E27 to E31. At minute 1, half a
 // minute after the group got into its state.
 func TestTheMatrixOfStatesAndEvents(t *testing.T) {
 	t.Parallel()
@@ -170,7 +171,8 @@ func TestTheLimitOfAnAcknowledgement(t *testing.T) {
 	o.want(t, "0 ann page 1.1", "5.5 server unclaimed")
 }
 
-// E12: the mark stays until somebody takes the group.
+// E12: the mark stays until somebody takes the group (E14, E19, E21) or the
+// source resolves it.
 func TestAnUnclaimedGroup(t *testing.T) {
 	t.Parallel()
 	for _, action := range []string{"ack", "snooze", "resolve", "resolved"} {
