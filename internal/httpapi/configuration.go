@@ -20,6 +20,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/auth"
 	"github.com/sonphfs/excubitorhq/internal/escalation"
 	"github.com/sonphfs/excubitorhq/internal/httpapi/gen"
+	"github.com/sonphfs/excubitorhq/internal/routing"
 	"github.com/sonphfs/excubitorhq/internal/schedule"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
@@ -275,6 +276,9 @@ func (c *configurator) checkValues(in gen.Configuration) error {
 		if err := f.optionalMapping("/mapping_expression", v.MappingExpression); err != nil {
 			return err
 		}
+		if _, err := f.rules("/routes", routesOf(v.Routes)); err != nil {
+			return err
+		}
 		c.fields.under(at("integrations", i), f)
 		merge(c, sources, c.sources, v.Name, at("integrations", i)+"/name", func(w *store.Source) { w.Name, w.SourceType = v.Name, v.SourceType })
 	}
@@ -289,6 +293,15 @@ func rotationOf(r gen.ConfigurationRotation) gen.Rotation {
 		HandoverWeekday: (*gen.RotationHandoverWeekday)(r.HandoverWeekday), Participants: make([]uuid.UUID, len(r.Participants)),
 		Interval: r.Interval, TimeWindows: r.TimeWindows,
 	}
+}
+
+// routesOf returns routes without the IDs of their policies.
+func routesOf(routes *[]gen.ConfigurationRoute) *[]gen.Route {
+	list := make([]gen.Route, len(items(routes)))
+	for i, route := range items(routes) {
+		list[i].Condition = route.Condition
+	}
+	return &list
 }
 
 func upperLayersOf(layers *[]gen.ConfigurationRotation) *[]gen.Rotation {
@@ -448,6 +461,9 @@ func (c *configurator) checkReferences(in gen.Configuration) {
 	for i, v := range items(in.Integrations) {
 		c.reference(at("integrations", i)+"/service", aService, v.Service, "")
 		c.reference(at("integrations", i)+"/escalation_policy", aPolicy, v.EscalationPolicy, "")
+		for j, route := range items(v.Routes) {
+			c.reference(fmt.Sprintf("%s/routes/%d/escalation_policy", at("integrations", i), j), aPolicy, route.EscalationPolicy, "")
+		}
 	}
 }
 
@@ -764,13 +780,25 @@ func (c *configurator) writeServices(in gen.Configuration) error {
 
 func (c *configurator) writeSources(in gen.Configuration) error {
 	k := kind[store.Source]{gen.ConfigurationObjectTypeIntegration, c.tx.CreateSource, c.tx.UpdateSource, func(v store.Source) string { return v.ID }, func(v store.Source) []attribute {
-		return []attribute{{"service", c.names[v.ServiceID]}, {"escalation_policy", c.names[v.PolicyID]}, {"mapping_expression", v.MappingExpression}}
+		routes := make([]string, len(v.Rules))
+		for i, rule := range v.Rules {
+			routes[i] = rule.Condition + " to " + c.names[rule.PolicyID]
+		}
+		return []attribute{
+			{"service", c.names[v.ServiceID]},
+			{"escalation_policy", c.names[v.PolicyID]},
+			{"routes", strings.Join(routes, "; ")},
+			{"mapping_expression", v.MappingExpression},
+		}
 	}}
 	for _, v := range items(in.Integrations) {
 		id := c.sources[v.Name].ID
 		row, err := put(c, k, id, v.Name, func(w *store.Source) {
 			w.ServiceID, w.PolicyID = c.id(aService, v.Service, ""), c.id(aPolicy, v.EscalationPolicy, "")
-			w.Name, w.SourceType, w.MappingExpression = v.Name, v.SourceType, text(v.MappingExpression)
+			w.Name, w.SourceType, w.MappingExpression, w.Rules = v.Name, v.SourceType, text(v.MappingExpression), nil
+			for _, route := range items(v.Routes) {
+				w.Rules = append(w.Rules, routing.Rule{Condition: route.Condition, PolicyID: c.id(aPolicy, route.EscalationPolicy, "")})
+			}
 		})
 		if err != nil {
 			return err

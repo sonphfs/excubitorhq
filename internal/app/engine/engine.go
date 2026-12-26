@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package engine turns stored events into alert groups and notifications.
-// A new group starts the escalation policy of its integration. Without one
+// A new group starts the escalation policy of its route. Without one
 // every change of a group is one message to one chat.
 package engine
 
@@ -17,6 +17,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/expr"
 	"github.com/sonphfs/excubitorhq/internal/notify"
 	"github.com/sonphfs/excubitorhq/internal/platform/obs"
+	"github.com/sonphfs/excubitorhq/internal/routing"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
@@ -61,7 +62,8 @@ type Engine struct {
 	// means all that the server has.
 	TimerHandlers map[string]TimerHandler
 
-	mappings expr.Cache
+	mappings   expr.Cache
+	conditions expr.Conditions
 }
 
 // Run works until ctx ends.
@@ -146,6 +148,9 @@ func (e *Engine) decide(ctx context.Context, event store.Event) store.Decision {
 	alert, err := e.read(ctx, event)
 	if err == nil {
 		d.Alert = new(store.Alert(alert))
+		d.Route = func(rules []routing.Rule, atWork bool) routing.Choice {
+			return e.route(ctx, event, alert, rules, atWork)
+		}
 	} else {
 		// Someone meant to raise an alarm. A page without a title is better
 		// than no page. It has no group, because nothing would close it, and
@@ -170,6 +175,29 @@ func (e *Engine) read(ctx context.Context, event store.Event) (expr.Alert, error
 		return expr.Alert{}, err
 	}
 	return mapping.Read(ctx, event.Payload)
+}
+
+// maxRouting is the time for all rules of an alert together.
+const maxRouting = time.Second
+
+// route finds the first rule that an alert meets.
+func (e *Engine) route(ctx context.Context, event store.Event, a expr.Alert, rules []routing.Rule, atWork bool) routing.Choice {
+	ctx, cancel := context.WithTimeout(ctx, maxRouting)
+	defer cancel()
+	choice := routing.Choose(rules, func(text string) (bool, error) {
+		condition, err := e.conditions.Compile(text)
+		if err != nil {
+			return false, err
+		}
+		return condition.Met(ctx, expr.Facts{Title: a.Title, Severity: a.Severity, Labels: a.Labels, WorkingHours: atWork})
+	})
+	for _, failure := range choice.Failures {
+		if !errors.Is(failure.Err, expr.ErrNoLabel) {
+			// Without the reason, which can quote the alert.
+			e.Logger.Warn("routing rule not evaluated", "organization_id", e.OrganizationID, "integration_id", event.IntegrationID, "rule", failure.Rule+1)
+		}
+	}
+	return choice
 }
 
 // message words the messages that belong to no escalation.

@@ -55,7 +55,12 @@ UPDATE alert_group AS g
 SET status = 'resolved', snoozed_until = NULL, held_until = NULL, unclaimed_at = NULL, resolved_at = @received_at::timestamptz, last_event_at = @received_at::timestamptz, updated_at = @now
 FROM open
 WHERE g.organization_id = @organization_id AND g.id = open.id
-RETURNING g.id, g.suppressed, open.status AS old_status;
+RETURNING g.id, g.suppressed, g.escalation_policy_id, open.status AS old_status;
+
+-- Keeps the route of a group. NULL is the default route.
+-- name: SetGroupPolicy :exec
+UPDATE alert_group SET escalation_policy_id = $3
+WHERE organization_id = $1 AND id = $2 AND escalation_policy_id IS DISTINCT FROM $3;
 
 -- name: LogAlertGroupEvent :exec
 INSERT INTO alert_group_event

@@ -38,10 +38,17 @@ type Alert struct {
 	Fingerprint string            `json:"fingerprint"`
 }
 
+// change is what an alert did to its group.
+type change struct {
+	groupID    *string // nil if there is no group
+	policyID   *string // of the route of a group that ended; nil for the default route
+	news       bool    // the group began or ended, and the alert did not only repeat what is known
+	suppressed bool    // nobody may hear of it
+}
+
 // applyAlert changes the group of an alert by the table in ADR-0007, and
-// logs the change. It returns the group, nil if there is none, and whether
-// people have to hear of the change.
-func applyAlert(ctx context.Context, q *gen.Queries, organizationID, integrationID string, now, receivedAt time.Time, a *Alert) (*string, bool, error) {
+// logs the change.
+func applyAlert(ctx context.Context, q *gen.Queries, organizationID, integrationID string, now, receivedAt time.Time, a *Alert) (change, error) {
 	log := func(groupID, kind string, from *string, to string) error {
 		return q.LogAlertGroupEvent(ctx, gen.LogAlertGroupEventParams{
 			OrganizationID: organizationID, AlertGroupID: groupID, Kind: kind, FromStatus: from, ToStatus: &to,
@@ -53,20 +60,20 @@ func applyAlert(ctx context.Context, q *gen.Queries, organizationID, integration
 			OrganizationID: organizationID, IntegrationID: integrationID, Fingerprint: a.Fingerprint, ReceivedAt: receivedAt, Now: now,
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, false, nil // nobody was told that it fired
+			return change{}, nil // nobody was told that it fired
 		}
 		if err != nil {
-			return nil, false, err
+			return change{}, err
 		}
 		if err := markForEdit(ctx, q, organizationID, group.ID, now); err != nil {
-			return nil, false, err
+			return change{}, err
 		}
-		return &group.ID, !group.Suppressed, log(group.ID, "resolved", &group.OldStatus, resolved)
+		return change{&group.ID, group.EscalationPolicyID, true, group.Suppressed}, log(group.ID, "resolved", &group.OldStatus, resolved)
 	}
 
 	labels, err := json.Marshal(a.Labels)
 	if err != nil {
-		return nil, false, err
+		return change{}, err
 	}
 	if a.Labels == nil {
 		labels = []byte("{}")
@@ -76,26 +83,26 @@ func applyAlert(ctx context.Context, q *gen.Queries, organizationID, integration
 		Title: a.Title, Severity: a.Severity, Labels: labels, ReceivedAt: receivedAt, Now: now,
 	})
 	if err == nil {
-		return &reopened.ID, !reopened.Suppressed, log(reopened.ID, "reopened", new(resolved), firing)
+		return change{groupID: &reopened.ID, news: true, suppressed: reopened.Suppressed}, log(reopened.ID, "reopened", new(resolved), firing)
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return nil, false, err
+		return change{}, err
 	}
 	group, err := q.UpsertAlertGroup(ctx, gen.UpsertAlertGroupParams{
 		OrganizationID: organizationID, ID: newID(), IntegrationID: integrationID, Fingerprint: a.Fingerprint,
 		Title: a.Title, Severity: a.Severity, Labels: labels, ReceivedAt: receivedAt, Now: now,
 	})
 	if err != nil {
-		return nil, false, err
+		return change{}, err
 	}
 	if group.EventCount > 1 {
 		if group.HeldUntil == nil || a.Severity == lowSeverity {
-			return &group.ID, false, nil // nothing new
+			return change{groupID: &group.ID}, nil // nothing new
 		}
 		// It became too severe to wait any longer.
-		return &group.ID, !group.Suppressed, q.HoldGroup(ctx, gen.HoldGroupParams{OrganizationID: organizationID, ID: group.ID, UpdatedAt: now})
+		return change{groupID: &group.ID, news: true, suppressed: group.Suppressed}, q.HoldGroup(ctx, gen.HoldGroupParams{OrganizationID: organizationID, ID: group.ID, UpdatedAt: now})
 	}
-	return &group.ID, !group.Suppressed, log(group.ID, "created", nil, firing)
+	return change{groupID: &group.ID, news: true, suppressed: group.Suppressed}, log(group.ID, "created", nil, firing)
 }
 
 // Response is how fast people reacted to one time that a group fired.

@@ -93,6 +93,13 @@ escalation_policies:
       - wait_minutes: 10
         target:
           team: Platform
+  # For what can wait: everybody is told, and nobody in particular.
+  - name: Whole team
+    team: Platform
+    steps:
+      - wait_minutes: 30
+        target:
+          team: Platform
 
 services:
   - name: Cluster
@@ -101,5 +108,11 @@ services:
 integrations:
   - name: Prometheus
     service: Cluster
-    escalation_policy: Platform policy
     source_type: alertmanager
+    # The default route, for an alert that meets no condition below.
+    escalation_policy: Platform policy
+    routes:
+      - condition: severity == "info"
+        escalation_policy: Whole team
+      - condition: labels.env == "staging" && !working_hours
+        escalation_policy: Whole team

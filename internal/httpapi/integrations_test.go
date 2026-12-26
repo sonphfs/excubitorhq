@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -90,6 +91,46 @@ func TestIntegrationFromCreationToDeletion(t *testing.T) {
 	same(t, "the list", len(must(ann.ListIntegrationsWithResponse(ctx, nil)).JSON200.Items), 1)
 	same(t, "the name is free", add("Prometheus", service.Id, "generic").StatusCode(), 201)
 	wantCode(t, "delete the default one", must(ann.DeleteIntegrationWithResponse(ctx, uuid.MustParse(defaultIntegration))).ApplicationproblemJSON409, "in_use")
+}
+
+func TestRoutesOfAnIntegration(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ann, ctx := f.client(t, "ann"), t.Context()
+	team := create(t, ann, "Payments", nil).JSON201
+	service := must(ann.CreateServiceWithResponse(ctx, nil, apiclient.ServiceCreate{TeamId: team.Id, Name: "Checkout"})).JSON201
+	policy, night := createPolicy(t, ann, team.Id, "Day"), createPolicy(t, ann, team.Id, "Night")
+	routes := []apiclient.Route{{Condition: `severity == "critical"`, EscalationPolicyId: night}, {Condition: `labels.env == "prod"`, EscalationPolicyId: policy}}
+	add := func(name string, routes []apiclient.Route) *apiclient.CreateIntegrationResponse {
+		return must(ann.CreateIntegrationWithResponse(ctx, nil, apiclient.IntegrationCreate{
+			ServiceId: service.Id, EscalationPolicyId: policy, Name: name, SourceType: "generic", Routes: &routes,
+		}))
+	}
+	v := add("Prometheus", routes).JSON201
+	same(t, "created", v.Routes, &routes)
+	same(t, "get", must(ann.GetIntegrationWithResponse(ctx, v.Id)).JSON200, v)
+	same(t, "in the list", must(ann.ListIntegrationsWithResponse(ctx, nil)).JSON200.Items[1].Routes, &routes)
+
+	update := func(body apiclient.IntegrationUpdate) *apiclient.UpdateIntegrationResponse {
+		return must(ann.UpdateIntegrationWithResponse(ctx, v.Id, nil, body))
+	}
+	same(t, "a new name keeps them", update(apiclient.IntegrationUpdate{Name: ptr("Prom")}).JSON200.Routes, &routes)
+	wantCode(t, "delete a policy of a route", must(ann.DeleteEscalationPolicyWithResponse(ctx, night)).ApplicationproblemJSON409, "in_use")
+	reversed := []apiclient.Route{routes[1], routes[0]}
+	same(t, "another order", update(apiclient.IntegrationUpdate{Routes: &reversed}).JSON200.Routes, &reversed)
+
+	mistakes := []apiclient.Route{routes[0], {Condition: "severity", EscalationPolicyId: policy}, {EscalationPolicyId: policy}, {Condition: strings.Repeat("x", 2001), EscalationPolicyId: policy}}
+	want := "/routes/1/condition /routes/2/condition /routes/3/condition"
+	same(t, "conditions with mistakes", pointers(update(apiclient.IntegrationUpdate{Routes: &mistakes}).ApplicationproblemJSON422), want)
+	same(t, "the same in a new one", pointers(add("Other", mistakes).ApplicationproblemJSON422), want)
+	unknown := []apiclient.Route{routes[0], {Condition: "true", EscalationPolicyId: uuid.New()}}
+	same(t, "an unknown policy", pointers(update(apiclient.IntegrationUpdate{Routes: &unknown}).ApplicationproblemJSON422), "/routes/1/escalation_policy_id")
+	many := slices.Repeat(routes[:1], 51)
+	same(t, "too many", pointers(update(apiclient.IntegrationUpdate{Routes: &many}).ApplicationproblemJSON422), "/routes")
+	same(t, "nothing has changed", must(ann.GetIntegrationWithResponse(ctx, v.Id)).JSON200.Routes, &reversed)
+
+	same(t, "remove", update(apiclient.IntegrationUpdate{Routes: &[]apiclient.Route{}}).JSON200.Routes == nil, true)
+	same(t, "the policy is free", must(ann.DeleteEscalationPolicyWithResponse(ctx, night)).StatusCode(), 204)
 }
 
 func TestTryAMapping(t *testing.T) {

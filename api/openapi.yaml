@@ -3383,9 +3383,14 @@ components:
           type: string
           format: uuid
           description: |
-            The policy that every alert follows. It can be absent for the default
-            integration only; its alerts then go to the chat in the settings
-            of the server.
+            The default route: the policy of an alert that meets no condition
+            of `routes`. It can be absent for the default integration only;
+            such an alert then goes to the chat in the settings of the server.
+        routes:
+          type: array
+          description: Up to 50 routes, in order. The first one whose condition is met decides. Absent if there are none.
+          items:
+            $ref: '#/components/schemas/Route'
         name:
           type: string
           description: Unique within the organization.
@@ -3410,6 +3415,25 @@ components:
           type: string
           format: date-time
 
+    Route:
+      type: object
+      description: Sends the alerts that meet a condition to an escalation policy.
+      required: [condition, escalation_policy_id]
+      properties:
+        condition:
+          type: string
+          description: |
+            A CEL expression that is true or false, for example
+            `severity == "critical" && labels.env == "prod"`. It can use
+            `title`, `severity`, `labels`, and `working_hours`, which is true
+            while the team that owns the service works. A condition that needs
+            a label which the alert does not have is not met.
+          minLength: 1
+          maxLength: 2000
+        escalation_policy_id:
+          type: string
+          format: uuid
+
     IntegrationCreate:
       type: object
       required: [service_id, escalation_policy_id, name, source_type]
@@ -3421,7 +3445,12 @@ components:
         escalation_policy_id:
           type: string
           format: uuid
-          description: The policy that every alert follows.
+          description: The default route, which is the policy of an alert that meets no condition of `routes`.
+        routes:
+          type: array
+          description: Up to 50 routes, in order. The first one whose condition is met decides.
+          items:
+            $ref: '#/components/schemas/Route'
         name:
           type: string
           description: Unique within the organization.
@@ -3450,7 +3479,14 @@ components:
         escalation_policy_id:
           type: string
           format: uuid
-          description: The policy that every alert follows. New alerts use it at once, a running escalation keeps its own.
+          description: |
+            The default route, which is the policy of an alert that meets no condition
+            of `routes`. New alerts use it at once, a running escalation keeps its own.
+        routes:
+          type: array
+          description: Replaces all routes. An empty list removes them.
+          items:
+            $ref: '#/components/schemas/Route'
         name:
           type: string
           description: Unique within the organization.
@@ -3908,7 +3944,12 @@ components:
           description: Name of the service that the alerts are about.
         escalation_policy:
           type: string
-          description: Name of the policy that every alert follows.
+          description: The default route, which is the name of the policy of an alert that meets no condition of `routes`.
+        routes:
+          type: array
+          description: Up to 50 routes, in order. The first one whose condition is met decides.
+          items:
+            $ref: '#/components/schemas/ConfigurationRoute'
         source_type:
           type: string
           description: The preset that reads the payloads. It cannot be changed later.
@@ -3916,6 +3957,19 @@ components:
           type: string
           description: A CEL expression that takes the place of the preset.
           maxLength: 10000
+
+    ConfigurationRoute:
+      type: object
+      required: [condition, escalation_policy]
+      properties:
+        condition:
+          type: string
+          description: A CEL expression that is true or false, as in a Route.
+          minLength: 1
+          maxLength: 2000
+        escalation_policy:
+          type: string
+          description: Name of the policy.
 
     ConfigurationResult:
       type: object

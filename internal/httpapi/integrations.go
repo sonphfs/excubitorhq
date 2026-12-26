@@ -15,20 +15,63 @@ import (
 
 	"github.com/sonphfs/excubitorhq/internal/expr"
 	"github.com/sonphfs/excubitorhq/internal/httpapi/gen"
+	"github.com/sonphfs/excubitorhq/internal/routing"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
 const (
 	maxIntegrationName = 100
 	maxOverlap         = 7 * 24 * 60 // minutes
+	maxRoutes          = 50
 )
 
 func toIntegration(v store.Source) gen.Integration {
-	return gen.Integration{
+	integration := gen.Integration{
 		Id: uuid.MustParse(v.ID), ServiceId: optionalID(v.ServiceID), Name: v.Name, SourceType: v.SourceType,
 		MappingExpression: optional(v.MappingExpression), EscalationPolicyId: optionalID(v.PolicyID),
 		CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
 	}
+	if len(v.Rules) > 0 {
+		routes := make([]gen.Route, len(v.Rules))
+		for i, rule := range v.Rules {
+			routes[i] = gen.Route{Condition: rule.Condition, EscalationPolicyId: uuid.MustParse(rule.PolicyID)}
+		}
+		integration.Routes = &routes
+	}
+	return integration
+}
+
+// rules checks routes, and changes nothing without a list.
+func (f *fields) rules(pointer string, routes *[]gen.Route) (func(*store.Source), error) {
+	if routes == nil {
+		return func(*store.Source) {}, nil
+	}
+	if len(*routes) > maxRoutes {
+		f.add(pointer, "must have at most 50 routes")
+		return nil, nil
+	}
+	var rules []routing.Rule
+	for i, route := range *routes {
+		if err := f.condition(fmt.Sprintf("%s/%d/condition", pointer, i), route.Condition); err != nil {
+			return nil, err
+		}
+		rules = append(rules, routing.Rule{Condition: route.Condition, PolicyID: route.EscalationPolicyId.String()})
+	}
+	return func(v *store.Source) { v.Rules = rules }, nil
+}
+
+// condition compiles an expression that is true or false.
+func (f *fields) condition(pointer, text string) error {
+	if utf8.RuneCountInString(text) > expr.MaxCondition {
+		f.add(pointer, fmt.Sprintf("must have at most %d characters", expr.MaxCondition))
+		return nil
+	}
+	_, err := expr.CompileCondition(text)
+	if mistake, ok := errors.AsType[*expr.CompileError](err); ok {
+		f.add(pointer, mistake.Error())
+		return nil
+	}
+	return err
 }
 
 func toIntegrationToken(t store.Token) gen.IntegrationToken {
@@ -36,6 +79,10 @@ func toIntegrationToken(t store.Token) gen.IntegrationToken {
 }
 
 func integrationError(ctx context.Context, err error) error {
+	if rule, ok := errors.AsType[*store.RuleError](err); ok && errors.Is(err, store.ErrNoPolicy) {
+		pointer := fmt.Sprintf("/routes/%d/escalation_policy_id", rule.Index)
+		return (&fields{{Pointer: pointer, Detail: "is not an escalation policy of the organization"}}).problem(ctx)
+	}
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return newProblem(ctx, http.StatusNotFound, "not_found", "This integration does not exist.")
@@ -131,12 +178,17 @@ func (a *api) CreateIntegration(ctx context.Context, r gen.CreateIntegrationRequ
 	if err := f.optionalMapping("/mapping_expression", r.Body.MappingExpression); err != nil {
 		return nil, err
 	}
+	setRules, err := f.rules("/routes", r.Body.Routes)
+	if err != nil {
+		return nil, err
+	}
 	if err := f.problem(ctx); err != nil {
 		return nil, err
 	}
 	integration, err := once(ctx, a, r.Params.IdempotencyKey, "createIntegration", "", r.Body, func(s *store.Store) (gen.Integration, error) {
 		v := store.Source{ServiceID: r.Body.ServiceId.String(), PolicyID: r.Body.EscalationPolicyId.String(), Name: r.Body.Name, SourceType: r.Body.SourceType}
 		set(&v.MappingExpression, r.Body.MappingExpression)
+		setRules(&v)
 		return result(ctx, toIntegration, integrationError)(s.CreateSource(ctx, callerOf(ctx).OrganizationID, v, a.Clock.Now()))
 	})
 	if err != nil {
@@ -162,6 +214,10 @@ func (a *api) UpdateIntegration(ctx context.Context, r gen.UpdateIntegrationRequ
 	if err := f.optionalMapping("/mapping_expression", r.Body.MappingExpression); err != nil {
 		return nil, err
 	}
+	setRules, err := f.rules("/routes", r.Body.Routes)
+	if err != nil {
+		return nil, err
+	}
 	if err := f.problem(ctx); err != nil {
 		return nil, err
 	}
@@ -176,6 +232,7 @@ func (a *api) UpdateIntegration(ctx context.Context, r gen.UpdateIntegrationRequ
 			}
 			set(&v.Name, r.Body.Name)
 			set(&v.MappingExpression, r.Body.MappingExpression)
+			setRules(v)
 		}))
 	})
 	if err != nil {

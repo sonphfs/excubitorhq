@@ -2,7 +2,51 @@
 
 This page says which people an alert reaches, and when. It is the specification of requirement B5 and of backlog task EXC-301 (milestone M1b).
 
-> **Status: Proposed, 2026-12-26.** Working hours and the hold are in the code: `internal/schedule/hours.go` and the function `page` in `internal/store/escalation.go`, with tests in `internal/store/hold_test.go`. "Proposed" in the tables marks what the sources do not say.
+> **Status: Proposed, 2026-12-26.** All of it is in the code. The rules are in `internal/routing`, their conditions in `internal/expr/condition.go`, and the engine follows them through `internal/store/inbox.go`, with tests in `route_test.go` of `internal/store` and `internal/app/engine`. Working hours are in `internal/schedule/hours.go`, and the hold is the function `page` in `internal/store/escalation.go`, with tests in `internal/store/hold_test.go`. "Proposed" in the tables marks what the sources do not say.
+
+## Routes
+
+An integration has a default escalation policy and an ordered list of routes. A route is a condition and the escalation policy for the alerts that meet it.
+
+```yaml
+integrations:
+  - name: Prometheus
+    service: Cluster
+    source_type: alertmanager
+    escalation_policy: Platform policy # the default route
+    routes:
+      - condition: severity == "critical" && !working_hours
+        escalation_policy: Night policy
+      - condition: labels.team == "database"
+        escalation_policy: Database policy
+```
+
+| Aspect | Rule | Status |
+| --- | --- | --- |
+| Which route | The first one whose condition is met. The others are not looked at | Decided: B5, EXC-301 |
+| No route is met | The default escalation policy of the integration. Every integration must have one, except for the integration `Default` of the server, whose alerts then go to the chat in the settings of the server | Decided: B5, EXC-193 |
+| Where the list is | On the integration, with up to 50 routes. There is no list for the whole organization | Proposed |
+| Policy of a service | A service has none. The policy of the integration is the default route (open point O5 of the [acceptance criteria](acceptance-criteria.md)) | Proposed |
+| When it is decided | When a group starts to fire: a new one, one that is reopened, or a held one that gets worse. The group keeps the route until it fires anew, also after a snooze or an acknowledgement ends | Proposed |
+| A policy of a route is deleted | Not possible while a route names it. After that, open groups with this route take the default route | Proposed |
+| An alert that cannot be read | It meets no condition and goes to the shared channel of the team, as before | Proposed |
+
+### Conditions
+
+A condition is a CEL expression that is true or false ([ADR-0016](../adr/0016-expression-language-and-sandbox.md)). It is checked when it is saved.
+
+| Variable | Type | Value |
+| --- | --- | --- |
+| `severity` | text | `critical`, `warning` or `info` |
+| `labels` | texts by name | The labels of the alert, as the mapping made them |
+| `title` | text | The title of the alert |
+| `working_hours` | true or false | Whether the team works now, see below. Always true for a team without working hours |
+
+| Aspect | Rule | Status |
+| --- | --- | --- |
+| A label is missing | A condition that needs it is not met, whatever it compares: `labels.env != "prod"` is not met by an alert without `env`. For such an alert write `!("env" in labels) \|\| labels.env != "prod"` | Proposed |
+| Any other error | The condition is not met, and the server logs the number of the route. The next routes and the default route remain | Proposed |
+| Limits | 2,000 characters. 200,000 units of cost and 50 milliseconds for one condition, 1 second for all of an alert | Proposed |
 
 ## Working hours
 

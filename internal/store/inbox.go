@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/sonphfs/excubitorhq/internal/routing"
 	"github.com/sonphfs/excubitorhq/internal/store/gen"
 )
 
@@ -86,9 +87,10 @@ func storable(text string, limit int) string {
 
 // Event is an unprocessed row of the inbox.
 type Event struct {
-	ID         int64
-	ReceivedAt time.Time
-	Payload    []byte
+	ID            int64
+	IntegrationID string
+	ReceivedAt    time.Time
+	Payload       []byte
 	// How the integration reads it.
 	SourceType        string
 	MappingExpression string // empty if the source type decides
@@ -99,11 +101,21 @@ type Decision struct {
 	Alert        *Alert // nil if there is none
 	MappingError string // set when the payload could not be read
 	// Whom to tell, and what. An event that only repeats what is known is
-	// not told. One without an alert always is. If the integration has an
+	// not told. One without an alert always is. If there is an
 	// escalation policy, that decides whom an alert pages, in the words of
 	// Voice.Texts; the shared channel of the team gets the other messages.
 	Voice
 	Message string
+	// Route chooses the policy of an alert that starts to fire. The team that
+	// owns the service may be at work or not. Nil stands for the default route.
+	Route func(rules []routing.Rule, atWork bool) routing.Choice
+}
+
+// source is where the events of one transaction come from.
+type source struct {
+	id       string
+	policyID *string // the default route
+	rules    []routing.Rule
 }
 
 // ProcessInbox takes one integration with unprocessed events, asks decide
@@ -130,6 +142,11 @@ func (s *Store) ProcessInbox(ctx context.Context, organizationID string, now tim
 		if err != nil {
 			return err
 		}
+		rules, err := rulesOf(ctx, q, organizationID, integration.ID)
+		if err != nil {
+			return err
+		}
+		from := source{integration.ID, integration.EscalationPolicyID, rules[integration.ID]}
 		var shared []sharedBody
 		for _, row := range rows {
 			if row.BodyEventID != nil {
@@ -146,10 +163,10 @@ func (s *Store) ProcessInbox(ctx context.Context, organizationID string, now tim
 				payload = payloads[*row.BodyEventID]
 			}
 			event := Event{
-				ID: row.ID, ReceivedAt: row.ReceivedAt, Payload: payload,
+				ID: row.ID, IntegrationID: integration.ID, ReceivedAt: row.ReceivedAt, Payload: payload,
 				SourceType: integration.SourceType, MappingExpression: orEmpty(integration.MappingExpression),
 			}
-			if err := tx.saveDecision(ctx, organizationID, integration.ID, integration.EscalationPolicyID, now, event, decide(event)); err != nil {
+			if err := tx.saveDecision(ctx, organizationID, from, now, event, decide(event)); err != nil {
 				return err
 			}
 		}
@@ -196,40 +213,49 @@ func readBodies(ctx context.Context, q *gen.Queries, organizationID string, shar
 	return payloads, nil
 }
 
-func (s *Store) saveDecision(ctx context.Context, organizationID, integrationID string, policyID *string, now time.Time, e Event, d Decision) error {
+func (s *Store) saveDecision(ctx context.Context, organizationID string, from source, now time.Time, e Event, d Decision) error {
 	q := s.queries
+	policyID := from.policyID
 	var normalized []byte
-	var groupID *string
-	tell := true
+	c := change{news: true}
 	if d.Alert != nil {
 		var err error
 		if normalized, err = json.Marshal(d.Alert); err != nil {
 			return err
 		}
-		if groupID, tell, err = applyAlert(ctx, q, organizationID, integrationID, now, e.ReceivedAt, d.Alert); err != nil {
+		if c, err = applyAlert(ctx, q, organizationID, from.id, now, e.ReceivedAt, d.Alert); err != nil {
 			return err
+		}
+		if c.policyID != nil {
+			policyID = c.policyID
 		}
 	}
 	isPage := d.Alert != nil && d.Alert.Status != resolved
-	if d.Alert != nil && !isPage && groupID != nil {
-		if err := s.endRun(ctx, organizationID, *groupID, resolved, now); err != nil {
+	if isPage && c.news {
+		var err error
+		if policyID, err = s.route(ctx, organizationID, from, *c.groupID, now, d); err != nil {
+			return err
+		}
+	}
+	if d.Alert != nil && !isPage && c.groupID != nil {
+		if err := s.endRun(ctx, organizationID, *c.groupID, resolved, now); err != nil {
 			return err
 		}
 	}
 	switch {
-	case !tell:
+	case !c.news || c.suppressed:
 	case isPage && policyID != nil:
-		if err := s.page(ctx, organizationID, *groupID, policyID, now, d.Voice, &e.ReceivedAt, nil); err != nil {
+		if err := s.page(ctx, organizationID, *c.groupID, policyID, now, d.Voice, &e.ReceivedAt, nil); err != nil {
 			return err
 		}
 	default:
 		var pagesFor, chatID *string
 		if isPage {
-			pagesFor = groupID
+			pagesFor = c.groupID
 		}
 		if policyID != nil {
 			var err error
-			if chatID, d.Channel, d.Recipient, err = s.sharedChannel(ctx, organizationID, integrationID, policyID, d.Voice); err != nil {
+			if chatID, d.Channel, d.Recipient, err = s.sharedChannel(ctx, organizationID, from.id, policyID, d.Voice); err != nil {
 				return err
 			}
 		}
@@ -247,8 +273,48 @@ func (s *Store) saveDecision(ctx context.Context, organizationID, integrationID 
 	}
 	return q.MarkEventProcessed(ctx, gen.MarkEventProcessedParams{
 		OrganizationID: organizationID, ID: e.ID, ReceivedAt: e.ReceivedAt,
-		ProcessedAt: &now, Outcome: &outcome, Normalized: normalized, MappingError: orNull(d.MappingError), AlertGroupID: groupID,
+		ProcessedAt: &now, Outcome: &outcome, Normalized: normalized, MappingError: orNull(d.MappingError), AlertGroupID: c.groupID,
 	})
+}
+
+// route returns the policy for a group that starts to fire, and keeps it with
+// the group.
+func (s *Store) route(ctx context.Context, organizationID string, from source, groupID string, now time.Time, d Decision) (*string, error) {
+	var chosen *string
+	if len(from.rules) > 0 && d.Route != nil {
+		atWork, err := s.atWork(ctx, organizationID, from.id, now)
+		if err != nil {
+			return nil, err
+		}
+		if choice := d.Route(from.rules, atWork); choice.Rule != routing.Default {
+			chosen = &choice.PolicyID
+		}
+	}
+	if err := s.queries.SetGroupPolicy(ctx, gen.SetGroupPolicyParams{OrganizationID: organizationID, ID: groupID, EscalationPolicyID: chosen}); err != nil {
+		return nil, err
+	}
+	if chosen == nil {
+		return from.policyID, nil
+	}
+	return chosen, nil
+}
+
+// atWork says whether the team that owns the service of an integration works
+// now. A team without working hours always does.
+func (s *Store) atWork(ctx context.Context, organizationID, integrationID string, now time.Time) (bool, error) {
+	stored, err := s.queries.GetHoursOfIntegration(ctx, gen.GetHoursOfIntegrationParams{OrganizationID: organizationID, ID: integrationID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	hours, err := toHours(stored)
+	if err != nil {
+		return false, err
+	}
+	next, err := hours.Next(now)
+	return next.Equal(now), err
 }
 
 // UnmappableEvent is an event whose payload could not be read.
