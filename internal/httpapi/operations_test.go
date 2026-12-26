@@ -69,17 +69,27 @@ var examples = map[string]example{
 	"updateChatChannel":      {body: `{"title": "More alerts"}`},
 	"createEscalationPolicy": {body: `{"team_id": "{team_id}", "name": "Default", "steps": [{"wait_minutes": 5, "target_type": "schedule", "target_id": "{schedule_id}"}]}`, makes: "escalation_policy_id"},
 	"updateEscalationPolicy": {body: `{"steps": [{"wait_minutes": 5, "target_type": "user", "target_id": "{user_id}"}]}`},
-	"createSchedule":         {body: `{"team_id": "{team_id}", "name": "Primary", "time_zone": "UTC", "rotation": ` + rotation + `}`, makes: "schedule_id"},
-	"updateSchedule":         {body: `{"rotation": ` + rotation + `}`},
+	"createSchedule":         {body: `{"team_id": "{team_id}", "name": "Primary", "time_zone": "UTC", "rotation": ` + rotation + `, "upper_layers": [` + upperLayer + `]}`, makes: "schedule_id"},
+	"updateSchedule":         {body: `{"rotation": ` + rotation + `, "upper_layers": [` + upperLayer + `]}`},
 	"createOverride":         {body: `{"user_id": "{user_id}", "start": "2027-03-01T00:00:00Z", "end": "2027-03-02T00:00:00Z"}`, makes: "override_id"},
-	"createIntegration":      {body: `{"service_id": "{service_id}", "escalation_policy_id": "{escalation_policy_id}", "name": "Prometheus", "source_type": "alertmanager"}`, makes: "integration_id"},
-	"updateIntegration":      {body: `{"service_id": "{service_id}", "escalation_policy_id": "{escalation_policy_id}"}`},
+	"createIntegration":      {body: `{"service_id": "{service_id}", "escalation_policy_id": "{escalation_policy_id}", "name": "Prometheus", "source_type": "alertmanager", "routes": [` + route + `]}`, makes: "integration_id"},
+	"updateIntegration":      {body: `{"service_id": "{service_id}", "escalation_policy_id": "{escalation_policy_id}", "routes": [` + route + `]}`},
 	"createIntegrationToken": {body: `{}`, makes: "token_id"},
 	"testMapping":            {body: `{"mapping_expression": "Alert{title: payload.title}", "payload": "{\"title\": \"x\"}"}`},
 	"applyConfiguration":     {body: `{"configuration": {"version": 1, "teams": [{"name": "Payments", "members": []}]}}`},
 }
 
 const rotation = `{"type": "daily", "handover_time": "09:00", "start_date": "2027-01-04", "participants": ["{user_id}"]}`
+
+// These parts of a request name an object of a kind that the request names
+// elsewhere, too. They have a parameter of their own, so that the test of the
+// isolation can change each one alone.
+const (
+	upperLayer = `{"type": "daily", "handover_time": "09:00", "start_date": "2027-01-04", "participants": ["{upper_user_id}"]}`
+	route      = `{"condition": "severity == \"info\"", "escalation_policy_id": "{route_policy_id}"}`
+)
+
+var alsoNamed = map[string]string{"user_id": "upper_user_id", "escalation_policy_id": "route_policy_id"}
 
 var parameter = regexp.MustCompile(`\{([a-z_]+)\}`)
 
@@ -117,7 +127,7 @@ type answer struct {
 	body   string
 }
 
-func (f *signInFixture) send(t *testing.T, method, path, body string, headers ...string) answer {
+func (f *fixture) send(t *testing.T, method, path, body string, headers ...string) answer {
 	t.Helper()
 	request, err := http.NewRequestWithContext(t.Context(), method, f.url+path, strings.NewReader(body))
 	if err != nil {
@@ -181,7 +191,17 @@ func (n *tenant) receiveEvent(t *testing.T) {
 // delete an object that is still in use.
 func (n *tenant) everyOperation(t *testing.T, called func(o operation, a answer)) {
 	t.Helper()
-	pending := operations(t)
+	n.call(t, operations(t), called)
+}
+
+// everyObject creates one object of each kind.
+func (n *tenant) everyObject(t *testing.T) {
+	t.Helper()
+	n.call(t, slices.DeleteFunc(operations(t), func(o operation) bool { return examples[o.id].makes == "" }), func(operation, answer) {})
+}
+
+func (n *tenant) call(t *testing.T, pending []operation, called func(o operation, a answer)) {
+	t.Helper()
 	// The parts of an object come before it, or they would be gone with it.
 	slices.SortStableFunc(pending, func(a, b operation) int {
 		return strings.Count(b.path, "/") - strings.Count(a.path, "/")
@@ -195,6 +215,9 @@ func (n *tenant) everyOperation(t *testing.T, called func(o operation, a answer)
 		a := n.f.send(t, o.method, path, body, n.signIn(t)...)
 		if name := examples[o.id].makes; name != "" {
 			n.ids[name] = a.id
+			if also := alsoNamed[name]; also != "" {
+				n.ids[also] = a.id
+			}
 		}
 		if o.id == "createIntegration" {
 			n.receiveEvent(t)

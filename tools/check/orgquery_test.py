@@ -20,6 +20,8 @@ GOOD = (
     "WITH due AS (SELECT p.id FROM n AS p WHERE p.organization_id = $1 FOR UPDATE SKIP LOCKED) "
     "UPDATE n AS m SET x = $2 FROM due WHERE m.organization_id = $1 AND m.id = due.id",
     "SELECT * FROM a WHERE organization_id = @organization_id AND x IS DISTINCT FROM @x AND y = ' from b '",
+    "SELECT * FROM a WHERE organization_id = @organization_id AND (x IS NULL OR x > @x) ORDER BY y",
+    "SELECT * FROM a WHERE (organization_id = @organization_id) AND (x OR y)",
 )
 BAD = (
     ("SELECT * FROM team", "Q1"),
@@ -37,6 +39,10 @@ BAD = (
     ("INSERT INTO team (id, organization_id) VALUES (@organization_id, @id)", "Q2"),
     ("SELECT * FROM team -- WHERE organization_id = @organization_id\nWHERE id = @id", "Q1"),
     ("SELECT * FROM a t WHERE t.organization_id = $1 AND t.x IN (SELECT t.x FROM b t)", "two tables"),
+    ("SELECT * FROM team WHERE organization_id = @organization_id OR name = @name", "OR"),
+    ("SELECT * FROM team WHERE name = $2 AND x OR organization_id = $1", "OR"),
+    ("SELECT * FROM team WHERE (organization_id = @organization_id AND f(x) OR true) AND id = @id", "OR"),
+    ("SELECT * FROM a t JOIN b s ON s.organization_id = t.organization_id OR s.x WHERE t.organization_id = $1", "OR"),
     ("WITH d AS (SELECT x FROM b) SELECT * FROM a JOIN d ON d.x = a.x WHERE a.organization_id = @organization_id", "limit b"),
 )
 

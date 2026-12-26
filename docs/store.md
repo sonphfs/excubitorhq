@@ -15,13 +15,15 @@ Everything about business data goes through the package `internal/store`. It is 
 | --- | --- |
 | `organization_id` is the first parameter of every query | `make check` |
 | Every table in a query is limited to that organization, directly or by a join on `organization_id`. With several tables, each has an alias | `make check` |
-| A query that must run before the organization is known has a line with its reason in `ALLOWED` in `tools/check/orgquery.py`. The list is empty today | Review |
+| A query that must run before the organization is known has a line with its reason in `ALLOWED` in `tools/check/orgquery.py`. Today these are the three queries that find a session or a token | Review |
 | No query reads the clock. The time is an argument | `make check` |
 | No SQL in the Go files of `store` | `make check` |
 | The generated code matches the queries and the migrations | `make generate-check` |
 | Every table has a non-null `organization_id`; keys and foreign keys include it | A database test |
 
-The first two come from [ADR-0009](adr/0009-multi-tenancy.md), the clock rule from [ADR-0012](adr/0012-time-source-and-simulated-time.md). The checks read the text of a query. They do not notice a condition that an `OR` undoes, so read those with care.
+The first two come from [ADR-0009](adr/0009-multi-tenancy.md), the clock rule from [ADR-0012](adr/0012-time-source-and-simulated-time.md). The checks read the text of a query, and reject one where an `OR` stands beside the condition for the organization.
+
+What they cannot see is a query that gets the wrong organization. `TestTwoOrganizations` in `internal/httpapi` covers that (EXC-377). It calls every operation of `api/openapi.yaml` as an admin of one organization, with the IDs of another one in the path and in the body. The answer must be the same as for an ID that nobody has, and no row of the other organization may change. A new operation is part of the test as soon as it is in the spec. If it takes a body, it needs an entry in `examples`.
 
 Parameters are numbered in the order that sqlc finds them, and it reads `SET` and `FROM` before `WHERE`. When the organization does not come out first, number the parameters by hand: `$1` for the organization, `$2` and up for the rest.
 
