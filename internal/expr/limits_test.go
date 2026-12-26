@@ -56,14 +56,15 @@ var hostile = map[string]struct{ expression, payload string }{
 	"a slow regular expression": {
 		`Alert{title: string(payload.all(s, [1, 2, 3, 4, 5, 6, 7, 8].all(i, !s.matches("(.*a.*a){10}b"))))}`, texts(15, maxText),
 	},
-	"many splits":              {`Alert{title: string(payload.map(s, payload.map(t, s.split("")).size()).size())}`, texts(15, maxText)},
-	"many small lists":         {`Alert{title: string(payload.map(a, payload.map(b, [a, b, a, b, a, b, a, b])).size())}`, list(2000)},
-	"concatenation":            {`Alert{title: string(payload.map(s, payload.map(t, s + t)).size())}`, texts(15, maxText)},
-	"a list that doubles":      {`Alert{title: string(` + doubling(30) + `.all(x, x > 0))}`, list(1000)},
-	"many comparisons":         {`Alert{title: string(` + strings.Repeat("payload == payload && ", 400) + `false)}`, alertmanager(1 << 20)},
-	"many regular expressions": {`Alert{title: string(` + strings.Repeat(`payload.matches("(.*a.*a){10}b") || `, 250) + `false)}`, `"` + strings.Repeat("a", maxText) + `"`},
-	"many copies":              {`Alert{title: string(payload.map(s, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(i, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(j, s.lowerAscii()))).size())}`, texts(15, maxText)},
-	"searching":                {`Alert{title: string(payload.all(s, payload.all(r, s.indexOf(r + "b") < 0)))}`, texts(15, maxText)},
+	"a regular expression as a condition": {`Alert{title: payload[0].matches(payload[0]) ? "a" : "b"}`, texts(1, maxText)},
+	"many splits":                         {`Alert{title: string(payload.map(s, payload.map(t, s.split("")).size()).size())}`, texts(15, maxText)},
+	"many small lists":                    {`Alert{title: string(payload.map(a, payload.map(b, [a, b, a, b, a, b, a, b])).size())}`, list(2000)},
+	"concatenation":                       {`Alert{title: string(payload.map(s, payload.map(t, s + t)).size())}`, texts(15, maxText)},
+	"a list that doubles":                 {`Alert{title: string(` + doubling(30) + `.all(x, x > 0))}`, list(1000)},
+	"many comparisons":                    {`Alert{title: string(` + strings.Repeat("payload == payload && ", 400) + `false)}`, alertmanager(1 << 20)},
+	"many regular expressions":            {`Alert{title: string(` + strings.Repeat(`payload.matches("(.*a.*a){10}b") || `, 250) + `false)}`, `"` + strings.Repeat("a", maxText) + `"`},
+	"many copies":                         {`Alert{title: string(payload.map(s, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(i, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(j, s.lowerAscii()))).size())}`, texts(15, maxText)},
+	"searching":                           {`Alert{title: string(payload.all(s, payload.all(r, s.indexOf(r + "b") < 0)))}`, texts(15, maxText)},
 }
 
 func list(n int) string { return "[" + strings.Repeat("1,", n-1) + "1]" }
@@ -89,7 +90,7 @@ func TestHostileExpressionsAreStopped(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if a, err := m.Read(t.Context(), []byte(tt.payload)); err == nil || !strings.Contains(err.Error(), "too much work") && !strings.Contains(err.Error(), "error parsing regexp") {
+			if a, err := m.Read(t.Context(), []byte(tt.payload)); err == nil || !strings.Contains(err.Error(), "too much work") && !strings.Contains(err.Error(), "error parsing regexp") && !strings.Contains(err.Error(), "regex program size") {
 				t.Errorf("got the title %.50q and the error %v", a.Title, err)
 			}
 		})

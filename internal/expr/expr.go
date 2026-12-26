@@ -18,6 +18,9 @@ import (
 	"time"
 
 	"cel.dev/cel-go/cel"
+	"cel.dev/cel-go/common/env"
+	"cel.dev/cel-go/common/overloads"
+	"cel.dev/cel-go/common/types"
 	"cel.dev/cel-go/common/types/ref"
 	"cel.dev/cel-go/ext"
 	"cel.dev/cel-go/interpreter"
@@ -41,7 +44,7 @@ const (
 // environment is what an expression can use: the variable payload, the type
 // Alert, and functions that only compute.
 var environment = sync.OnceValues(func() (*cel.Env, error) {
-	return cel.NewEnv(append(limits(MaxExpression),
+	return cel.NewCustomEnv(append(limits(MaxExpression),
 		cel.Variable("payload", cel.DynType),
 		cel.Container("expr"), // lets an expression say Alert, not expr.Alert
 		ext.NativeTypes(reflect.TypeFor[Alert](), ext.ParseStructTags(true)),
@@ -51,6 +54,7 @@ var environment = sync.OnceValues(func() (*cel.Env, error) {
 // limits returns the functions and the limits that all expressions have.
 func limits(length int) []cel.EnvOption {
 	return []cel.EnvOption{
+		cel.StdLib(cel.StdLibSubset(env.NewLibrarySubset().AddExcludedFunctions(env.NewFunction(overloads.Matches)))),
 		cel.OptionalTypes(),
 		ext.Bindings(),
 		ext.Strings(),
@@ -60,6 +64,10 @@ func limits(length int) []cel.EnvOption {
 		disable("replace", "string_replace_string_string", cel.StringType, cel.StringType, cel.StringType, cel.StringType),
 		disable("join", "list_join", cel.StringType, cel.ListType(cel.StringType)),
 		disable("format", "string_format", cel.StringType, cel.StringType, cel.ListType(cel.DynType)),
+		cel.Function(overloads.Matches,
+			cel.Overload(overloads.Matches, []*cel.Type{cel.StringType, cel.StringType}, cel.BoolType),
+			cel.MemberOverload(overloads.MatchesString, []*cel.Type{cel.StringType, cel.StringType}, cel.BoolType),
+			cel.SingletonBinaryBinding(matches)),
 		cel.ParserExpressionSizeLimit(length),
 		cel.ParserRecursionLimit(maxNesting),
 		cel.ExpressionNodeLimit(maxNodes),
@@ -72,6 +80,22 @@ func limits(length int) []cel.EnvOption {
 // its overloads for that.
 func disable(name, overload string, result *cel.Type, arguments ...*cel.Type) cel.EnvOption {
 	return cel.Function(name, cel.DisableDeclaration(true), cel.MemberOverload(overload, arguments, result))
+}
+
+// matches replaces the function of CEL, whose limit on the regular expression
+// does not hold for the condition of a ? b : c. There, a text of the payload
+// that was matched with itself took most of a minute.
+func matches(text, pattern ref.Val) ref.Val {
+	t, isText := text.(types.String)
+	p, isPattern := pattern.(types.String)
+	if !isText || !isPattern {
+		return types.MaybeNoSuchOverloadErr(pattern)
+	}
+	compiled, err := types.CompileRegexWithLimit(string(p), maxRegex)
+	if err != nil {
+		return types.WrapErr(err)
+	}
+	return types.Bool(compiled.MatchString(string(t)))
 }
 
 // CompileError is a mistake in an expression. Line and Column start at 1.

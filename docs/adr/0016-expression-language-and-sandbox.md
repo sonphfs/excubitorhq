@@ -62,6 +62,7 @@ What the hostile expressions of the tests showed about the library, v0.33.5:
 - **It looks at the size of a result after the result exists.** `replace`, `join` and `format` can turn a payload of 1 MiB into many gigabytes in one step, so expressions do not have them.
 - **Its cost of a call can be far below the work.** Joining texts with `+`, `split` and regular expressions had to get a cost of their own (`internal/expr/meter.go`). Before that, an expression of less than 1,000 characters used more than 3 GB.
 - **Its limit on memory is not used.** It measures a list again after every item that a loop adds, and a test with ordinary payloads of 1 and 16 MiB did not finish in two minutes.
+- **Its limit on a regular expression has a gap.** It does not hold for the condition of `a ? b : c`. An expression that matched a text of the payload with itself there took 42 seconds. Fuzzing found this (EXC-393), and `matches` now is a function of our own that checks the size itself.
 - **It checks the time in loops only.** The meter also checks it after each call.
 
 Measured with `TestMeasure` in Docker on a laptop, mean of 5 runs, with the decoding of the JSON:
