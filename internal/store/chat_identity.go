@@ -12,7 +12,7 @@ import (
 
 // ChatAccount is an account of a person at a chat provider.
 type ChatAccount struct {
-	Provider string // telegram
+	Provider string // telegram or slack
 	ID       string // what the provider calls the person, for ever
 	Username string // for display only; may be empty
 }
@@ -55,8 +55,8 @@ func (s *Store) LinkChatAccount(ctx context.Context, organizationID, code string
 		if err != nil {
 			return translate(err)
 		}
-		err = tx.queries.InsertTelegramMethod(ctx, gen.InsertTelegramMethodParams{
-			OrganizationID: organizationID, ID: newID(), UserID: userID, ChatIdentityID: &identityID, CreatedAt: now,
+		err = tx.queries.InsertChatMethod(ctx, gen.InsertChatMethodParams{
+			OrganizationID: organizationID, ID: newID(), UserID: userID, Type: account.Provider, ChatIdentityID: &identityID, CreatedAt: now,
 		})
 		if err != nil {
 			return translate(err)

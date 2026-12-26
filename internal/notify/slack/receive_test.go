@@ -51,12 +51,12 @@ func TestSocketMode(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	ended := make(chan error)
 	go func() {
-		ended <- channel.Listen(ctx, func(_ context.Context, r Request) *Reply {
+		ended <- channel.Listen(ctx, func(_ context.Context, r Request) (*Reply, func()) {
 			got <- r
 			if r.Command == nil {
-				return nil
+				return nil, nil
 			}
-			return NewReply("You said <!channel> " + r.Command.Text)
+			return NewReply("You said <!channel> " + r.Command.Text), func() { got <- Request{} }
 		}, func(on bool, err error) {
 			if err != nil {
 				t.Log(err)

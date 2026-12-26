@@ -173,7 +173,7 @@ func TestErrorsNeverShowTheToken(t *testing.T) {
 	}
 }
 
-// AC-N17-01 and AC-N17-02 for Slack (EXC-318): people see a hostile text as
+// AC-N17-01 to AC-N17-03 for Slack (EXC-318): people see a hostile text as
 // it is, in the places where it belongs, and Slack makes nothing out of it.
 func TestHostilePayloads(t *testing.T) {
 	fake, channel := setup(t)

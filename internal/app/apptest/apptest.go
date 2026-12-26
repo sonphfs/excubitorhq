@@ -29,10 +29,10 @@ import (
 // Start is the time that the clock of a new cluster shows.
 var Start = time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC)
 
-// loopsPerReplica is the number of loops that wait on the clock between two
-// ticks: the inbox and the timers of the engine, and the edits and the sends of
-// the notifier, which has a loop for each channel.
-const loopsPerReplica = 5
+// loopsBesideChannels is the number of loops of a replica that wait on the
+// clock between two ticks: the inbox and the timers of the engine, and the
+// edits of the notifier. The notifier has one more for each channel.
+const loopsBesideChannels = 3
 
 // ChatID receives every alert of a cluster.
 const ChatID = "42"
@@ -48,6 +48,7 @@ type Cluster struct {
 
 	begin    func(t testing.TB, name string) *Replica
 	pace     atomic.Pointer[notify.Pace]
+	channels map[string]notify.Channel
 	statuses func(ctx context.Context) (string, error)
 	count    func(t testing.TB, sql string) int
 	exec     func(t testing.TB, sql string, args ...any)
@@ -65,6 +66,7 @@ type Replica struct {
 	stop      func()
 	loseStore func()
 	stopped   bool
+	loops     int // that wait on the clock between two ticks
 }
 
 // Stop ends the replica the way SIGTERM does and waits for it.
@@ -106,6 +108,13 @@ const (
 	ThroughPgBouncer                   // with PollOnly; needs dbtest.PgBouncerVariable
 )
 
+// NewWithChannels starts one replica that sends through these channels, by
+// type, and not through Replica.Channel.
+func NewWithChannels(t testing.TB, channels map[string]notify.Channel) *Cluster {
+	t.Helper()
+	return start(t, 1, Polling, channels)
+}
+
 // New starts count replicas that work only when the test calls Tick. They
 // stop at the end of the test.
 func New(t testing.TB, count int) *Cluster {
@@ -116,13 +125,18 @@ func New(t testing.TB, count int) *Cluster {
 // NewConnected is New with a choice of the connection.
 func NewConnected(t testing.TB, count int, connection Connection) *Cluster {
 	t.Helper()
+	return start(t, count, connection, nil)
+}
+
+func start(t testing.TB, count int, connection Connection, channels map[string]notify.Channel) *Cluster {
+	t.Helper()
 	databaseURL := dbtest.New(t)
 	replicaURL := databaseURL
 	if connection == ThroughPgBouncer {
 		replicaURL = dbtest.ThroughPgBouncer(t, databaseURL)
 	}
 	pool := dbtest.Open(t, databaseURL)
-	c := &Cluster{Clock: clock.NewFake(Start), Store: store.New(pool), StepWait: time.Minute}
+	c := &Cluster{Clock: clock.NewFake(Start), Store: store.New(pool), StepWait: time.Minute, channels: channels}
 	c.begin = func(t testing.TB, name string) *Replica { return c.start(t, name, replicaURL, connection) }
 	c.statuses = func(ctx context.Context) (counts string, err error) {
 		err = pool.QueryRow(ctx, `SELECT coalesce(string_agg(status || ' ' || n, ', ' ORDER BY status), '')
@@ -182,9 +196,15 @@ func (c *Cluster) start(t testing.TB, name, databaseURL string, connection Conne
 		}
 		return db.Hints(ctx, pool, c.Clock, logger, channel)
 	}
-	guarded := func(channel notify.Channel) notify.Channel {
-		return notify.Guarded(channel, c.Clock, func(bool, string) {})
+	channels := c.channels
+	if channels == nil {
+		channels = map[string]notify.Channel{"telegram": r.Channel, "email": r.Email}
 	}
+	guarded := make(map[string]notify.Channel, len(channels))
+	for name, channel := range channels {
+		guarded[name] = notify.Guarded(channel, c.Clock, func(bool, string) {})
+	}
+	r.loops = loopsBesideChannels + len(guarded)
 	roles := []func(context.Context) error{
 		(&engine.Engine{
 			Inbox: s, Timers: s, Clock: c.Clock, Logger: logger, OrganizationID: store.Default.OrganizationID, ChatID: ChatID, EmailCopies: true, Hints: hints(db.InboxChannel),
@@ -196,7 +216,7 @@ func (c *Cluster) start(t testing.TB, name, databaseURL string, connection Conne
 		}).Run,
 		(&notifier.Notifier{
 			Outbox: s, Clock: c.Clock, Logger: logger, OrganizationID: store.Default.OrganizationID,
-			Channels: map[string]notify.Channel{"telegram": guarded(r.Channel), "email": guarded(r.Email)}, Hints: hints(db.OutboxChannel),
+			Channels: guarded, Hints: hints(db.OutboxChannel),
 			Paces: map[string]func(string) notify.Pace{"telegram": c.paceOf},
 		}).Run,
 	}
@@ -215,6 +235,12 @@ func (c *Cluster) start(t testing.TB, name, databaseURL string, connection Conne
 // account, and returns the users in the same order.
 func (c *Cluster) Escalate(t testing.TB, repeat int, accounts ...string) []string {
 	t.Helper()
+	return c.EscalateOn(t, "telegram", repeat, accounts...)
+}
+
+// EscalateOn is Escalate for the accounts of another chat provider.
+func (c *Cluster) EscalateOn(t testing.TB, provider string, repeat int, accounts ...string) []string {
+	t.Helper()
 	org := store.Default.OrganizationID
 	team, err := c.Store.CreateTeam(t.Context(), org, "Core", Start)
 	if err != nil {
@@ -227,7 +253,7 @@ func (c *Cluster) Escalate(t testing.TB, repeat int, accounts ...string) []strin
 		if err != nil {
 			t.Fatal(err)
 		}
-		c.AddAccount(t, user.ID, account)
+		c.addAccount(t, provider, user.ID, account)
 		users = append(users, user.ID)
 		policy.Steps = append(policy.Steps, escalation.Step{Kind: escalation.User, TargetID: user.ID, Wait: c.StepWait})
 	}
@@ -248,11 +274,16 @@ func (c *Cluster) AddEmail(t testing.TB, userID, address string) {
 // AddAccount links another Telegram account of a user.
 func (c *Cluster) AddAccount(t testing.TB, userID, account string) {
 	t.Helper()
+	c.addAccount(t, "telegram", userID, account)
+}
+
+func (c *Cluster) addAccount(t testing.TB, provider, userID, account string) {
+	t.Helper()
 	c.exec(t, `WITH i AS (
 			INSERT INTO chat_identity (organization_id, id, user_id, provider, external_user_id, linked_at)
-			VALUES ($1, gen_random_uuid(), $2, 'telegram', $3, $4) RETURNING *)
+			VALUES ($1, gen_random_uuid(), $2, $5, $3, $4) RETURNING *)
 		INSERT INTO contact_method (organization_id, id, user_id, type, chat_identity_id, verified_at, created_at)
-		SELECT organization_id, id, user_id, provider, id, linked_at, linked_at FROM i`, store.Default.OrganizationID, userID, account, Start)
+		SELECT organization_id, id, user_id, provider, id, linked_at, linked_at FROM i`, store.Default.OrganizationID, userID, account, Start, provider)
 }
 
 // Alert stores an alert, as the role ingest does before it answers 202.
@@ -294,7 +325,7 @@ func (c *Cluster) Settle(t testing.TB) {
 		running, resting := 0, 0
 		for _, r := range c.Replicas {
 			if !r.stopped {
-				running += loopsPerReplica
+				running += r.loops
 			}
 			for _, channel := range []*notifytest.Channel{r.Channel, r.Email} {
 				if channel.Held() > 0 {

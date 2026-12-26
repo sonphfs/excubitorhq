@@ -17,9 +17,9 @@ INSERT INTO chat_identity (organization_id, id, user_id, provider, external_user
 VALUES (@organization_id, @id, @user_id, @provider, @external_user_id, @external_username, @linked_at);
 
 -- The code has proven that the account belongs to the user.
--- name: InsertTelegramMethod :exec
+-- name: InsertChatMethod :exec
 INSERT INTO contact_method (organization_id, id, user_id, type, chat_identity_id, verified_at, created_at)
-VALUES (@organization_id, @id, @user_id, 'telegram', @chat_identity_id, @created_at::timestamptz, @created_at::timestamptz);
+VALUES (@organization_id, @id, @user_id, @type, @chat_identity_id, @created_at::timestamptz, @created_at::timestamptz);
 
 -- name: GetUserOfChatAccount :one
 SELECT u.* FROM users AS u

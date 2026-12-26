@@ -23,7 +23,7 @@ type User struct {
 // ContactMethod is a way to reach a user.
 type ContactMethod struct {
 	ID         string
-	Type       string // email or telegram
+	Type       string // email, telegram or slack
 	Address    *string
 	VerifiedAt *time.Time
 	CreatedAt  time.Time

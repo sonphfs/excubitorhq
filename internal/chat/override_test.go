@@ -58,7 +58,7 @@ func TestTakingOverOnCallDuty(t *testing.T) {
 		t.Fatalf("on call is %s before anybody took over", got)
 	}
 
-	began := f.clock.Now().Add(strangerPause) // when the message arrives
+	began := f.clock.Now().Add(onTelegram.pause) // when the message arrives
 	f.wantAnswer(t, private(5, "/override  pRIMARY   90m "), "You are on call in Primary until "+began.Add(90*time.Minute).Format("2006-01-02 15:04 UTC-07:00")+".")
 	for at, want := range map[time.Time]string{
 		began.Add(-time.Nanosecond): f.ann.ID, began: bob.ID, began.Add(90*time.Minute - 1): bob.ID, began.Add(90 * time.Minute): f.ann.ID,
@@ -77,7 +77,7 @@ func TestTwoTeamsWithTheSameSchedule(t *testing.T) {
 	bob := f.user(t, "Bob")
 	core, payments := f.schedule(t, "Core", "On call", bob), f.schedule(t, "Payments", "On call", bob)
 	f.wantAnswer(t, private(5, "/override on call 24h"), "More than one team has a schedule On call. Write Core/On call or Payments/On call.")
-	began := f.clock.Now().Add(strangerPause)
+	began := f.clock.Now().Add(onTelegram.pause)
 	f.wantAnswer(t, private(5, "/override payments/on call 24h"), "You are on call in On call until "+began.Add(24*time.Hour).Format("2006-01-02 15:04 UTC-07:00")+".")
 	if got := f.onCall(t, core, began); got != bob.ID {
 		t.Errorf("the other schedule has %s on call", got)
