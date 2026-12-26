@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"slices"
@@ -89,6 +90,8 @@ type fleet struct {
 	expected func(t *testing.T) map[string]int
 	// lock takes a lock on a table that blocks the servers.
 	lock func(t *testing.T, table, mode string) (unlock func())
+	// sending returns the messages that a process has claimed and not finished.
+	sending func(t *testing.T) []string
 
 	mu       sync.Mutex
 	accepted map[string]bool // the alerts that got a 202, as in expected
@@ -137,6 +140,14 @@ func newFleet(t *testing.T) *fleet {
 				t.Error(err)
 			}
 		}
+	}
+	f.sending = func(t *testing.T) (messages []string) {
+		t.Helper()
+		if err := pool.QueryRow(t.Context(), `SELECT coalesce(array_agg(g.title || ' to ' || n.recipient), '{}')
+			FROM notification AS n JOIN alert_group AS g ON g.id = n.alert_group_id WHERE n.status = 'sending'`).Scan(&messages); err != nil {
+			t.Fatal(err)
+		}
+		return messages
 	}
 	f.expected = func(t *testing.T) map[string]int {
 		t.Helper()
@@ -561,6 +572,116 @@ func freezeNotifier(t *testing.T, f *fleet) time.Duration {
 	f.settle(t, 90*time.Second) // ADR-0006: the page arrives within 90 seconds
 	f.goOn(t, first, second, third)
 	return took
+}
+
+// The test of EXC-390: two processes for each role take 50 alerts a second.
+// Meanwhile one process of each role is killed at a random moment, and starts
+// again. The source sends an alert again until it gets a 202, as Alertmanager
+// does. No alert with a 202 may be lost. A message may only arrive twice if a
+// process was sending it when it was killed.
+func TestKilledProcessesLoseNothing(t *testing.T) {
+	t.Parallel()
+	count, small := rounds(t)
+	if small {
+		t.Skip("it takes a minute and eight processes; the nightly workflow runs it")
+	}
+	const perSecond, seconds = 50, 20
+	var done, accepted, lost, duplicates, inFlight atomic.Int64
+	t.Cleanup(func() {
+		report(t, "kill -9 on each of the 4 roles under %d alerts a second: %d of %d rounds ended, %d alerts with a 202, %d lost, %d messages in flight at a kill, %d of them arrived twice",
+			perSecond, done.Load(), count, accepted.Load(), lost.Load(), inFlight.Load(), duplicates.Load())
+	})
+	together := make(chan struct{}, 3)
+	for round := range count {
+		t.Run(fmt.Sprint("round ", round+1), func(t *testing.T) {
+			t.Parallel()
+			together <- struct{}{}
+			defer func() { <-together }()
+			f := newFleet(t)
+			var mu sync.Mutex
+			running := map[string][]*server{}
+			roles := strings.Split(allRoles, ",")
+			for _, role := range roles {
+				running[role] = []*server{f.start(t, role), f.start(t, role)}
+			}
+			ingestOf := func(number int) *server {
+				mu.Lock()
+				defer mu.Unlock()
+				return running["ingest"][number%2]
+			}
+
+			var work sync.WaitGroup
+			wall := clock.NewSystem()
+			began := wall.Now()
+			until := func(moment time.Duration) { _ = wall.Sleep(t.Context(), moment-wall.Now().Sub(began)) }
+			for alert := range perSecond * seconds {
+				work.Go(func() {
+					until(time.Duration(alert) * time.Second / perSecond)
+					for try := range 100 {
+						if status, err := f.send(t.Context(), ingestOf(alert+try), alert); err == nil && status == http.StatusAccepted {
+							return
+						}
+						_ = wall.Sleep(t.Context(), 200*time.Millisecond)
+					}
+					t.Errorf("%s never got a 202", titleOf(alert))
+				})
+			}
+			mayRepeat := map[string]bool{}
+			for _, role := range roles {
+				victim, moment := rand.IntN(2), time.Second+rand.N((seconds-2)*time.Second) //nolint:gosec // no secret
+				work.Go(func() {
+					until(moment)
+					killed := running[role][victim] // only this goroutine changes it
+					killed.signal(t, syscall.SIGKILL)
+					<-killed.logged // it is gone
+					t.Logf("killed %s %d after %v", role, victim+1, moment)
+					var claimed []string
+					if role == "notifier" {
+						claimed = f.sending(t)
+					}
+					next := f.start(t, role)
+					mu.Lock()
+					running[role][victim] = next
+					mu.Unlock()
+					if role != "notifier" {
+						return
+					}
+					// The other notifier has finished its messages by then. What
+					// is left belonged to the killed one.
+					_ = wall.Sleep(t.Context(), 10*time.Second)
+					left := f.sending(t)
+					for _, message := range claimed {
+						if slices.Contains(left, message) {
+							mayRepeat[message] = true
+						}
+					}
+					inFlight.Add(int64(len(mayRepeat)))
+				})
+			}
+			work.Wait()
+			f.settle(t, 3*time.Minute)
+			for _, role := range roles {
+				for _, s := range running[role] {
+					s.terminate(t)
+				}
+			}
+
+			h := f.history(t)
+			done.Add(1)
+			accepted.Add(int64(h.accepted))
+			lost.Add(int64(len(h.lost)))
+			duplicates.Add(int64(len(h.duplicates)))
+			if len(h.lost) != 0 || h.accepted != perSecond*seconds {
+				t.Errorf("%d alerts got a 202, want %d; lost %q", h.accepted, perSecond*seconds, h.lost)
+			}
+			for _, message := range h.duplicates {
+				if !mayRepeat[message] {
+					t.Errorf("%q arrived twice, and no killed process was sending it", message)
+				}
+				mayRepeat[message] = false // once is enough
+			}
+		})
+	}
 }
 
 func recipientOf(t *testing.T, r faketelegram.Request) string {
