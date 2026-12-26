@@ -238,6 +238,23 @@ func (s *Store) DeleteSchedule(ctx context.Context, organizationID, id string, n
 	})
 }
 
+// ScheduleName tells a person which schedule is meant.
+type ScheduleName struct{ ID, Team, Name string }
+
+// ScheduleNames returns all schedules, by name. Two teams can have a schedule
+// with the same name.
+func (s *Store) ScheduleNames(ctx context.Context, organizationID string) ([]ScheduleName, error) {
+	rows, err := s.queries.ListScheduleNames(ctx, organizationID)
+	if err != nil {
+		return nil, translate(err)
+	}
+	all := make([]ScheduleName, len(rows))
+	for i, row := range rows {
+		all[i] = ScheduleName{ID: row.ID, Team: row.TeamName, Name: row.Name}
+	}
+	return all, nil
+}
+
 // CreateOverride stores a new override. The ID and the creation time of o are
 // not used.
 func (s *Store) CreateOverride(ctx context.Context, organizationID, scheduleID string, o Override, now time.Time) (Override, error) {

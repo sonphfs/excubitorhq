@@ -161,6 +161,8 @@ A step of an escalation policy that names a person pages their Telegram account.
 
 To end the link, send `/unlink` to the bot, or delete the contact method through the API. It counts at once, also for pages that are waiting to be sent.
 
+Somebody with a linked account can take over on-call duty from the chat: `/override Primary 2h` puts them on call in the schedule Primary for 2 hours, from 15 minutes (`15m`) to 24 hours. It works while no other override of the schedule is in the way. The API ends it earlier.
+
 A bot belongs to one installation. If a second one uses the same token, or the bot has a webhook, Telegram refuses and the log says `Conflict`.
 
 ### Let Telegram call the server
