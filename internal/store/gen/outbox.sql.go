@@ -14,11 +14,15 @@ const cancelUnwantedPage = `-- name: CancelUnwantedPage :execrows
 UPDATE notification AS n
 SET status = 'cancelled', lease_owner = NULL, lease_expires_at = NULL
 WHERE n.organization_id = $1 AND n.id = $2 AND n.lease_owner = $3 AND n.status = 'sending'
-  AND NOT EXISTS (
+  AND (NOT EXISTS (
       SELECT FROM escalation_run AS r
       JOIN alert_group AS g ON g.organization_id = r.organization_id AND g.id = r.alert_group_id
       WHERE r.organization_id = n.organization_id AND r.id = n.escalation_run_id
         AND g.status = 'firing' AND NOT g.suppressed AND (r.ended_at IS NULL OR r.end_reason = 'exhausted'))
+    OR n.user_id IS NOT NULL AND NOT EXISTS (
+      SELECT FROM chat_identity AS c
+      WHERE c.organization_id = n.organization_id AND c.user_id = n.user_id AND c.provider = n.channel
+        AND c.external_user_id = n.recipient AND c.unlinked_at IS NULL))
 `
 
 type CancelUnwantedPageParams struct {
@@ -27,8 +31,8 @@ type CancelUnwantedPageParams struct {
 	LeaseOwner     *string
 }
 
-// Drops a page if its group does not fire any more, or if a new run pages
-// for it. The end of a run by itself is no reason: the last step still
+// Drops a page if its group does not fire any more, if a new run pages for
+// it, or if the person has unlinked the account that it goes to. The end of a run by itself is no reason: the last step still
 // counts. The caller must hold the lease.
 func (q *Queries) CancelUnwantedPage(ctx context.Context, arg CancelUnwantedPageParams) (int64, error) {
 	result, err := q.db.Exec(ctx, cancelUnwantedPage, arg.OrganizationID, arg.ID, arg.LeaseOwner)

@@ -36,5 +36,6 @@ WHERE organization_id = @organization_id AND user_id = @user_id AND id::text > @
 ORDER BY id::text
 LIMIT @max_rows;
 
--- name: DeleteContactMethod :execrows
-DELETE FROM contact_method WHERE organization_id = @organization_id AND user_id = @user_id AND id = @id;
+-- name: DeleteContactMethod :one
+DELETE FROM contact_method WHERE organization_id = @organization_id AND user_id = @user_id AND id = @id
+RETURNING chat_identity_id;

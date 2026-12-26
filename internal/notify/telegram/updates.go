@@ -42,6 +42,22 @@ func BotID(token string) string {
 	return id
 }
 
+// Username returns the name of the bot, without the @. It asks Telegram once.
+func (c *Channel) Username(ctx context.Context) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.username == "" {
+		var me struct {
+			Username string `json:"username"`
+		}
+		if err := c.call(ctx, c.client, "getMe", struct{}{}, &me); err != nil {
+			return "", err
+		}
+		c.username = me.Username
+	}
+	return c.username, nil
+}
+
 // Updates returns the updates from next on, oldest first, and waits a while
 // if there are none. It confirms those before next: Telegram forgets them.
 // Only one process at a time may call it for a bot.

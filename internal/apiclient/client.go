@@ -1005,6 +1005,17 @@ type TeamUpdate struct {
 	SharedChatChannelId *string `json:"shared_chat_channel_id,omitempty"`
 }
 
+// TelegramLinkCode defines model for TelegramLinkCode.
+type TelegramLinkCode struct {
+	// Code Send it to the bot in a private chat.
+	Code      string    `json:"code"`
+	ExpiresAt time.Time `json:"expires_at"`
+
+	// Url Opens the chat with the bot and sends the code. Absent if the
+	// server could not ask Telegram for the name of the bot.
+	Url *string `json:"url,omitempty"`
+}
+
 // UnmappableEvent defines model for UnmappableEvent.
 type UnmappableEvent struct {
 	// ContentType What the source called the format. Absent if it did not say.
@@ -2317,6 +2328,17 @@ type ClientInterface interface {
 	// Corresponds with PUT /teams/{team_id}/members/{user_id} (the `PutTeamMember` operationId).
 	PutTeamMember(ctx context.Context, teamId TeamId, userId UserId, body PutTeamMemberJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// CreateTelegramLinkCode Get a code that links your Telegram account
+	//
+	// Whoever sends the code to the bot of the server gets your pages and
+	// can act for you, so do not share it. It works once, for 15 minutes,
+	// and until you ask for another one. It needs a session: an API token
+	// cannot link an account. Takes no `Idempotency-Key`: the server does
+	// not store the code, so it could not repeat the answer.
+	//
+	// Corresponds with POST /telegram_link_codes (the `CreateTelegramLinkCode` operationId).
+	CreateTelegramLinkCode(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListUsers List users
 	//
 	// Returns the users of the organization, ordered by email address, one page at a time.
@@ -2380,7 +2402,8 @@ type ClientInterface interface {
 	// CreateContactMethodWithBody Add an email address
 	//
 	// Adds an email address, which starts unverified. A Telegram account is
-	// not added here: it is linked by its owner (task EXC-214).
+	// not added here: its owner links it with a code from
+	// `POST /telegram_link_codes`.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -2390,7 +2413,8 @@ type ClientInterface interface {
 	// CreateContactMethod Add an email address
 	//
 	// Adds an email address, which starts unverified. A Telegram account is
-	// not added here: it is linked by its owner (task EXC-214).
+	// not added here: its owner links it with a code from
+	// `POST /telegram_link_codes`.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -2398,6 +2422,9 @@ type ClientInterface interface {
 	CreateContactMethod(ctx context.Context, userId UserId, params *CreateContactMethodParams, body CreateContactMethodJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteContactMethod Remove a contact method
+	//
+	// Removing a Telegram account ends its link at once: it gets no more
+	// pages, and nothing that it does counts as an action of the user.
 	//
 	// Corresponds with DELETE /users/{user_id}/contact_methods/{contact_method_id} (the `DeleteContactMethod` operationId).
 	DeleteContactMethod(ctx context.Context, userId UserId, contactMethodId ContactMethodId, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -3887,6 +3914,27 @@ func (c *Client) PutTeamMember(ctx context.Context, teamId TeamId, userId UserId
 	return c.Client.Do(req)
 }
 
+// CreateTelegramLinkCode Get a code that links your Telegram account
+//
+// Whoever sends the code to the bot of the server gets your pages and
+// can act for you, so do not share it. It works once, for 15 minutes,
+// and until you ask for another one. It needs a session: an API token
+// cannot link an account. Takes no `Idempotency-Key`: the server does
+// not store the code, so it could not repeat the answer.
+//
+// Corresponds with POST /telegram_link_codes (the `CreateTelegramLinkCode` operationId).
+func (c *Client) CreateTelegramLinkCode(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateTelegramLinkCodeRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListUsers List users
 //
 // Returns the users of the organization, ordered by email address, one page at a time.
@@ -4030,7 +4078,8 @@ func (c *Client) ListContactMethods(ctx context.Context, userId UserId, params *
 // CreateContactMethodWithBody Add an email address
 //
 // Adds an email address, which starts unverified. A Telegram account is
-// not added here: it is linked by its owner (task EXC-214).
+// not added here: its owner links it with a code from
+// `POST /telegram_link_codes`.
 //
 // Takes any type of body and a specified content type.
 //
@@ -4050,7 +4099,8 @@ func (c *Client) CreateContactMethodWithBody(ctx context.Context, userId UserId,
 // CreateContactMethod Add an email address
 //
 // Adds an email address, which starts unverified. A Telegram account is
-// not added here: it is linked by its owner (task EXC-214).
+// not added here: its owner links it with a code from
+// `POST /telegram_link_codes`.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -4068,6 +4118,9 @@ func (c *Client) CreateContactMethod(ctx context.Context, userId UserId, params 
 }
 
 // DeleteContactMethod Remove a contact method
+//
+// Removing a Telegram account ends its link at once: it gets no more
+// pages, and nothing that it does counts as an action of the user.
 //
 // Corresponds with DELETE /users/{user_id}/contact_methods/{contact_method_id} (the `DeleteContactMethod` operationId).
 func (c *Client) DeleteContactMethod(ctx context.Context, userId UserId, contactMethodId ContactMethodId, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -6843,6 +6896,33 @@ func NewPutTeamMemberRequestWithBody(server string, teamId TeamId, userId UserId
 	return req, nil
 }
 
+// NewCreateTelegramLinkCodeRequest constructs an http.Request for the CreateTelegramLinkCode method
+func NewCreateTelegramLinkCodeRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/telegram_link_codes"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListUsersRequest constructs an http.Request for the ListUsers method
 func NewListUsersRequest(server string, params *ListUsersParams) (*http.Request, error) {
 	var err error
@@ -8050,6 +8130,19 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with PUT /teams/{team_id}/members/{user_id} (the `PutTeamMember` operationId).
 	PutTeamMemberWithResponse(ctx context.Context, teamId TeamId, userId UserId, body PutTeamMemberJSONRequestBody, reqEditors ...RequestEditorFn) (*PutTeamMemberResponse, error)
 
+	// CreateTelegramLinkCodeWithResponse Get a code that links your Telegram account
+	//
+	// Whoever sends the code to the bot of the server gets your pages and
+	// can act for you, so do not share it. It works once, for 15 minutes,
+	// and until you ask for another one. It needs a session: an API token
+	// cannot link an account. Takes no `Idempotency-Key`: the server does
+	// not store the code, so it could not repeat the answer.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /telegram_link_codes (the `CreateTelegramLinkCode` operationId).
+	CreateTelegramLinkCodeWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*CreateTelegramLinkCodeResponse, error)
+
 	// ListUsersWithResponse List users
 	//
 	// Returns the users of the organization, ordered by email address, one page at a time.
@@ -8121,7 +8214,8 @@ type ClientWithResponsesInterface interface {
 	// CreateContactMethodWithBodyWithResponse Add an email address
 	//
 	// Adds an email address, which starts unverified. A Telegram account is
-	// not added here: it is linked by its owner (task EXC-214).
+	// not added here: its owner links it with a code from
+	// `POST /telegram_link_codes`.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -8131,7 +8225,8 @@ type ClientWithResponsesInterface interface {
 	// CreateContactMethodWithResponse Add an email address
 	//
 	// Adds an email address, which starts unverified. A Telegram account is
-	// not added here: it is linked by its owner (task EXC-214).
+	// not added here: its owner links it with a code from
+	// `POST /telegram_link_codes`.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -8139,6 +8234,9 @@ type ClientWithResponsesInterface interface {
 	CreateContactMethodWithResponse(ctx context.Context, userId UserId, params *CreateContactMethodParams, body CreateContactMethodJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateContactMethodResponse, error)
 
 	// DeleteContactMethodWithResponse Remove a contact method
+	//
+	// Removing a Telegram account ends its link at once: it gets no more
+	// pages, and nothing that it does counts as an action of the user.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -13740,6 +13838,110 @@ func (r PutTeamMemberResponse) ContentType() string {
 	return ""
 }
 
+// CreateTelegramLinkCodeResponse201Headers the declared response headers of an HTTP 201 response for CreateTelegramLinkCode
+type CreateTelegramLinkCodeResponse201Headers struct {
+	CacheControl *string
+}
+
+// CreateTelegramLinkCodeResponse429Headers the declared response headers of an HTTP 429 response for CreateTelegramLinkCode
+type CreateTelegramLinkCodeResponse429Headers struct {
+	RetryAfter *int32
+}
+
+// CreateTelegramLinkCodeResponse503Headers the declared response headers of an HTTP 503 response for CreateTelegramLinkCode
+type CreateTelegramLinkCodeResponse503Headers struct {
+	RetryAfter *int32
+}
+
+type CreateTelegramLinkCodeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *TelegramLinkCode
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Forbidden
+	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
+	ApplicationproblemJSON409 *Conflict
+	// ApplicationproblemJSON429 the response for an HTTP 429 `application/problem+json` response
+	ApplicationproblemJSON429 *TooManyRequests
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *ServiceUnavailable
+	// Headers201 the parsed response headers for an HTTP 201 response
+	Headers201 *CreateTelegramLinkCodeResponse201Headers
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *CreateTelegramLinkCodeResponse429Headers
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *CreateTelegramLinkCodeResponse503Headers
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateTelegramLinkCodeResponse) GetJSON201() *TelegramLinkCode {
+	return r.JSON201
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r CreateTelegramLinkCodeResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r CreateTelegramLinkCodeResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r CreateTelegramLinkCodeResponse) GetApplicationproblemJSON403() *Forbidden {
+	return r.ApplicationproblemJSON403
+}
+
+// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
+func (r CreateTelegramLinkCodeResponse) GetApplicationproblemJSON409() *Conflict {
+	return r.ApplicationproblemJSON409
+}
+
+// GetApplicationproblemJSON429 returns the response for an HTTP 429 `application/problem+json` response
+func (r CreateTelegramLinkCodeResponse) GetApplicationproblemJSON429() *TooManyRequests {
+	return r.ApplicationproblemJSON429
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r CreateTelegramLinkCodeResponse) GetApplicationproblemJSON503() *ServiceUnavailable {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateTelegramLinkCodeResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateTelegramLinkCodeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateTelegramLinkCodeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateTelegramLinkCodeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // ListUsersResponse429Headers the declared response headers of an HTTP 429 response for ListUsers
 type ListUsersResponse429Headers struct {
 	RetryAfter *int32
@@ -15773,6 +15975,25 @@ func (c *ClientWithResponses) PutTeamMemberWithResponse(ctx context.Context, tea
 	return ParsePutTeamMemberResponse(rsp)
 }
 
+// CreateTelegramLinkCodeWithResponse Get a code that links your Telegram account
+//
+// Whoever sends the code to the bot of the server gets your pages and
+// can act for you, so do not share it. It works once, for 15 minutes,
+// and until you ask for another one. It needs a session: an API token
+// cannot link an account. Takes no `Idempotency-Key`: the server does
+// not store the code, so it could not repeat the answer.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /telegram_link_codes (the `CreateTelegramLinkCode` operationId).
+func (c *ClientWithResponses) CreateTelegramLinkCodeWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*CreateTelegramLinkCodeResponse, error) {
+	rsp, err := c.CreateTelegramLinkCode(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateTelegramLinkCodeResponse(rsp)
+}
+
 // ListUsersWithResponse List users
 //
 // Returns the users of the organization, ordered by email address, one page at a time.
@@ -15892,7 +16113,8 @@ func (c *ClientWithResponses) ListContactMethodsWithResponse(ctx context.Context
 // CreateContactMethodWithBodyWithResponse Add an email address
 //
 // Adds an email address, which starts unverified. A Telegram account is
-// not added here: it is linked by its owner (task EXC-214).
+// not added here: its owner links it with a code from
+// `POST /telegram_link_codes`.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -15908,7 +16130,8 @@ func (c *ClientWithResponses) CreateContactMethodWithBodyWithResponse(ctx contex
 // CreateContactMethodWithResponse Add an email address
 //
 // Adds an email address, which starts unverified. A Telegram account is
-// not added here: it is linked by its owner (task EXC-214).
+// not added here: its owner links it with a code from
+// `POST /telegram_link_codes`.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -15922,6 +16145,9 @@ func (c *ClientWithResponses) CreateContactMethodWithResponse(ctx context.Contex
 }
 
 // DeleteContactMethodWithResponse Remove a contact method
+//
+// Removing a Telegram account ends its link at once: it gets no more
+// pages, and nothing that it does counts as an action of the user.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -21257,6 +21483,107 @@ func ParsePutTeamMemberResponse(rsp *http.Response) (*PutTeamMemberResponse, err
 		response.Headers429 = &headers
 	case rsp.StatusCode == 503:
 		var headers PutTeamMemberResponse503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseCreateTelegramLinkCodeResponse parses an HTTP response from a CreateTelegramLinkCodeWithResponse call
+func ParseCreateTelegramLinkCodeResponse(rsp *http.Response) (*CreateTelegramLinkCodeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateTelegramLinkCodeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest TelegramLinkCode
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest TooManyRequests
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ServiceUnavailable
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 201:
+		var headers CreateTelegramLinkCodeResponse201Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers201 = &headers
+	case rsp.StatusCode == 429:
+		var headers CreateTelegramLinkCodeResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int32
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
+	case rsp.StatusCode == 503:
+		var headers CreateTelegramLinkCodeResponse503Headers
 		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
 			var value int32
 			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: "int32"}); err != nil {

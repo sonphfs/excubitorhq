@@ -10,8 +10,9 @@ import (
 	"time"
 )
 
-const deleteContactMethod = `-- name: DeleteContactMethod :execrows
+const deleteContactMethod = `-- name: DeleteContactMethod :one
 DELETE FROM contact_method WHERE organization_id = $1 AND user_id = $2 AND id = $3
+RETURNING chat_identity_id
 `
 
 type DeleteContactMethodParams struct {
@@ -20,12 +21,11 @@ type DeleteContactMethodParams struct {
 	ID             string
 }
 
-func (q *Queries) DeleteContactMethod(ctx context.Context, arg DeleteContactMethodParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteContactMethod, arg.OrganizationID, arg.UserID, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) DeleteContactMethod(ctx context.Context, arg DeleteContactMethodParams) (*string, error) {
+	row := q.db.QueryRow(ctx, deleteContactMethod, arg.OrganizationID, arg.UserID, arg.ID)
+	var chat_identity_id *string
+	err := row.Scan(&chat_identity_id)
+	return chat_identity_id, err
 }
 
 const deleteUser = `-- name: DeleteUser :execrows

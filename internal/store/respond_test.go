@@ -337,6 +337,8 @@ func TestAPageThatNobodyNeedsIsNotSent(t *testing.T) {
 		"the end":  "ann sending, shared sending",
 		"a policy": "ann sending",
 		"late ack": "ann cancelled, shared sending",
+		"unlink":   "ann cancelled",
+		"relink":   "ann cancelled", // the account belongs to somebody else now
 	} {
 		t.Run(change, func(t *testing.T) {
 			t.Parallel()
@@ -355,6 +357,16 @@ func TestAPageThatNobodyNeedsIsNotSent(t *testing.T) {
 			case "late ack": // the run has ended, so only the group tells
 				o.pass(t, 1, 1)
 				o.act(t, 1, "ack")
+			case "unlink":
+				if err := o.UnlinkChatAccount(t.Context(), org, "telegram", "ann", minute(0.5)); err != nil {
+					t.Fatal(err)
+				}
+			case "relink":
+				exec(t, o.pool, `WITH u AS (
+						INSERT INTO users (organization_id, id, email, name, role, time_zone, created_at, updated_at)
+						SELECT organization_id, gen_random_uuid(), 'new', 'new', role, time_zone, created_at, updated_at FROM users LIMIT 1 RETURNING *),
+					old AS (DELETE FROM contact_method)
+					UPDATE chat_identity SET user_id = u.id FROM u`)
 			case "a policy":
 				exec(t, o.pool, "UPDATE integration SET escalation_policy_id = NULL; DELETE FROM escalation_policy")
 			default:

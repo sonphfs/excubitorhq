@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/apiclient"
 	"github.com/sonphfs/excubitorhq/internal/app/config"
 	"github.com/sonphfs/excubitorhq/internal/auth"
+	"github.com/sonphfs/excubitorhq/internal/notify/telegram/faketelegram"
 	"github.com/sonphfs/excubitorhq/internal/platform/db/dbtest"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
@@ -107,7 +109,7 @@ func TestTheFirstAdmin(t *testing.T) {
 func TestTheAPIOfARunningServer(t *testing.T) {
 	t.Parallel()
 	url := dbtest.New(t)
-	_, telegramURL := startTelegram(t)
+	fake, telegramURL := startTelegram(t)
 	s := startServer(t, url, telegramURL, "ingest,api")
 	var out strings.Builder
 	getenv := func(name string) string { return map[string]string{config.DatabaseURL: url}[name] }
@@ -139,6 +141,14 @@ func TestTheAPIOfARunningServer(t *testing.T) {
 	if err != nil || created.JSON201 == nil {
 		t.Fatalf("create a token: %v", err)
 	}
+	link, err := client.CreateTelegramLinkCodeWithResponse(t.Context())
+	if err != nil || link.JSON201 == nil || link.JSON201.Url == nil {
+		t.Fatalf("a code for Telegram: %v, %v", link, err)
+	}
+	fake.Write(5, "ann", "/start "+link.JSON201.Code)
+	waitUntil(t, "the bot answers", func() bool {
+		return slices.ContainsFunc(fake.Requests(), func(r faketelegram.Request) bool { return strings.Contains(string(r.Body), "Linked to Ann.") })
+	})
 	headers = []string{"Authorization", "Bearer " + created.JSON201.Token}
 	list, err := client.ListIntegrationsWithResponse(t.Context(), nil)
 	if err != nil || list.JSON200 == nil || len(list.JSON200.Items) != 1 {

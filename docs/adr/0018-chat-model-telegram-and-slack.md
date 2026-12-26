@@ -43,6 +43,15 @@ The stack review compared four Go libraries on 2026-12-24:
 - The adapter calls the Bot API with `net/http`, not with `go-telegram/bot`: the library keeps the position in memory, and the lease needs it in the database. Whether the library is used for sending is open until EXC-212.
 - Webhook mode is not built yet.
 
+**Account linking, as built with EXC-214.** The details are proposed.
+
+- A user has one code at a time. It is random (more than 128 bits), works once and for 15 minutes, and the database keeps only its hash.
+- Only a session can ask for a code, for its own user. Neither an admin nor an API token can: whoever sends the code gets the pages of the user and can act for them.
+- The bot takes a code in a private chat only, because in a group everybody would see it.
+- The number `from.id` identifies an account. The username is kept for people to read and is never compared.
+- Unlinking, with `/unlink` or by deleting the contact method, also cancels pages to the account that wait to be sent.
+- People who are not linked get at most one answer a second, all of them together, so that they cannot use up the messages that the bot may send.
+
 **Slack.**
 
 - Library: `slack-go/slack`, pinned. Slack has no official Go SDK.

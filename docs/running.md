@@ -1,6 +1,6 @@
 # Run the server
 
-> **Early development version.** Without further setup, every new alert, and its end, becomes one Telegram message to one fixed chat. Teams, schedules and escalation policies can be created through the REST API. But nobody can link a Telegram account yet (EXC-214), so a policy reaches chats and not people, and nobody can acknowledge an alert (EXC-215). Do not rely on it to wake anyone.
+> **Early development version.** Without further setup, every new alert, and its end, becomes one Telegram message to one fixed chat. Teams, schedules and escalation policies can be created through the REST API. People who have linked their Telegram account can be paged, but nobody can acknowledge an alert yet (EXC-215). Do not rely on it to wake anyone.
 
 ## Settings
 
@@ -14,11 +14,11 @@ The server reads environment variables. `excubitor serve -h` lists them too.
 | `EXCUBITOR_INGEST_SOURCE_TYPE` | role `ingest` | Preset that reads the alerts sent with the token: `generic`, `alertmanager` or `grafana`. Default `generic` |
 | `EXCUBITOR_INGEST_MAX_BODY_BYTES` | role `ingest` | Largest payload of an alert source, from 1024 to 16777216 bytes. Default `1048576`, which is 1 MiB |
 | `EXCUBITOR_EVENT_RETENTION_DAYS` | role `engine` | How many days received payloads are kept, from 1 to 3650. Default `90`. The server deletes older ones for good, a whole UTC day at a time. Alert groups and their log stay. Give every replica the same value: the smallest one decides |
-| `EXCUBITOR_TELEGRAM_BOT_TOKEN` | role `notifier` | Token of your bot |
+| `EXCUBITOR_TELEGRAM_BOT_TOKEN` | role `notifier` | Token of your bot. The role `api` runs without it, but then nobody can link a Telegram account |
 | `EXCUBITOR_TELEGRAM_CHAT_ID` | role `engine` | The chat for every alert of an integration without an escalation policy, and for the notices of a team without a shared channel |
 | `EXCUBITOR_LISTEN_ADDRESS` | role `ingest` | Default `:8080` |
 | `EXCUBITOR_API_ADDRESS` | role `api` | Listener of the REST API. Default `127.0.0.1:8082`, so only the machine itself reaches it |
-| `EXCUBITOR_TELEGRAM_API_URL` | role `notifier` | Default `https://api.telegram.org`. Tests point it at the fake Telegram ([testing.md](testing.md)) |
+| `EXCUBITOR_TELEGRAM_API_URL` | roles `notifier`, `api` | Default `https://api.telegram.org`. Tests point it at the fake Telegram ([testing.md](testing.md)) |
 | `EXCUBITOR_INTERNAL_ADDRESS` | `serve` | Listener of `/healthz`, `/readyz` and `/metrics` ([observability.md](observability.md)). Default `127.0.0.1:9464`. It has no password: keep it private |
 | `EXCUBITOR_LOG_LEVEL` | `serve` | `debug`, `info` (default), `warn` or `error` |
 | `EXCUBITOR_LOG_FORMAT` | `serve` | `json` (default) or `text` |
@@ -44,6 +44,23 @@ curl -s http://127.0.0.1:8082/v1/integrations -H "Authorization: Bearer $EXCUBIT
 ```
 
 Before another machine reaches the API, put a proxy with TLS in front of it. The proxy sends the paths under `/v1/ingest/` to `EXCUBITOR_LISTEN_ADDRESS` and all others to `EXCUBITOR_API_ADDRESS`. A browser sends the session cookie over HTTPS only. There is no web UI yet.
+
+## Link a Telegram account
+
+A step of an escalation policy that names a person pages their Telegram account. Each person links their own, once:
+
+1. Sign in, and ask for a code with the session. An API token cannot do this:
+
+   ```sh
+   curl -s -X POST http://127.0.0.1:8082/v1/telegram_link_codes -H 'Cookie: <from Set-Cookie>' -H 'X-CSRF-Token: <csrf_token>'
+   ```
+
+2. Open the `url` of the answer and press Start, or send the `code` to the bot in a private chat. The code works once, for 15 minutes.
+3. The bot answers `Linked to <name>`.
+
+To end the link, send `/unlink` to the bot, or delete the contact method through the API. It counts at once, also for pages that are waiting to be sent.
+
+A bot belongs to one installation. If a second one uses the same token, or the bot has a webhook, Telegram refuses and the log says `Conflict`.
 
 ## Behind PgBouncer
 

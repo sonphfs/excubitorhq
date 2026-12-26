@@ -18,6 +18,7 @@ var permissions = map[string]auth.Permission{
 	"DeleteSession":          auth.SignedIn,
 	"ChangePassword":         auth.SignedIn,
 	"ListApiTokens":          auth.SignedIn,
+	"CreateTelegramLinkCode": auth.SignedIn,
 	"CreateApiToken":         auth.SignedIn,
 	"DeleteApiToken":         auth.SignedIn,
 	"ListTeams":              auth.SignedIn,
