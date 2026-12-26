@@ -170,6 +170,16 @@ To look around in the installation, run `test/smoke/smoke.sh up`, then `test`, t
 
 `SUITE=replicas test/smoke/smoke.sh up` starts this installation to look around.
 
+### Network test (EXC-333)
+
+`make network-test` proves that the server sends no telemetry and reaches for nothing that nobody has configured (requirement N22). `tools/network/test.sh` runs the program in a network of its own that leads nowhere, and `strace` lists every address that the program tries to reach. So an attempt counts even if it fails, and so does a question to a name server.
+
+1. `version`, `migrate`, `admin create`, and a server with the roles `ingest` and `api` without any provider reach for no address.
+2. A complete server that has the address of the fake Telegram pages through it, and reaches for no other address.
+3. A server with the default address of Telegram is a check of the test itself: its attempt has to be found.
+
+The check "No telemetry" runs step 2 for a minute on every pull request and for ten minutes every night. The test needs Linux and root, and uses the PostgreSQL of the machine through its socket.
+
 ## Property tests for schedules
 
 "Returns the right person for 90 days" cannot be checked by a handful of examples, so the schedule calculator is tested against an independent oracle (implementation-analysis.md, section 6.4).

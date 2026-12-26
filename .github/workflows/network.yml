@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Proves that the server reaches for no address that nobody has configured
+# (requirement N22, backlog task EXC-333): for a minute on every pull request
+# and for ten minutes every night.
+name: Network
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "47 2 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: network-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  silence:
+    name: No telemetry
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install strace
+        run: |
+          if ! command -v strace; then
+            sudo apt-get update -qq
+            sudo apt-get install --yes --no-install-recommends strace
+          fi
+      - name: Start the PostgreSQL of the machine
+        run: sudo systemctl start postgresql
+      - name: Run the server in a network that leads nowhere
+        run: make network-test NETWORK_TEST_SECONDS=${{ github.event_name == 'schedule' && 600 || 60 }}
