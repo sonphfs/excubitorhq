@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 
 	"github.com/sonphfs/excubitorhq/internal/app"
 	"github.com/sonphfs/excubitorhq/internal/app/config"
@@ -27,7 +28,7 @@ func loadConfig(getenv func(string) string, roles []app.Role) (config.Config, er
 }
 
 // runServe runs the chosen roles until the process is told to stop.
-func runServe(ctx context.Context, args []string, getenv func(string) string, stderr io.Writer) int {
+func runServe(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("excubitor serve", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	list := flags.String("roles", app.JoinRoles(app.AllRoles()), "comma-separated `roles` to run in this process")
@@ -63,6 +64,8 @@ func runServe(ctx context.Context, args []string, getenv func(string) string, st
 	}
 
 	logger := obs.NewLogger(stderr, settings.LogLevel, settings.LogText)
+	// Always there and always JSON, whatever is set for the log.
+	audit := obs.NewLogger(stdout, slog.LevelInfo, false)
 	mainLog := logger.With("role", "main", "component", "main")
 	mainLog.Info("server starting", "roles", app.JoinRoles(names))
 	mainLog.Warn("this version has no schedules and no escalation")
@@ -77,7 +80,7 @@ func runServe(ctx context.Context, args []string, getenv func(string) string, st
 	upgrade := &autoMigrate{url: settings.DatabaseURL, files: migrations.FS, logger: mainLog}
 	roles := make(map[app.Role]app.RunFunc, len(names))
 	for _, name := range names {
-		roles[name] = role(name, settings, upgrade, health.Role(name), metrics, logger.With("role", string(name)))
+		roles[name] = role(name, settings, upgrade, health.Role(name), metrics, logger.With("role", string(name)), audit)
 	}
 	err = app.Supervisor{Clock: clock.NewSystem(), Logger: logger.With("component", "supervisor")}.Run(ctx, roles)
 	stopInternal() // last, so that /readyz answers while the roles finish

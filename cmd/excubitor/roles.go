@@ -36,7 +36,7 @@ const clockInterval = 5 * time.Second
 
 // role returns the work of one role. It opens its own connections each time
 // it starts, so a database that is down at first only delays it.
-func role(name app.Role, c config.Config, upgrade *autoMigrate, status *app.Status, metrics *obs.Metrics, logger *slog.Logger) app.RunFunc {
+func role(name app.Role, c config.Config, upgrade *autoMigrate, status *app.Status, metrics *obs.Metrics, logger, audit *slog.Logger) app.RunFunc {
 	return func(ctx context.Context) error {
 		ctx, cancel := context.WithCancel(ctx) // ends db.Hints when the role fails
 		defer cancel()
@@ -97,7 +97,7 @@ func role(name app.Role, c config.Config, upgrade *autoMigrate, status *app.Stat
 			}
 			return serveIngest(ctx, c, s, dbClock, status, metrics.Ingest(), logger.With("component", "ingest"))
 		case app.API:
-			api := httpapi.Config{Store: s, Clock: dbClock, Logger: logger.With("component", "api"), Authenticate: httpapi.Authenticate(s, dbClock), Proxies: c.TrustedProxies}
+			api := httpapi.Config{Store: s, Clock: dbClock, Logger: logger.With("component", "api"), Audit: audit, Authenticate: httpapi.Authenticate(s, dbClock), Proxies: c.TrustedProxies}
 			if c.TelegramBotToken == "" {
 				api.Logger.Warn("nobody can link a Telegram account: " + config.TelegramBotToken + " is not set")
 				return serveAPI(ctx, c.APIAddress, httpapi.New(api), dbClock, status, api.Logger)

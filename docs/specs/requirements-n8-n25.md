@@ -487,7 +487,7 @@ The requirements are defined, but these details are not. Each needs a decision b
 | O13 | N18 | Whether the alert group event log is protected by the database role, like `oncall_shift_log` | EXC-180 states the role restriction; EXC-160 says only "append-only" | Schema v0 (EXC-103) |
 | O14 | N19 | Lifetime of the link; behavior of link previewers on Slack and Telegram | EXC-545 marks the previewer behavior "unverified" | EXC-545 |
 | O15 | N20 | Whether profile L is ever measured | EXC-431 models S, M and L; EXC-521 benchmarks S and M only | Project owner, with the benchmark specification (EXC-432) |
-| O16 | N25 | The list of audited events beyond "configuration, login, tokens and secrets"; retention | threat-model.md, "Audit log": "Configurable retention" | EXC-375 |
+| O16 | N25 | The list of audited events beyond "configuration, login, tokens and secrets"; retention | Built in EXC-375: every operation of the API that changes something, a wrong password, and three commands ([ADR-0030](../adr/0030-authentication-in-first-releases.md)). Proposed: no retention period yet | Project owner |
 
 ## Changes this page suggests elsewhere
 

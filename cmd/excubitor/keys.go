@@ -91,5 +91,9 @@ func rotate(ctx context.Context, url string, keys secret.Keys) (int, error) {
 		return 0, err
 	}
 	defer pool.Close()
-	return store.New(pool).RotateSecrets(ctx, keys, store.Default.OrganizationID)
+	now, err := db.TimeSource(pool)(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("read the time of the database: %w", err)
+	}
+	return store.New(pool).RotateSecrets(ctx, keys, store.Default.OrganizationID, now)
 }

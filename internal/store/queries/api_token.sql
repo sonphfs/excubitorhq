@@ -16,7 +16,7 @@ DELETE FROM api_token WHERE organization_id = @organization_id AND user_id = @us
 
 -- Runs before the organization is known: the token tells it.
 -- name: GetUserOfAPIToken :one
-SELECT u.organization_id, u.id, u.role
+SELECT u.organization_id, u.id, u.role, t.id AS token_id
 FROM api_token AS t
 JOIN users AS u ON u.organization_id = t.organization_id AND u.id = t.user_id
 WHERE t.token_hash = @token_hash;

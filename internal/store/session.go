@@ -16,6 +16,7 @@ type Identity struct {
 	OrganizationID string
 	UserID         string
 	Role           string // admin or user
+	APITokenID     string // empty for a session
 }
 
 // CreateAdmin stores a new admin who can sign in, and the organization if it
@@ -29,9 +30,22 @@ func (s *Store) CreateAdmin(ctx context.Context, organizationID string, u User, 
 		if u, err = tx.CreateUser(ctx, organizationID, u, now); err != nil {
 			return err
 		}
-		return tx.SetPassword(ctx, organizationID, u.ID, passwordHash, now)
+		if err := tx.SetPassword(ctx, organizationID, u.ID, passwordHash, now); err != nil {
+			return err
+		}
+		return tx.auditCommand(ctx, organizationID, "admin create", "users/"+u.ID, now)
 	})
 	return u, err
+}
+
+// ResetPassword is SetPassword for a command: nobody has proven who they are.
+func (s *Store) ResetPassword(ctx context.Context, organizationID, userID, hash string, now time.Time) error {
+	return s.InTx(ctx, func(tx *Store) error {
+		if err := tx.SetPassword(ctx, organizationID, userID, hash, now); err != nil {
+			return err
+		}
+		return tx.auditCommand(ctx, organizationID, "admin reset-password", "users/"+userID, now)
+	})
 }
 
 // Password returns the ID and the password hash of the user with an email

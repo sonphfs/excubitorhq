@@ -38,7 +38,7 @@ func newSignInWith(t *testing.T, bot httpapi.Bot) *signInFixture {
 	t.Helper()
 	f := newFixture(t)
 	server := httptest.NewServer(httpapi.New(httpapi.Config{
-		Store: f.store, Clock: f.clock, Logger: slog.New(slog.NewTextHandler(f.log, nil)), Authenticate: httpapi.Authenticate(f.store, f.clock), Telegram: bot,
+		Store: f.store, Clock: f.clock, Logger: slog.New(slog.NewTextHandler(f.log, nil)), Audit: slog.New(slog.NewJSONHandler(f.audit, nil)), Authenticate: httpapi.Authenticate(f.store, f.clock), Telegram: bot,
 		Proxies: must(clientip.Parse("127.0.0.1, ::1")),
 	}))
 	t.Cleanup(server.Close)
@@ -51,6 +51,7 @@ func newSignInWith(t *testing.T, bot httpapi.Bot) *signInFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.seen[f.read("SELECT id::text FROM audit_log WHERE action = 'admin create'")] = true
 	return &signInFixture{f, admin}
 }
 

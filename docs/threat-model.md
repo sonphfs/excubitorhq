@@ -211,9 +211,9 @@ Delivered in: M1c (EXC-515, EXC-516), M3 (EXC-700, EXC-701, EXC-702).
 
 | STRIDE | Threat | Control |
 | --- | --- | --- |
-| R | An admin changes configuration and removes the trace | Append-only table; the application's database role has no UPDATE or DELETE on it; each record is also printed as JSON to stdout |
+| R | An admin changes configuration and removes the trace | Append-only table: a trigger refuses UPDATE and DELETE for every database role, also for that of the application, which owns the table ([ADR-0030](adr/0030-authentication-in-first-releases.md)); each record is also printed as JSON to stdout |
 | T | Records are edited or deleted | Hash chain and a command that verifies it; export to a SIEM |
-| I | Secrets or payloads leak into the log | A list of forbidden fields; secrets are never written |
+| I | Secrets or payloads leak into the log | A record names the fields of a request, not their values; the few exceptions are listed in the code |
 | D | The log grows without bound | Configurable retention |
 
 Delivered in: M1b (EXC-375), M3 (EXC-730).

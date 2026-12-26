@@ -44,7 +44,7 @@ func Authenticate(s *store.Store, c clock.Clock) func(*http.Request) (Caller, er
 			if errors.Is(err, store.ErrNotFound) {
 				return Caller{}, errUnauthenticated
 			}
-			return Caller{OrganizationID: who.OrganizationID, UserID: who.UserID, Role: who.Role}, err
+			return Caller{OrganizationID: who.OrganizationID, UserID: who.UserID, Role: who.Role, apiToken: who.APITokenID}, err
 		}
 		cookie, err := r.Cookie(sessionCookie)
 		if err != nil {
@@ -102,6 +102,10 @@ func (a *api) checkPassword(ctx context.Context, organizationID, email, password
 	}
 	if !ok {
 		a.Logger.WarnContext(ctx, "wrong password or unknown user", "request_id", requestID(ctx), "address", address)
+		// Also for an unknown address, or the time would tell which ones exist.
+		if err := a.refused(ctx, userID); err != nil {
+			return "", "", err
+		}
 		return "", "", signInFailed(ctx)
 	}
 	a.attempts.Forget(address, email)
@@ -123,14 +127,20 @@ func (a *api) CreateSession(ctx context.Context, r gen.CreateSessionRequestObjec
 	if err != nil {
 		return nil, err
 	}
-	raw, err := a.Store.CreateSession(ctx, organization, id, hash, now, now.Add(sessionLifetime))
-	if errors.Is(err, store.ErrNotFound) { // the password has just changed
-		return nil, signInFailed(ctx)
-	}
-	if err != nil {
-		return nil, err
-	}
-	user, err := a.Store.User(ctx, organization, id)
+	var raw string
+	var user store.User
+	err = a.change(ctx, func(ctx context.Context) (err error) {
+		entryOf(ctx).by(id)
+		raw, err = a.Store.CreateSession(ctx, organization, id, hash, now, now.Add(sessionLifetime))
+		if errors.Is(err, store.ErrNotFound) { // the password has just changed
+			return signInFailed(ctx)
+		}
+		if err != nil {
+			return err
+		}
+		user, err = a.Store.User(ctx, organization, id)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +200,10 @@ func (a *api) ChangePassword(ctx context.Context, r gen.ChangePasswordRequestObj
 	if err != nil {
 		return nil, err
 	}
-	if err := a.Store.SetPassword(ctx, caller.OrganizationID, caller.UserID, hash, a.Clock.Now()); err != nil {
+	err = a.change(ctx, func(ctx context.Context) error {
+		return a.Store.SetPassword(ctx, caller.OrganizationID, caller.UserID, hash, a.Clock.Now())
+	})
+	if err != nil {
 		return nil, err
 	}
 	return gen.ChangePassword204Response{Headers: gen.ChangePassword204ResponseHeaders{SetCookie: sessionCookieOf("", 0)}}, nil

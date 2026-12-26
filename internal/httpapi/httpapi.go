@@ -34,15 +34,18 @@ type Caller struct {
 	UserID         string
 	Role           string // auth.Admin or auth.User
 
-	session string // the value of the cookie, if the request has one
+	session  string // the value of the cookie, if the request has one
+	apiToken string // the ID of the API token, if the request has one
 }
 
-// Config holds what the API needs. Every field except Telegram and Proxies is
-// required.
+// Config holds what the API needs. Every field except Audit, Telegram and
+// Proxies is required.
 type Config struct {
 	Store  *store.Store
 	Clock  clock.Clock
 	Logger *slog.Logger
+	// Audit receives a copy of every audit record. Nil means Logger.
+	Audit *slog.Logger
 	// Authenticate returns the caller of a request. A request that proves
 	// none gets the answer 401 for an empty Caller. It decides before
 	// anything else looks at the request, except for a sign-in.
@@ -64,6 +67,9 @@ var _ gen.StrictServerInterface = (*api)(nil)
 // New returns the handler of every path under /v1, except the ingest
 // endpoints (app/ingest).
 func New(c Config) http.Handler {
+	if c.Audit == nil {
+		c.Audit = c.Logger
+	}
 	a := &api{c, auth.NewAttempts(c.Clock), http.NewCrossOriginProtection()}
 	router := chi.NewRouter()
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {
@@ -72,7 +78,7 @@ func New(c Config) http.Handler {
 	router.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
 		write(w, newProblem(r.Context(), http.StatusMethodNotAllowed, "method_not_allowed", "This path does not take the method "+r.Method+"."))
 	})
-	strict := gen.NewStrictHandlerWithOptions(a, []gen.StrictMiddlewareFunc{authorize}, gen.StrictHTTPServerOptions{
+	strict := gen.NewStrictHandlerWithOptions(a, []gen.StrictMiddlewareFunc{a.audit, authorize}, gen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  a.refuse,
 		ResponseErrorHandlerFunc: a.fail,
 	})
@@ -86,6 +92,7 @@ const (
 	requestIDKey contextKey = iota
 	callerKey
 	addressKey
+	entryKey
 )
 
 func requestID(ctx context.Context) string {
@@ -179,6 +186,7 @@ func once[T any](ctx context.Context, a *api, key *string, operation, resource s
 		return do(a.Store)
 	}
 	var result T
+	ran := false
 	if n := len([]rune(*key)); n < 1 || n > 255 || !printable(*key) {
 		return result, newProblem(ctx, http.StatusBadRequest, "malformed_request", "The Idempotency-Key must have 1 to 255 printable characters.")
 	}
@@ -190,6 +198,7 @@ func once[T any](ctx context.Context, a *api, key *string, operation, resource s
 	answer, err := a.Store.Once(ctx, store.IdempotentRequest{
 		OrganizationID: caller.OrganizationID, UserID: caller.UserID, Key: *key, Hash: sha256.Sum256(request),
 	}, a.Clock.Now(), func(tx *store.Store) ([]byte, error) {
+		ran = true
 		result, err := do(tx)
 		if err != nil {
 			return nil, err
@@ -203,6 +212,9 @@ func once[T any](ctx context.Context, a *api, key *string, operation, resource s
 		return result, newProblem(ctx, http.StatusUnprocessableEntity, "idempotency_key_reused", "This Idempotency-Key was used for a different request.")
 	case err != nil:
 		return result, err
+	}
+	if !ran {
+		nothingChanged(ctx)
 	}
 	return result, json.Unmarshal(answer, &result)
 }

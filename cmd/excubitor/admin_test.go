@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"regexp"
@@ -158,4 +159,21 @@ func TestTheAPIOfARunningServer(t *testing.T) {
 		t.Errorf("the listener for alert sources answers for the API: %d", status)
 	}
 	s.terminate(t)
+
+	// The standard output holds nothing but the audit records.
+	var actions []string
+	lines := json.NewDecoder(strings.NewReader(s.audit.String()))
+	for lines.More() {
+		var line struct{ Msg, Action string }
+		if err := lines.Decode(&line); err != nil || line.Msg != "audit" {
+			t.Fatalf("%+v, %v in %s", line, err, s.audit.String())
+		}
+		actions = append(actions, line.Action)
+	}
+	if want := []string{"createSession", "createApiToken", "createTelegramLinkCode"}; !slices.Equal(actions, want) {
+		t.Errorf("audit records of %q, want %q", actions, want)
+	}
+	if secret := dbtest.FindSecret(requestID.ReplaceAllString(s.audit.String(), "")); secret != "" {
+		t.Errorf("an audit record holds a secret: %q", secret)
+	}
 }

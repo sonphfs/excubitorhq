@@ -42,7 +42,7 @@ func TestRotateSecrets(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.RotateSecrets(ctx, alone, org); !errors.Is(err, store.ErrMasterKey) {
+	if _, err := s.RotateSecrets(ctx, alone, org, start); !errors.Is(err, store.ErrMasterKey) {
 		t.Errorf("without the old key: %v", err)
 	}
 	if err := s.CheckKeys(ctx, alone, org, start); !errors.Is(err, store.ErrMasterKey) {
@@ -53,7 +53,7 @@ func TestRotateSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, want := range []int{count, 0} { // with the check of the key, without bot 0
-		if moved, err := s.RotateSecrets(ctx, both, org); err != nil || moved != want {
+		if moved, err := s.RotateSecrets(ctx, both, org, start); err != nil || moved != want {
 			t.Errorf("run %d moved %d secrets, %v; want %d", i+1, moved, err, want)
 		}
 	}

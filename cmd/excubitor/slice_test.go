@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -60,6 +61,7 @@ type server struct {
 	api      string        // set when the api role runs
 	logged   chan struct{} // closed at the end of the log
 	lines    int           // of the log; read it after logged is closed
+	audit    bytes.Buffer  // the standard output; read it after terminate
 }
 
 // requestID looks like a secret and is none.
@@ -73,6 +75,8 @@ func startServer(t *testing.T, databaseURL, telegramURL, roles string, settings 
 		config.DatabaseURL+"="+databaseURL, config.MasterKey+"="+masterKey, config.ListenAddress+"=127.0.0.1:0", config.APIAddress+"=127.0.0.1:0", config.InternalAddress+"=127.0.0.1:0", config.IngestToken+"="+ingestToken,
 		config.TelegramBotToken+"="+botToken, config.TelegramChatID+"=42", config.TelegramAPI+"="+telegramURL)
 	command.Env = append(command.Env, settings...)
+	s := &server{command: command, logged: make(chan struct{})}
+	command.Stdout = &s.audit
 	stderr, err := command.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +84,6 @@ func startServer(t *testing.T, databaseURL, telegramURL, roles string, settings 
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
 	}
-	s := &server{command: command, logged: make(chan struct{})}
 	listening, api, internal := make(chan string, 1), make(chan string, 1), make(chan string, 1)
 	go func() {
 		defer close(s.logged)

@@ -53,6 +53,10 @@ func (a *api) ApplyConfiguration(ctx context.Context, r gen.ApplyConfigurationRe
 	})
 	switch {
 	case err == nil, errors.Is(err, errPreview):
+		if preview || len(c.changed) == 0 {
+			nothingChanged(ctx)
+		}
+		entryOf(ctx).record.Detail = map[string]any{"objects": c.changed}
 		return gen.ApplyConfiguration200JSONResponse(c.result), nil
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrTaken), errors.Is(err, store.ErrNoReference), errors.Is(err, store.ErrInUse):
 		// The checks have found every object, so somebody has just changed one.
@@ -82,6 +86,7 @@ type configurator struct {
 	services  map[string]store.Service
 	sources   map[string]store.Source
 
+	changed []changedObject
 	names   map[string]string // what people call the object with an ID
 	handled map[string]bool   // the IDs of the objects in the configuration
 	fields  fields
@@ -512,7 +517,22 @@ func put[T any](c *configurator, k kind[T], id, label string, edit func(*T)) (T,
 		}
 	}
 	c.result.Objects = append(c.result.Objects, o)
+	c.note(o, k.id(after))
 	return after, nil
+}
+
+// changedObject is what the audit record says about an object: neither its
+// name, which can be an email address, nor its content.
+type changedObject struct {
+	Type   gen.ConfigurationObjectType   `json:"type"`
+	ID     string                        `json:"id"`
+	Action gen.ConfigurationObjectAction `json:"action"`
+}
+
+func (c *configurator) note(o gen.ConfigurationObject, id string) {
+	if o.Action != gen.Unchanged {
+		c.changed = append(c.changed, changedObject{o.Type, id, o.Action})
+	}
 }
 
 // text returns an optional text, which is empty if it is left out.
@@ -656,7 +676,10 @@ func (c *configurator) writeMembers(teamID string, members []gen.ConfigurationMe
 		slices.Sort(words)
 		return strings.Join(words, ", ")
 	}
-	team.Action = gen.Updated
+	if team.Action != gen.Updated {
+		team.Action = gen.Updated
+		c.note(*team, teamID)
+	}
 	team.Changes = append(team.Changes, gen.ConfigurationFieldChange{Field: "members", Before: list(before), After: list(after)})
 	return nil
 }

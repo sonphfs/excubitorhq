@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-24. Acceptance is tracked by task EXC-100 (milestone M0), together with ADR-0020 on secrets and tokens. Passwords, sessions and the first admin exist since EXC-225 (2026-12-26), API tokens since EXC-226, and permissions since EXC-228. The role `api` serves the API.
+Proposed, 2026-12-24. Acceptance is tracked by task EXC-100 (milestone M0), together with ADR-0020 on secrets and tokens. Passwords, sessions and the first admin exist since EXC-225 (2026-12-26), API tokens since EXC-226, permissions since EXC-228, and audit records since EXC-375. The role `api` serves the API.
 
 ## Context
 
@@ -53,6 +53,21 @@ The limit is counted in each process, so two replicas allow twice as many. Behin
 - Every operation in `api/openapi.yaml` declares its permission as `x-permission`. The code holds the same table, and a test compares them.
 - The policy function `auth.Allowed` runs before every handler. It refuses an operation without an entry.
 - The role is read again for each request, so a change counts at once.
+
+**Audit records, as built with EXC-375.** A proposal where the sources leave it open.
+
+| Question | Answer |
+| --- | --- |
+| What leaves a record | Every operation of the API that changes something, once. Also a wrong password, and the commands `admin create`, `admin reset-password` and `keys rotate` |
+| What leaves none | Reading, `testMapping`, a preview, a repeat with an `Idempotency-Key`, a configuration that the server already has, and a request that is refused for another reason than the password. Alerts are not audited |
+| What it says | When, who (user and API token), from which address, the operation, the path with the ID of a new object, and the names of the fields in the body. It holds values only for `role`; of a configuration, the type, ID and action of each changed object |
+| Where | The table `audit_log` and, as JSON, the standard output. Only the table has the records of the commands |
+| How long | Forever, until a retention period is decided |
+
+- One middleware writes the record in the transaction of the change, so there is never one without the other. A new operation is covered without doing anything, and a test calls every operation of the OpenAPI document to prove it.
+- Naming fields instead of listing forbidden ones means that a new secret cannot get into a record by mistake.
+- **Who can change a record.** The server and `excubitor migrate` use one database role, which owns the table, so taking privileges away would not bind it. A trigger refuses `UPDATE`, `DELETE` and `TRUNCATE` for every role, also for the owner and for a superuser, as for `oncall_shift_log`. What remains: somebody who can run any SQL as the owner can disable the trigger first. The copy on the standard output is out of their reach if it is collected elsewhere, and the hash chain of EXC-730 will show the gap. A role of its own for `serve` would close this, but every installation would have to set up two roles, and the maintenance of partitions needs the owner ([ADR-0010](0010-partitioning-and-retention-of-alert-event.md)).
+- Whoever can reach the sign-in can add records with wrong passwords. How many is bounded by the cost of a password hash, not by a limit for each address.
 
 ## Consequences
 

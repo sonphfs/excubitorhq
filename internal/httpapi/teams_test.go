@@ -36,6 +36,9 @@ type fixture struct {
 	url   string
 	clock *clock.Fake
 	log   *strings.Builder
+	audit *strings.Builder        // the copies of the audit records
+	seen  map[string]bool         // the IDs of the audit records that audits has returned
+	read  func(sql string) string // the one text that a query returns
 	store *store.Store
 	close func() // closes the connections to the database
 	exec  func(sql string, args ...any) error
@@ -47,7 +50,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	pool := dbtest.Pool(t)
 	s := store.New(pool)
-	f := &fixture{store: s, clock: clock.NewFake(at), log: &strings.Builder{}, close: pool.Close}
+	f := &fixture{store: s, clock: clock.NewFake(at), log: &strings.Builder{}, audit: &strings.Builder{}, seen: map[string]bool{}, close: pool.Close}
 	if err := s.EnsureDefault(t.Context(), "generic", at); err != nil {
 		t.Fatal(err)
 	}
@@ -58,10 +61,17 @@ func newFixture(t *testing.T) *fixture {
 		_, err := pool.Exec(t.Context(), sql, args...)
 		return err
 	}
+	f.read = func(sql string) (text string) {
+		t.Helper()
+		if err := pool.QueryRow(t.Context(), sql).Scan(&text); err != nil {
+			t.Fatal(err)
+		}
+		return text
+	}
 	f.dump = func() string { return dbtest.Dump(t, pool) }
 	f.serve = func(c clock.Clock) string {
 		server := httptest.NewServer(httpapi.New(httpapi.Config{
-			Store: s, Clock: c, Logger: slog.New(slog.NewTextHandler(f.log, nil)),
+			Store: s, Clock: c, Logger: slog.New(slog.NewTextHandler(f.log, nil)), Audit: slog.New(slog.NewJSONHandler(f.audit, nil)),
 			Authenticate: func(r *http.Request) (httpapi.Caller, error) {
 				return callers[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")], nil
 			},
