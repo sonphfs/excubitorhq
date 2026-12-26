@@ -230,6 +230,7 @@ The project is at the stage where one good comment changes more than a thousand 
 | [Notification channels](docs/notification-channels.md) | How to write a channel, and the tests it has to pass |
 | [Versioning](docs/versioning.md) | Version numbers, maturity labels and the release train; the runbook is [RELEASING.md](RELEASING.md) |
 | [Development environment](docs/development.md) | From a clone to a running server and a first alert |
+| [Migration policy](docs/migration-policy.md) | What a change of the database schema may do in one release |
 | [Install Excubitor](docs/install.md) | Docker Compose or systemd, up to a first test alert; upgrades with Renovate |
 | [Run the server](docs/running.md) | Settings, start, and how to send a first alert |
 | [Verify a release](docs/verify-release.md) | How to check the signature, checksum and provenance of a download |

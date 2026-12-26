@@ -72,6 +72,8 @@ check:
 	python3 tools/check/orgquery.py
 	python3 tools/check/decisions_test.py
 	python3 tools/check/decisions.py
+	python3 tools/check/ddl_test.py
+	python3 tools/check/ddl.py
 	python3 tools/criticality/report_test.py
 	python3 tools/release/trains_test.py
 	python3 tools/release/trains.py --check
