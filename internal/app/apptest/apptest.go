@@ -43,6 +43,10 @@ type Cluster struct {
 	Store    *store.Store
 	Replicas []*Replica
 
+	// StepWait is the wait of each step of Escalate, a minute at first.
+	StepWait time.Duration
+
+	begin    func(t testing.TB, name string) *Replica
 	pace     atomic.Pointer[notify.Pace]
 	statuses func(ctx context.Context) (string, error)
 	count    func(t testing.TB, sql string) int
@@ -116,7 +120,8 @@ func NewConnected(t testing.TB, count int, connection Connection) *Cluster {
 		replicaURL = dbtest.ThroughPgBouncer(t, databaseURL)
 	}
 	pool := dbtest.Open(t, databaseURL)
-	c := &Cluster{Clock: clock.NewFake(Start), Store: store.New(pool)}
+	c := &Cluster{Clock: clock.NewFake(Start), Store: store.New(pool), StepWait: time.Minute}
+	c.begin = func(t testing.TB, name string) *Replica { return c.start(t, name, replicaURL, connection) }
 	c.statuses = func(ctx context.Context) (counts string, err error) {
 		err = pool.QueryRow(ctx, `SELECT coalesce(string_agg(status || ' ' || n, ', ' ORDER BY status), '')
 			FROM (SELECT status, count(*) AS n FROM notification GROUP BY status) AS s`).Scan(&counts)
@@ -141,11 +146,19 @@ func NewConnected(t testing.TB, count int, connection Connection) *Cluster {
 	if err := c.Store.EnsureDefault(t.Context(), "generic", Start); err != nil {
 		t.Fatal(err)
 	}
-	for i := range count {
-		c.Replicas = append(c.Replicas, c.start(t, fmt.Sprint("replica-", i+1), replicaURL, connection))
+	for range count {
+		c.AddReplica(t)
 	}
 	c.Settle(t)
 	return c
+}
+
+// AddReplica starts one more replica, for example in place of a stopped one.
+func (c *Cluster) AddReplica(t testing.TB) *Replica {
+	t.Helper()
+	r := c.begin(t, fmt.Sprint("replica-", len(c.Replicas)+1))
+	c.Replicas = append(c.Replicas, r)
+	return r
 }
 
 func (c *Cluster) start(t testing.TB, name, databaseURL string, connection Connection) *Replica {
@@ -193,8 +206,8 @@ func (c *Cluster) start(t testing.TB, name, databaseURL string, connection Conne
 	return r
 }
 
-// Escalate sends every alert through a policy with one step of a minute for
-// each Telegram account, and returns the users in the same order.
+// Escalate sends every alert through a policy with one step for each Telegram
+// account, and returns the users in the same order.
 func (c *Cluster) Escalate(t testing.TB, repeat int, accounts ...string) []string {
 	t.Helper()
 	org := store.Default.OrganizationID
@@ -215,7 +228,7 @@ func (c *Cluster) Escalate(t testing.TB, repeat int, accounts ...string) []strin
 			INSERT INTO contact_method (organization_id, id, user_id, type, chat_identity_id, verified_at, created_at)
 			SELECT organization_id, id, user_id, provider, id, linked_at, linked_at FROM i`, org, user.ID, account, Start)
 		users = append(users, user.ID)
-		policy.Steps = append(policy.Steps, escalation.Step{Kind: escalation.User, TargetID: user.ID, Wait: time.Minute})
+		policy.Steps = append(policy.Steps, escalation.Step{Kind: escalation.User, TargetID: user.ID, Wait: c.StepWait})
 	}
 	if policy, err = c.Store.CreatePolicy(t.Context(), org, policy, Start); err != nil {
 		t.Fatal(err)
