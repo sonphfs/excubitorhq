@@ -22,6 +22,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/expr"
 	"github.com/sonphfs/excubitorhq/internal/notify/email"
 	"github.com/sonphfs/excubitorhq/internal/notify/telegram"
+	"github.com/sonphfs/excubitorhq/internal/platform/clientip"
 	"github.com/sonphfs/excubitorhq/internal/platform/outbound"
 	"github.com/sonphfs/excubitorhq/internal/platform/secret"
 )
@@ -38,6 +39,8 @@ const (
 	IngestToken      = "EXCUBITOR_INGEST_TOKEN" //nolint:gosec // the name of the variable, not a token
 	IngestSourceType = "EXCUBITOR_INGEST_SOURCE_TYPE"
 	IngestMaxBody    = "EXCUBITOR_INGEST_MAX_BODY_BYTES"
+	IngestRate       = "EXCUBITOR_INGEST_RATE_PER_SECOND"
+	TrustedProxies   = "EXCUBITOR_TRUSTED_PROXIES"
 	EventRetention   = "EXCUBITOR_EVENT_RETENTION_DAYS"
 	TelegramBotToken = "EXCUBITOR_TELEGRAM_BOT_TOKEN" //nolint:gosec // the name of the variable, not a token
 	TelegramChatID   = "EXCUBITOR_TELEGRAM_CHAT_ID"
@@ -66,6 +69,8 @@ var Help = "  " + DatabaseURL + "\n    \tPostgreSQL, for example postgres://user
 	"  " + IngestToken + "\n    \ttoken that alert sources send, at least 32 characters (role ingest)\n" +
 	"  " + IngestSourceType + "\n    \tpreset that reads the alerts sent with this token: " + strings.Join(expr.Presets(), ", ") + "\n    \t(default \"generic\")\n" +
 	"  " + IngestMaxBody + "\n    \tlargest payload of an alert source, from 1024 to 16777216 (default \"1048576\", 1 MiB)\n" +
+	"  " + IngestRate + "\n    \trequests that each integration may send, from 1 to 100000 (default \"100\")\n" +
+	"  " + TrustedProxies + "\n    \tnetworks and addresses of proxies whose X-Forwarded-For is true, separated by\n    \tcommas (roles ingest and api)\n" +
 	"  " + EventRetention + "\n    \tdays to keep received payloads, from 1 to 3650 (default \"90\", role engine).\n    \tOlder ones are deleted for good\n" +
 	"  " + TelegramBotToken + "\n    \ttoken of the Telegram bot (role notifier). The role api needs it to let\n    \tpeople link their accounts\n" +
 	"  " + TelegramChatID + "\n    \tTelegram chat for alerts without an escalation policy (role engine)\n" +
@@ -95,6 +100,9 @@ const (
 	defaultBody    = 1 << 20
 	maxBody        = 16 << 20
 
+	defaultRate = 100 // a second
+	maxRate     = 100_000
+
 	defaultRetention = 90 // days
 	maxRetention     = 3650
 )
@@ -110,6 +118,8 @@ type Config struct {
 	IngestToken      string
 	IngestSourceType string
 	IngestMaxBody    int64
+	IngestRate       int // requests a second for each integration
+	TrustedProxies   clientip.Proxies
 	EventRetention   int // days
 	TelegramBotToken string
 	TelegramChatID   string
@@ -133,6 +143,7 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 		IngestToken:      getenv(IngestToken),
 		IngestSourceType: getenv(IngestSourceType),
 		IngestMaxBody:    defaultBody,
+		IngestRate:       defaultRate,
 		EventRetention:   defaultRetention,
 		TelegramBotToken: getenv(TelegramBotToken),
 		TelegramChatID:   getenv(TelegramChatID),
@@ -186,6 +197,15 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 		if c.IngestMaxBody, err = strconv.ParseInt(text, 10, 64); err != nil || c.IngestMaxBody < minBody || c.IngestMaxBody > maxBody {
 			problems = append(problems, fmt.Errorf("%s must be a number from %d to %d", IngestMaxBody, minBody, maxBody))
 		}
+	}
+	if text := getenv(IngestRate); text != "" {
+		var err error
+		if c.IngestRate, err = strconv.Atoi(text); err != nil || c.IngestRate < 1 || c.IngestRate > maxRate {
+			problems = append(problems, fmt.Errorf("%s must be a number from 1 to %d", IngestRate, maxRate))
+		}
+	}
+	if c.TrustedProxies, err = clientip.Parse(getenv(TrustedProxies)); err != nil {
+		problems = append(problems, fmt.Errorf("%s: %w", TrustedProxies, err))
 	}
 	if text := getenv(EventRetention); text != "" {
 		var err error

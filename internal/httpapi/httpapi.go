@@ -19,6 +19,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/auth"
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/httpapi/gen"
+	"github.com/sonphfs/excubitorhq/internal/platform/clientip"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
@@ -36,7 +37,8 @@ type Caller struct {
 	session string // the value of the cookie, if the request has one
 }
 
-// Config holds what the API needs. Every field except Telegram is required.
+// Config holds what the API needs. Every field except Telegram and Proxies is
+// required.
 type Config struct {
 	Store  *store.Store
 	Clock  clock.Clock
@@ -47,6 +49,8 @@ type Config struct {
 	Authenticate func(*http.Request) (Caller, error)
 	// Telegram is nil if the server has no bot.
 	Telegram Bot
+	// Proxies say truly where a request comes from.
+	Proxies clientip.Proxies
 }
 
 type api struct {
@@ -101,7 +105,7 @@ func callerOf(ctx context.Context) Caller {
 func (a *api) admit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), requestIDKey, rand.Text())
-		ctx = context.WithValue(ctx, addressKey, addressOf(r))
+		ctx = context.WithValue(ctx, addressKey, clientip.Key(a.Proxies.Of(r)))
 		r = r.WithContext(ctx)
 		// A browser says when another website has caused a request. This also
 		// protects the sign-in, which has no session yet.

@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -60,6 +61,7 @@ type Handler struct {
 	Logger *slog.Logger
 	// MaxBody is the largest payload in bytes.
 	MaxBody int64
+	Limits  *Limits            // nil for none
 	Metrics *obs.IngestMetrics // may be nil
 }
 
@@ -86,7 +88,22 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if token == "" {
 		token = bearer(r)
 	}
+	tooMany := func(wait time.Duration, ofIntegration bool) {
+		reason, detail := obs.RejectedAddressRate, "Too many requests without a valid token come from this address."
+		if ofIntegration {
+			reason, detail = obs.RejectedIntegrationRate, "This integration sends too many requests. Send the alert again later."
+		}
+		retryAfter(w, wait)
+		refuse(http.StatusTooManyRequests, reason, detail)
+	}
+	if wait, ofIntegration := h.Limits.before(r, token, began); wait > 0 {
+		tooMany(wait, ofIntegration)
+		return
+	}
 	integration, err := h.integration(r.Context(), token)
+	if !errors.Is(err, store.ErrNotFound) {
+		h.Limits.valid(r)
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		refuse(http.StatusUnauthorized, obs.RejectedUnauthenticated, "Send a valid integration token as \"Authorization: Bearer <token>\", or as the last part of the URL.")
@@ -99,6 +116,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	arriving := h.Clock.Now()
+	if wait := h.Limits.after(token, integration.ID, arriving); wait > 0 {
+		tooMany(wait, true)
+		return
+	}
 	payload, err := io.ReadAll(http.MaxBytesReader(w, r.Body, h.MaxBody))
 	reading = h.Clock.Now().Sub(arriving)
 	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
@@ -174,6 +195,11 @@ func (h *Handler) integration(ctx context.Context, token string) (store.Integrat
 		return store.Integration{}, store.ErrNotFound
 	}
 	return h.Tokens.IntegrationOfToken(ctx, token, h.Clock.Now())
+}
+
+// retryAfter rounds up: a header has whole seconds only.
+func retryAfter(w http.ResponseWriter, wait time.Duration) {
+	w.Header().Set("Retry-After", strconv.Itoa(int((wait+time.Second-1)/time.Second)))
 }
 
 func unavailable(w http.ResponseWriter) {

@@ -4,21 +4,26 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/sonphfs/excubitorhq/internal/app/config"
 	"github.com/sonphfs/excubitorhq/internal/app/ingest"
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/platform/db/dbtest"
+	secrets "github.com/sonphfs/excubitorhq/internal/platform/token"
 )
 
 // The acceptance test of EXC-152: a process that is killed while it writes
@@ -138,6 +143,96 @@ func TestSIGTERMFinishesARequest(t *testing.T) {
 	}
 }
 
+// AC-N15-03, the acceptance test of EXC-357: one token sends at ten times its
+// limit, and the source with another token does not notice.
+func TestAFloodDoesNotSlowOtherSources(t *testing.T) {
+	t.Parallel()
+	const rate, seconds, normal = 20, 4, 25
+	_, telegramURL := startTelegram(t)
+	databaseURL := dbtest.New(t)
+	server := startServer(t, databaseURL, telegramURL, "ingest", config.IngestRate+"="+strconv.Itoa(rate))
+	pool := dbtest.Open(t, databaseURL)
+	other := strings.Repeat("another-", 4)
+	if _, err := pool.Exec(t.Context(), `WITH i AS (
+			INSERT INTO integration (organization_id, id, name, source_type, created_at, updated_at)
+			SELECT organization_id, gen_random_uuid(), 'Other', source_type, now(), now() FROM integration RETURNING *)
+		INSERT INTO integration_token (organization_id, id, integration_id, token_prefix, token_hash, created_at)
+		SELECT organization_id, gen_random_uuid(), id, 'other', $1, now() FROM i`, secrets.Hash(other)); err != nil {
+		t.Fatal(err)
+	}
+	wall := clock.NewSystem()
+	client := &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 64}}
+	defer client.CloseIdleConnections()
+	send := func(token string) (status int, retryAfter string, took time.Duration) {
+		r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+server.address+ingest.Path+"generic/"+token, strings.NewReader(`{"title":"x"}`))
+		if err != nil {
+			t.Error(err)
+			return 0, "", 0
+		}
+		began := wall.Now()
+		answer, err := client.Do(r)
+		if err != nil {
+			t.Error(err)
+			return 0, "", 0
+		}
+		_, _ = io.Copy(io.Discard, answer.Body)
+		_ = answer.Body.Close()
+		return answer.StatusCode, answer.Header.Get("Retry-After"), wall.Now().Sub(began)
+	}
+	// p99 of the source that keeps to its limit, whose requests must all pass.
+	measure := func() time.Duration {
+		var all []time.Duration
+		for range normal * seconds {
+			status, _, took := send(other)
+			if status != http.StatusAccepted {
+				t.Errorf("the other source gets status %d", status)
+			}
+			all = append(all, took)
+			_ = wall.Sleep(t.Context(), time.Second/normal)
+		}
+		slices.Sort(all)
+		return all[(len(all)-1)*99/100]
+	}
+
+	quiet := measure()
+	// What the first source may save up is gone before the measurement.
+	for {
+		if status, _, _ := send(ingestToken); status == http.StatusTooManyRequests {
+			break
+		}
+	}
+	var accepted, refused atomic.Int32
+	var running sync.WaitGroup
+	flooding, stop := context.WithCancel(t.Context())
+	for range 10 {
+		running.Go(func() {
+			for wall.Sleep(flooding, time.Second/rate) == nil {
+				switch status, retryAfter, _ := send(ingestToken); {
+				case status == http.StatusTooManyRequests && retryAfter == "1":
+					refused.Add(1)
+				case status == http.StatusAccepted:
+					accepted.Add(1)
+				default:
+					t.Errorf("the flood gets status %d, Retry-After %q", status, retryAfter)
+				}
+			}
+		})
+	}
+	flooded := measure()
+	stop()
+	running.Wait()
+	t.Logf("p99 of the other source: %v, and %v in a flood of which %d requests were accepted and %d refused", quiet, flooded, accepted.Load(), refused.Load())
+	if flooded > max(500*time.Millisecond, 3*quiet) {
+		t.Errorf("p99 of the other source: %v in the flood, %v without it", flooded, quiet)
+	}
+	if accepted.Load() > rate*(2*seconds+2) || refused.Load() < 2*accepted.Load() {
+		t.Errorf("%d requests of the flood accepted, %d refused", accepted.Load(), refused.Load())
+	}
+	if _, metrics := get(t, "http://"+server.internal+"/metrics"); !strings.Contains(metrics, `excubitor_ingest_rejected_total{reason="integration_rate"}`) || strings.Contains(metrics, `{reason="integration_rate"} 0`) {
+		t.Error("the refused requests are not counted")
+	}
+}
+
 // TestMeasureIngest prints how long a request waits for its 202, over HTTP
 // and with 2 KB payloads. It proves nothing by itself, so it runs only when
 // asked (docs/testing.md).
@@ -146,7 +241,7 @@ func TestMeasureIngest(t *testing.T) {
 		t.Skip("EXCUBITOR_TEST_MEASURE is not set")
 	}
 	_, telegramURL := startTelegram(t)
-	s := startServer(t, dbtest.New(t), telegramURL, "ingest")
+	s := startServer(t, dbtest.New(t), telegramURL, "ingest", config.IngestRate+"=100000")
 	payload := fmt.Sprintf(`{"title":"x","text":%q}`, strings.Repeat("a", 2000))
 	client := &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 256}}
 	var mu sync.Mutex

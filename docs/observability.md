@@ -162,7 +162,7 @@ This is the first table of hot path metrics. Task EXC-267 implemented every row,
 | --- | --- | --- | --- | --- |
 | `excubitor_ingest_requests_total` | counter | `source`, `code` | Webhook requests answered, by status code. A path that names no source is not here, only in `excubitor_ingest_rejected_total`. Carries SLI 1 | |
 | `excubitor_ingest_request_duration_seconds` | histogram | `source` | Time from the start of the request to its answer, which includes the check of the token and the commit of `alert_event` (202 only after commit, EXC-152). The wait for the body is not in it: that is the time of the sender | `fast` |
-| `excubitor_ingest_rejected_total` | counter | `reason` | Requests refused before a row was written, because of the request itself: `unknown_path`, `wrong_method`, `unauthenticated`, `body_too_large`, `body_timeout`, `body_unreadable`, `nested_too_deep`. A 503 is not here. Text that is not JSON is not refused (A2). The rate-limit and quota reasons come with EXC-357 | |
+| `excubitor_ingest_rejected_total` | counter | `reason` | Requests refused before a row was written, because of the request itself: `unknown_path`, `wrong_method`, `unauthenticated`, `address_rate`, `integration_rate`, `body_too_large`, `body_timeout`, `body_unreadable`, `nested_too_deep`. A 503 is not here. Text that is not JSON is not refused (A2). The reason for the daily quota comes with EXC-357 | |
 | `excubitor_ingest_commit_batch_events` | histogram | none | `alert_event` rows written per commit by the micro-batch writer (EXC-152) | `batch` |
 
 ### Inbox

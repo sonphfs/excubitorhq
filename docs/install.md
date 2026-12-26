@@ -178,6 +178,11 @@ oncall.example.com {
 }
 ```
 
+Then tell the server to believe the address of the sender that the proxy reports. Otherwise all senders share one [limit](running.md#limits-for-alert-sources):
+
+- With systemd: `EXCUBITOR_TRUSTED_PROXIES=127.0.0.1`
+- With Compose, where the proxy on this machine seems to come from the Docker network: `EXCUBITOR_TRUSTED_PROXIES=172.16.0.0/12`. If the log still says `a proxy that is not trusted`, use the address that it names.
+
 The port 9464 for metrics and health has no password. Do not publish it.
 
 ## Back up

@@ -97,7 +97,7 @@ func role(name app.Role, c config.Config, upgrade *autoMigrate, status *app.Stat
 			}
 			return serveIngest(ctx, c, s, dbClock, status, metrics.Ingest(), logger.With("component", "ingest"))
 		case app.API:
-			api := httpapi.Config{Store: s, Clock: dbClock, Logger: logger.With("component", "api"), Authenticate: httpapi.Authenticate(s, dbClock)}
+			api := httpapi.Config{Store: s, Clock: dbClock, Logger: logger.With("component", "api"), Authenticate: httpapi.Authenticate(s, dbClock), Proxies: c.TrustedProxies}
 			if c.TelegramBotToken == "" {
 				api.Logger.Warn("nobody can link a Telegram account: " + config.TelegramBotToken + " is not set")
 				return serveAPI(ctx, c.APIAddress, httpapi.New(api), dbClock, status, api.Logger)
@@ -198,7 +198,7 @@ func serveIngest(ctx context.Context, c config.Config, s *store.Store, dbClock c
 	mux := http.NewServeMux()
 	events := ingest.NewBatcher(s)
 	events.Metrics = metrics
-	mux.Handle(ingest.Path, &ingest.Handler{Tokens: s, Events: events, Clock: dbClock, Logger: logger, MaxBody: c.IngestMaxBody, Metrics: metrics})
+	mux.Handle(ingest.Path, &ingest.Handler{Tokens: s, Events: events, Clock: dbClock, Logger: logger, MaxBody: c.IngestMaxBody, Limits: ingest.NewLimits(c.IngestRate, c.TrustedProxies, logger), Metrics: metrics})
 	logger.Info("listening", "address", listener.Addr().String())
 
 	ctx, cancel := context.WithCancel(ctx)
