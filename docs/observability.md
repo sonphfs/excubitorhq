@@ -2,7 +2,7 @@
 
 This page fixes how Excubitor (working name) names its metrics, which labels a metric may carry, which histogram buckets it uses and which fields every log line has. It is the conventions document of backlog task EXC-102. The hot path metrics listed here are the ones task EXC-267 implements on `/metrics` in milestone M1a.
 
-> **Status: Proposed, 2026-12-24. Design phase.** The log format, the health endpoints and the metrics of ingest, of the engine with its inbox and its timers, of the outbox and the notifier, of the chat and of the connection pools exist. The other metrics arrive in the next pull requests of EXC-267; the list `planned` in `internal/platform/obs/conventions_test.go` names them. Nothing is measured. Every bucket and threshold on this page is a proposal, and so is every metric that does not exist yet. The latency and throughput figures quoted from other documents are design targets, not results.
+> **Status: Proposed, 2026-12-24. Design phase.** The log format, the health endpoints and the metrics of ingest, of the engine with its inbox and its timers, of the outbox, the notifier and its channels, of the chat and of the connection pools exist. The other metrics arrive in the next pull requests of EXC-267; the list `planned` in `internal/platform/obs/conventions_test.go` names them. Nothing is measured. Every bucket and threshold on this page is a proposal, and so is every metric that does not exist yet. The latency and throughput figures quoted from other documents are design targets, not results.
 
 Related documents: the service level indicators come from [implementation-analysis.md](implementation-analysis.md) section 6.7 and the non-functional requirements of [system-analysis.md](../system-analysis.md#non-functional-requirements). The queues are described in [ADR-0003](adr/0003-hot-path-queue-on-domain-tables.md), [ADR-0005](adr/0005-leaderless-timers-and-periodic-work.md) and [ADR-0006](adr/0006-notification-delivery-semantics-and-idempotency-key.md); table, column and enumeration names follow [schema v0](design/schema-v0.md). Task codes such as EXC-102 refer to the [backlog](backlog.md).
 
@@ -93,7 +93,7 @@ A metric may carry only labels from this list, and only with the values the list
 | `source` | The kind of integration endpoint: `generic`, `alertmanager`, `grafana`, and one value per preset shipped in the repository | Ingest |
 | `code` | The HTTP status code the binary returned, as a number: for ingest `202`, `400`, `401`, `413`, `429`, `503` and any other code the handler can return | Ingest |
 | `reason` | A fixed enumeration per metric, declared in code: for example `body_too_large`, `nested_too_deep`, `unauthenticated` for rejected requests; `not_firing`, `superseded` for skipped sends; `unknown_button`, `not_linked`, `no_permission` for refused presses | Ingest, notifier, chat |
-| `result` | A fixed enumeration per metric, declared in code: for example `applied`, `unmappable` for inbox processing; `accepted`, `retryable_error`, `permanent_error`, `rate_limited`, `timeout` for channel sends | Inbox, channel |
+| `result` | A fixed enumeration per metric, declared in code: for example `applied`, `unmappable` for inbox processing; `accepted`, `rate_limited`, `timeout`, `temporary_failure`, `permanent_failure` for channel sends | Inbox, channel |
 | `kind` | The timer kinds of ADR-0005: `escalation_step`, `snooze_expiry`, `acknowledgement_expiry`, `silence_expiry`, `hold_end`, as in schema v0 | Timer |
 | `state` | A queue or pool state: `pending`, `sending` for the outbox; `idle`, `in_use` for a pool | Outbox, db |
 | `channel` | The channel type: `telegram`, `email` at M1a; `slack`, `ntfy` at M1b; `voice`, `sms` at M1c | Outbox, notification, channel |
@@ -202,9 +202,8 @@ This is the first table of hot path metrics. Task EXC-267 implements every row a
 
 | Metric | Type | Labels | What it measures | Bucket set |
 | --- | --- | --- | --- | --- |
-| `excubitor_channel_send_attempts_total` | counter | `channel`, `result` | Calls to a channel provider, by outcome | |
-| `excubitor_channel_send_duration_seconds` | histogram | `channel` | Duration of one provider call | `provider` |
-| `excubitor_channel_fallback_total` | counter | `channel` | Times a notification moved to a fallback channel; the label is the channel that failed | |
+| `excubitor_channel_send_attempts_total` | counter | `channel`, `result` | Requests to a provider to send a new message, by outcome: `accepted`, `rate_limited`, `timeout`, `temporary_failure`, `permanent_failure`. The column `notification_attempt.outcome` of [schema v0](design/schema-v0.md) uses the same words. Changes of old messages are not here | |
+| `excubitor_channel_send_duration_seconds` | histogram | `channel` | Duration of one such request, without the wait for the rate limit of this process | `provider` |
 
 ### Chat
 
@@ -226,6 +225,7 @@ These metrics are required by other backlog tasks. Their names are reserved here
 
 | Proposed name | Task | Milestone |
 | --- | --- | --- |
+| `excubitor_channel_fallback_total` with `channel`: times a notification moved to a fallback channel; the label is the channel that failed. There is no fallback channel before personal notification rules exist | EXC-486, EXC-487 | M1c |
 | `excubitor_canary_runs_total` with `result`, `excubitor_canary_last_success_timestamp_seconds` | EXC-355 (SLI 5) | M1b |
 | `excubitor_deadman_configured` (0 or 1) | EXC-355: a missing dead-man configuration is visible as a metric | M1b |
 | `excubitor_chat_lease_held` (0 or 1 per process) | EXC-361: who holds the Telegram lease, without a label per replica | M1b |
@@ -305,4 +305,4 @@ EXC-102 requires that "a linter or a test rejects labels outside the list":
 - **Log destination and format option.** Standard error with JSON is a proposal; the sources say only "slog".
 - **Buckets.** To be reviewed against the first measurements (EXC-091, EXC-152, EXC-267) and again before beta, when the names start to be kept stable.
 - **Metric prefix.** Follows the project name (Q2).
-- **Result values of channel sends.** The `result` examples for channel sends above (`retryable_error`, `permanent_error`, `rate_limited`, `timeout`) are not the words that [schema v0](design/schema-v0.md) uses in `notification_attempt.outcome` (`temporary_failure`, `permanent_failure`, `skipped`). One vocabulary should be chosen in EXC-267. [ADR-0010](adr/0010-partitioning-and-retention-of-alert-event.md) also asks for a metric of how many future days have a partition; the reserved name above is a 0 or 1 gauge.
+- **Partitions.** [ADR-0010](adr/0010-partitioning-and-retention-of-alert-event.md) asks for a metric of how many future days have a partition; `excubitor_inbox_partition_missing` is a 0 or 1 gauge.

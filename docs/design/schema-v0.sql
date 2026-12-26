@@ -900,7 +900,7 @@ CREATE TABLE notification_attempt (
     CONSTRAINT notification_attempt_channel_check
         CHECK (channel IN ('telegram', 'email', 'slack', 'ntfy', 'voice', 'sms')),
     CONSTRAINT notification_attempt_outcome_check
-        CHECK (outcome IN ('accepted', 'temporary_failure', 'permanent_failure', 'skipped')),
+        CHECK (outcome IN ('accepted', 'rate_limited', 'timeout', 'temporary_failure', 'permanent_failure', 'skipped')),
     CONSTRAINT notification_attempt_number_check CHECK (attempt_number >= 1),
     CONSTRAINT notification_attempt_test_check CHECK (is_test OR notification_id IS NOT NULL)
 );

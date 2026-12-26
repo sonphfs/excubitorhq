@@ -39,6 +39,7 @@ type SendError struct {
 	Reason     string        // safe to store and log: holds no secret
 	Permanent  bool          // the same message would fail again
 	RetryAfter time.Duration // the provider asked to wait this long
+	Timeout    bool          // the provider did not answer in time
 	Held       bool          // the message has not left this process: it was no attempt
 }
 

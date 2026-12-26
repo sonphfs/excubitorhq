@@ -103,10 +103,16 @@ func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metri
 			}).Run(ctx)
 		case app.Notifier:
 			defer watchQueue(metrics, obs.Outbox, s.OutboxBacklog, dbClock, logger.With("component", "outbox"))()
+			// limited keeps a channel to a limit, and counts its requests.
+			limited := func(name obs.Channel, channel notify.Channel, limit notify.Limit) notify.Channel {
+				return notify.Limited(notify.Observed(channel, dbClock, func(o notify.Outcome, took time.Duration) {
+					metrics.Notifier().Sent(name, obs.SendResult(o), took)
+				}), dbClock, limit)
+			}
 			return (&notifier.Notifier{
 				Metrics: metrics.Notifier(),
 				Outbox:  s, Clock: dbClock, Logger: logger.With("component", "notifier"), Status: status, OrganizationID: store.Default.OrganizationID,
-				Channels: map[string]notify.Channel{"telegram": notify.Limited(telegram.New(c.TelegramAPI, c.TelegramBotToken), dbClock, telegram.Limit)},
+				Channels: map[string]notify.Channel{"telegram": limited(obs.ChannelTelegram, telegram.New(c.TelegramAPI, c.TelegramBotToken), telegram.Limit)},
 				Paces:    map[string]func(string) notify.Pace{"telegram": telegram.Pace},
 				Hints:    hints(db.OutboxChannel),
 			}).Run(ctx)

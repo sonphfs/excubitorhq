@@ -32,7 +32,6 @@ var (
 // Metrics of the page that the server does not have yet (EXC-267). The list
 // only gets shorter.
 var planned = []string{
-	"excubitor_channel_send_attempts_total", "excubitor_channel_send_duration_seconds", "excubitor_channel_fallback_total",
 	"excubitor_db_pool_acquire_duration_seconds",
 }
 
@@ -58,6 +57,7 @@ func allRoles(t *testing.T) *Metrics {
 	m.Notifier().Accepted(time.Second)
 	m.Notifier().LeaseExpired()
 	m.Notifier().Skipped(SkippedNotFiring)
+	m.Notifier().Sent(ChannelTelegram, SendAccepted, time.Second)
 	return m
 }
 
@@ -310,6 +310,7 @@ func TestNotifierMetrics(t *testing.T) {
 	m.Notifier().Accepted(2500 * time.Millisecond)
 	m.Notifier().LeaseExpired()
 	m.Notifier().Skipped(SkippedUnlinked)
+	m.Notifier().Sent(ChannelTelegram, SendTimedOut, 20*time.Second)
 	body := scrape(m)
 	for _, want := range []string{
 		`excubitor_notification_first_attempt_delay_seconds_sum{channel="telegram"} 1.5`,
@@ -317,6 +318,9 @@ func TestNotifierMetrics(t *testing.T) {
 		`excubitor_notifier_lease_expired_total 1`,
 		`excubitor_notifier_skipped_total{reason="unlinked"} 1`,
 		`excubitor_notifier_skipped_total{reason="suppressed"} 0`,
+		`excubitor_channel_send_attempts_total{channel="telegram",result="timeout"} 1`,
+		`excubitor_channel_send_attempts_total{channel="telegram",result="accepted"} 0`,
+		`excubitor_channel_send_duration_seconds_sum{channel="telegram"} 20`,
 	} {
 		if !strings.Contains(body, want+"\n") {
 			t.Errorf("no line %s in\n%s", want, body)
@@ -327,6 +331,7 @@ func TestNotifierMetrics(t *testing.T) {
 	none.Accepted(0)
 	none.LeaseExpired()
 	none.Skipped(SkippedUnlinked)
+	none.Sent(ChannelTelegram, SendAccepted, 0)
 }
 
 func scrape(m *Metrics) string {
