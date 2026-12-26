@@ -76,7 +76,7 @@ Rules of an override from chat, all Proposed:
 | --- | --- |
 | Done | `You are on call in <schedule> until <time>.` |
 | Unknown schedule, or a time that cannot be read | `Write the name of a schedule and a time from 15m to 24h, for example: <command> <schedule> 2h. Schedules: <names>.` |
-| The name is not unique | `More than one team has a schedule <schedule>. Write <team>/<schedule>.` |
+| The name is not unique | `More than one team has a schedule <schedule>. Write <team>/<schedule> or <team>/<schedule>.` |
 | Another override is there | `Another override of <schedule> is in the way. Nothing was changed.` |
 | The account is not linked | The answer to a person who is not linked, as for a button |
 

@@ -28,6 +28,7 @@ var answersWithSecret = []string{
 	"createIntegrationToken token",
 	"createServiceToken token",
 	"createSession csrf_token",
+	"createSlackLinkCode code",
 	"createTelegramLinkCode code",
 	"getOnCall code",
 	"getSession csrf_token",

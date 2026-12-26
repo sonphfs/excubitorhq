@@ -21,6 +21,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/chat"
 	"github.com/sonphfs/excubitorhq/internal/expr"
 	"github.com/sonphfs/excubitorhq/internal/notify/email"
+	"github.com/sonphfs/excubitorhq/internal/notify/slack"
 	"github.com/sonphfs/excubitorhq/internal/notify/telegram"
 	"github.com/sonphfs/excubitorhq/internal/platform/clientip"
 	"github.com/sonphfs/excubitorhq/internal/platform/outbound"
@@ -48,6 +49,11 @@ const (
 	TelegramAPI      = "EXCUBITOR_TELEGRAM_API_URL"
 	BreakGlassChatID = "EXCUBITOR_BREAK_GLASS_CHAT_ID"
 	BreakGlassToken  = "EXCUBITOR_BREAK_GLASS_BOT_TOKEN" //nolint:gosec // a name, not a token
+	SlackBotToken    = "EXCUBITOR_SLACK_BOT_TOKEN"       //nolint:gosec // the name of the variable, not a token
+	SlackAppToken    = "EXCUBITOR_SLACK_APP_TOKEN"       //nolint:gosec // the name of the variable, not a token
+	SlackSecret      = "EXCUBITOR_SLACK_SIGNING_SECRET"  //nolint:gosec // the name of the variable, not a secret
+	SlackChannelID   = "EXCUBITOR_SLACK_CHANNEL_ID"
+	SlackAPI         = "EXCUBITOR_SLACK_API_URL"
 	OutboundPrivate  = "EXCUBITOR_OUTBOUND_PRIVATE_NETWORKS"
 	WebhookURL       = "EXCUBITOR_TELEGRAM_WEBHOOK_URL"
 	WebhookSecret    = "EXCUBITOR_TELEGRAM_WEBHOOK_SECRET" //nolint:gosec // the name of the variable, not a secret
@@ -80,6 +86,10 @@ var Help = "  " + DatabaseURL + "\n    \tPostgreSQL, for example postgres://user
 	"  " + TelegramChatID + "\n    \tTelegram chat for alerts without an escalation policy (role engine)\n" +
 	"  " + WebhookURL + "\n    \tpublic https address of " + chat.WebhookPath + " on the REST API (role api). With it Telegram\n    \tdelivers what people send to the bot. Without it the server asks Telegram (default)\n" +
 	"  " + WebhookSecret + "\n    \tsecret that Telegram sends with each delivery, 32 to 256 letters, digits, _ and -.\n    \tThe webhook needs it\n" +
+	"  " + SlackBotToken + "\n    \ttoken of the Slack app, xoxb-... (roles notifier and api)\n" +
+	"  " + SlackAppToken + "\n    \ttoken for Socket Mode, xapp-... (role api). With it the server gets what people do\n    \tin Slack without a public address\n" +
+	"  " + SlackSecret + "\n    \tsigning secret of the Slack app (role api), in place of the token for Socket Mode.\n    \tSlack then sends requests to " + chat.SlackPath + " on the REST API\n" +
+	"  " + SlackChannelID + "\n    \tSlack channel for alerts without an escalation policy (role engine), if there is\n    \tno Telegram chat for them\n" +
 	"  " + SMTPAddress + "\n    \tmail server, for example smtp.example.com:587 (roles engine and notifier).\n    \tWithout it nobody gets a copy of a page by email\n" +
 	"  " + SMTPSecurity + "\n    \tstarttls, tls, or none for a server on the same machine (default \"starttls\")\n" +
 	"  " + SMTPUsername + "\n    \tto sign in at the mail server; empty if it asks for nothing\n" +
@@ -92,6 +102,7 @@ var Help = "  " + DatabaseURL + "\n    \tPostgreSQL, for example postgres://user
 	"  " + TelegramAPI + "\n    \taddress of the Bot API (default \"" + telegram.DefaultAPI + "\")\n" +
 	"  " + BreakGlassChatID + "\n    \tTelegram chat that hears of it when paging is down because PostgreSQL cannot be\n    \tused. Without it only the log does\n" +
 	"  " + BreakGlassToken + "\n    \ttoken of another bot for that chat (default: the bot of the server)\n" +
+	"  " + SlackAPI + "\n    \taddress of the Slack API (default \"" + slack.DefaultAPI + "\")\n" +
 	"  " + OutboundPrivate + "\n    \tprivate networks that the server may send requests to, separated by commas,\n    \tfor example 10.1.0.0/16,192.168.7.9 (default: none)\n" +
 	"  " + LogLevel + "\n    \tdebug, info, warn or error (default \"info\")\n" +
 	"  " + LogFormat + "\n    \tjson or text (default \"json\")\n"
@@ -137,6 +148,11 @@ type Config struct {
 	BreakGlassToken  string // set if the chat is
 	WebhookURL       string // empty for long polling
 	WebhookSecret    string
+	SlackBotToken    string // empty without Slack
+	SlackAppToken    string // empty for HTTP mode
+	SlackSecret      string // empty for Socket Mode
+	SlackChannelID   string
+	SlackAPI         string
 	Outbound         outbound.Policy
 	SMTP             email.Settings // without an address there is no email
 	InternalAddress  string
@@ -164,6 +180,11 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 		TelegramAPI:      getenv(TelegramAPI),
 		WebhookURL:       getenv(WebhookURL),
 		WebhookSecret:    getenv(WebhookSecret),
+		SlackBotToken:    getenv(SlackBotToken),
+		SlackAppToken:    getenv(SlackAppToken),
+		SlackSecret:      getenv(SlackSecret),
+		SlackChannelID:   getenv(SlackChannelID),
+		SlackAPI:         getenv(SlackAPI),
 		InternalAddress:  getenv(InternalAddress),
 	}
 	if c.ListenAddress == "" {
@@ -177,6 +198,9 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 	}
 	if c.TelegramAPI == "" {
 		c.TelegramAPI = telegram.DefaultAPI
+	}
+	if c.SlackAPI == "" {
+		c.SlackAPI = slack.DefaultAPI
 	}
 
 	var problems []error
@@ -195,8 +219,8 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 		problems = append(problems, fmt.Errorf("%s is not set", DatabaseURL))
 	}
 	require(c.IngestToken, IngestToken, app.Ingest)
-	require(c.TelegramChatID, TelegramChatID, app.Engine)
-	require(c.TelegramBotToken, TelegramBotToken, app.Notifier)
+	require(c.TelegramChatID+c.SlackChannelID, TelegramChatID+" or "+SlackChannelID, app.Engine)
+	require(c.TelegramBotToken+c.SlackBotToken, TelegramBotToken+" or "+SlackBotToken, app.Notifier)
 	if c.IngestToken != "" && len(c.IngestToken) < minTokenLength {
 		problems = append(problems, fmt.Errorf("%s must have at least %d characters", IngestToken, minTokenLength))
 	}
@@ -234,8 +258,10 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 			problems = append(problems, fmt.Errorf("%s must be a number from 1 to %d", EventRetention, maxRetention))
 		}
 	}
-	if u, err := url.Parse(c.TelegramAPI); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
-		problems = append(problems, fmt.Errorf("%s is not an http or https URL", TelegramAPI))
+	for name, address := range map[string]string{TelegramAPI: c.TelegramAPI, SlackAPI: c.SlackAPI} {
+		if u, err := url.Parse(address); err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
+			problems = append(problems, fmt.Errorf("%s is not an http or https URL", name))
+		}
 	}
 	if c.BreakGlassToken == "" {
 		c.BreakGlassToken = c.TelegramBotToken
@@ -250,6 +276,7 @@ func Load(getenv func(string) string, roles []app.Role) (Config, error) {
 		problems = append(problems, fmt.Errorf("%s: %w", OutboundPrivate, err))
 	}
 	problems = append(problems, checkWebhook(c)...)
+	problems = append(problems, checkSlack(c, slices.Contains(roles, app.API))...)
 	var wrong []error
 	c.SMTP, wrong = loadSMTP(getenv)
 	problems = append(problems, wrong...)
@@ -301,6 +328,36 @@ func checkWebhook(c Config) (problems []error) {
 	}
 	if u, err := url.Parse(c.WebhookURL); err != nil || u.Scheme != "https" || u.Host == "" || !strings.HasSuffix(u.Path, chat.WebhookPath) {
 		problems = append(problems, fmt.Errorf("%s must be an https URL that ends in %s", WebhookURL, chat.WebhookPath))
+	}
+	return problems
+}
+
+var slackID = regexp.MustCompile(`^[CGDUW][A-Z0-9]{1,63}$`)
+
+// checkSlack finds tokens in the wrong place, and an app that could not hear
+// anybody.
+func checkSlack(c Config, api bool) (problems []error) {
+	wrong := func(format string, names ...any) { problems = append(problems, fmt.Errorf(format, names...)) }
+	if c.SlackBotToken == "" {
+		if c.SlackAppToken+c.SlackSecret+c.SlackChannelID != "" {
+			wrong("%s, %s and %s need %s", SlackAppToken, SlackSecret, SlackChannelID, SlackBotToken)
+		}
+		return problems
+	}
+	if !strings.HasPrefix(c.SlackBotToken, "xoxb-") {
+		wrong("%s must be a token that begins with xoxb-", SlackBotToken)
+	}
+	if c.SlackAppToken != "" && !strings.HasPrefix(c.SlackAppToken, "xapp-") {
+		wrong("%s must be a token that begins with xapp-", SlackAppToken)
+	}
+	switch {
+	case c.SlackAppToken != "" && c.SlackSecret != "":
+		wrong("set either %s, for Socket Mode, or %s, for requests over HTTP", SlackAppToken, SlackSecret)
+	case api && c.SlackAppToken == "" && c.SlackSecret == "":
+		wrong("the role api needs %s or %s to hear what people do in Slack", SlackAppToken, SlackSecret)
+	}
+	if c.SlackChannelID != "" && !slackID.MatchString(c.SlackChannelID) {
+		wrong("%s must be the ID of a channel, such as C0123ABCD, and not its name", SlackChannelID)
 	}
 	return problems
 }

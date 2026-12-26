@@ -40,7 +40,7 @@ func TestMain(m *testing.M) {
 		main()
 		return
 	}
-	dbtest.Secrets = []string{ingestToken, botToken, masterKey, strings.Repeat("\x5a", 32), webhookSecret} // the key as text and as bytes
+	dbtest.Secrets = []string{ingestToken, botToken, slackBotToken, slackAppToken, slackSecret, masterKey, strings.Repeat("\x5a", 32), webhookSecret} // the key as text and as bytes
 	os.Exit(m.Run())
 }
 
@@ -420,7 +420,9 @@ func TestEveryDocumentedMetricIsServed(t *testing.T) {
 	}
 
 	fake, telegramURL := startTelegram(t)
-	s := startServer(t, dbtest.New(t), telegramURL, "ingest,engine,notifier,api")
+	_, slackURL := startSlack(t)
+	s := startServer(t, dbtest.New(t), telegramURL, "ingest,engine,notifier,api",
+		config.SlackBotToken+"="+slackBotToken, config.SlackAppToken+"="+slackAppToken, config.SlackAPI+"="+slackURL)
 	s.sendAlert(t, `{"title":"Disk full"}`)
 	waitForMessages(t, fake, 1)
 	var body string

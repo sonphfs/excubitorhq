@@ -56,6 +56,7 @@ var examples = map[string]example{
 	"changePassword":         {body: `{"current_password": "` + password + `", "new_password": "` + password + `"}`},
 	"createApiToken":         {body: `{"name": "Script"}`, makes: "api_token_id"},
 	"createServiceToken":     {body: `{"name": "Deployment", "role": "admin", "scope": "read"}`, makes: "service_token_id"},
+	"createSlackLinkCode":    {},
 	"createTelegramLinkCode": {},
 	"createTeam":             {body: `{"name": "Core"}`, makes: "team_id"},
 	"updateTeam":             {body: `{"shared_chat_channel_id": "{chat_channel_id}"}`},

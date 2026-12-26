@@ -14,12 +14,13 @@ type Channel string
 // The values of the label channel.
 const (
 	ChannelTelegram Channel = "telegram"
+	ChannelSlack    Channel = "slack"
 	ChannelEmail    Channel = "email" // copies of pages only
 )
 
 // channels are those that this version can send through. Their counters exist
 // from the start.
-var channels = []Channel{ChannelTelegram, ChannelEmail}
+var channels = []Channel{ChannelTelegram, ChannelSlack, ChannelEmail}
 
 // SendResult is how a provider answered. The values are those of
 // notify.Outcome.

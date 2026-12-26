@@ -24,6 +24,7 @@ type Metrics struct {
 	partitionMissing, partitionsOverdue prometheus.Gauge
 	chatRefused                         *prometheus.CounterVec
 	chatLease, breakGlass               prometheus.Gauge
+	slackConnected                      prometheus.Gauge
 	poolAcquire                         *prometheus.HistogramVec
 
 	queues       *queueCollector
@@ -72,6 +73,10 @@ func NewMetrics() *Metrics {
 		Name: "excubitor_break_glass_configured",
 		Help: "1 if this process can tell somebody that paging is down because the database cannot be used, otherwise 0.",
 	})
+	m.slackConnected = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: "excubitor_chat_slack_connected",
+		Help: "1 while this process has a Socket Mode connection to Slack, otherwise 0.",
+	})
 	m.poolAcquire = prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "excubitor_db_pool_acquire_duration_seconds",
 		Help:    "Time that a caller has waited for a connection of the pool of its role, also if it got none.",
@@ -109,13 +114,19 @@ func (m *Metrics) ChatRefusals() func(reason string) {
 // ChatLease returns the function that records whether this process reads the
 // updates of the bot. The metric exists from the first call on: with a webhook
 // there is no lease.
-func (m *Metrics) ChatLease() func(held bool) {
-	_ = m.registry.Register(m.chatLease) // an error means that it is there
-	return func(held bool) {
-		if held {
-			m.chatLease.Set(1)
+func (m *Metrics) ChatLease() func(held bool) { return m.yesOrNo(m.chatLease) }
+
+// SlackConnected returns the function that records whether this process hears
+// what people do in Slack. As with ChatLease, only Socket Mode has the metric.
+func (m *Metrics) SlackConnected() func(connected bool) { return m.yesOrNo(m.slackConnected) }
+
+func (m *Metrics) yesOrNo(gauge prometheus.Gauge) func(bool) {
+	_ = m.registry.Register(gauge) // an error means that it is there
+	return func(yes bool) {
+		if yes {
+			gauge.Set(1)
 		} else {
-			m.chatLease.Set(0)
+			gauge.Set(0)
 		}
 	}
 }

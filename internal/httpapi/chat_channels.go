@@ -16,16 +16,25 @@ import (
 
 const maxChatTitle = 100
 
-// telegramChat is what the Bot API calls a chat.
-var telegramChat = regexp.MustCompile(`^-?[1-9][0-9]{0,18}$`)
+// How the providers call a chat.
+var (
+	telegramChat = regexp.MustCompile(`^-?[1-9][0-9]{0,18}$`)
+	slackChat    = regexp.MustCompile(`^[CG][A-Z0-9]{1,19}$`)
+)
 
 // chat checks which chat a chat channel stands for.
 func (f *fields) chat(providerPointer, provider, chatPointer, chat string) {
-	if provider != string(gen.ChatChannelProviderTelegram) {
-		f.add(providerPointer, "must be telegram")
-	}
-	if !telegramChat.MatchString(chat) {
-		f.add(chatPointer, "must have at most 19 digits, with a leading minus for a group")
+	switch gen.ChatChannelProvider(provider) {
+	case gen.ChatChannelProviderTelegram:
+		if !telegramChat.MatchString(chat) {
+			f.add(chatPointer, "must have at most 19 digits, with a leading minus for a group")
+		}
+	case gen.ChatChannelProviderSlack:
+		if !slackChat.MatchString(chat) {
+			f.add(chatPointer, "must be the ID of a channel, such as C0123ABCD, and not its name")
+		}
+	default:
+		f.add(providerPointer, "must be telegram or slack")
 	}
 }
 

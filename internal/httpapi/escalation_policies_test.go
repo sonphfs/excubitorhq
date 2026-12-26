@@ -46,6 +46,17 @@ func TestChatChannelFromCreationToDeletion(t *testing.T) {
 	for _, bad := range []string{"", "x", "+42", "0", "4 2", "-", "42\n", strings.Repeat("1", 20)} {
 		same(t, "chat "+bad, pointers(createChat(t, ann, bad).ApplicationproblemJSON422), "/external_chat_id")
 	}
+	slack := func(id string) *apiclient.CreateChatChannelResponse {
+		return must(ann.CreateChatChannelWithResponse(ctx, nil, apiclient.ChatChannelCreate{Provider: "slack", ExternalChatId: id, Title: "Slack"}))
+	}
+	if other := slack("C0123ABCD"); other.JSON201 == nil || other.JSON201.Provider != "slack" {
+		t.Errorf("a channel of Slack: %d %s", other.StatusCode(), other.Body)
+	} else if deleted := must(ann.DeleteChatChannelWithResponse(ctx, other.JSON201.Id)); deleted.StatusCode() != 204 {
+		t.Errorf("deletion: %d %s", deleted.StatusCode(), deleted.Body)
+	}
+	for _, bad := range []string{"", "#alerts", "alerts", "42", "c0123", "U0123ABCD", "C0123ABCD\n"} {
+		same(t, "channel "+bad, pointers(slack(bad).ApplicationproblemJSON422), "/external_chat_id")
+	}
 	same(t, "an unknown provider", pointers(must(ann.CreateChatChannelWithResponse(ctx, nil, apiclient.ChatChannelCreate{Provider: "fax", ExternalChatId: "1", Title: "x"})).ApplicationproblemJSON422), "/provider")
 
 	f.clock.Advance(time.Hour)

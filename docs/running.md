@@ -1,6 +1,6 @@
 # Run the server
 
-> **Early development version.** Without further setup, every new alert, and its end, becomes one Telegram message to one fixed chat. Teams, schedules and escalation policies can be created through the REST API. People who have linked their Telegram account can be paged, and can acknowledge, snooze and resolve an alert with the buttons below its message. This has been tested against a fake Telegram only. Do not rely on it to wake anyone.
+> **Early development version.** Without further setup, every new alert, and its end, becomes one message to one fixed chat in Telegram or Slack. Teams, schedules and escalation policies can be created through the REST API. People who have linked their Telegram or Slack account can be paged, and can acknowledge, snooze and resolve an alert with the buttons below its message. This has been tested against a fake Telegram and a fake Slack only. Do not rely on it to wake anyone.
 
 To set up a server, with Docker Compose or as a service of systemd, follow [Install Excubitor](install.md). This page is the reference for the settings and for what the server does.
 
@@ -22,8 +22,8 @@ The server reads environment variables. `excubitor serve -h` lists them too.
 | `EXCUBITOR_INGEST_DAILY_BYTES` | role `ingest` | How many bytes in the database the alerts of each integration may use on a UTC day. Default `1073741824` (1 GiB), at least 4 times `EXCUBITOR_INGEST_MAX_BODY_BYTES`, or `0` for no limit. See [Limits](#limits-for-alert-sources) |
 | `EXCUBITOR_TRUSTED_PROXIES` | roles `ingest`, `api` | Networks and addresses of proxies in front of the server, such as `127.0.0.1,10.1.0.0/16`. The server believes their `X-Forwarded-For`, and nobody else's. Default: none |
 | `EXCUBITOR_EVENT_RETENTION_DAYS` | role `engine` | How many days received payloads are kept, from 1 to 3650. Default `90`. The server deletes older ones for good, a whole UTC day at a time. Alert groups and their log stay. Give every replica the same value: the smallest one decides |
-| `EXCUBITOR_TELEGRAM_BOT_TOKEN` | role `notifier` | Token of your bot. The role `api` runs without it, but then nobody can link a Telegram account |
-| `EXCUBITOR_TELEGRAM_CHAT_ID` | role `engine` | The chat for every alert of an integration without an escalation policy, and for the notices of a team without a shared channel |
+| `EXCUBITOR_TELEGRAM_BOT_TOKEN` | role `notifier`, unless it has Slack | Token of your bot. The role `api` runs without it, but then nobody can link a Telegram account |
+| `EXCUBITOR_TELEGRAM_CHAT_ID` | role `engine`, unless it has a Slack channel | The chat for every alert of an integration without an escalation policy, and for the notices of a team without a shared channel |
 | `EXCUBITOR_LISTEN_ADDRESS` | role `ingest` | Default `:8080` |
 | `EXCUBITOR_API_ADDRESS` | role `api` | Listener of the REST API. Default `127.0.0.1:8082`, so only the machine itself reaches it |
 | `EXCUBITOR_TELEGRAM_API_URL` | roles `notifier`, `api` | Default `https://api.telegram.org`. Tests point it at the fake Telegram ([testing.md](testing.md)) |
@@ -31,6 +31,11 @@ The server reads environment variables. `excubitor serve -h` lists them too.
 | `EXCUBITOR_TELEGRAM_WEBHOOK_SECRET` | role `api` | The secret of the webhook |
 | `EXCUBITOR_BREAK_GLASS_CHAT_ID` | every process | A Telegram chat that hears of it [when paging is down](#hear-of-it-when-paging-is-down). Without it only the log does |
 | `EXCUBITOR_BREAK_GLASS_BOT_TOKEN` | every process | Token of another bot for that chat. Default: the one in `EXCUBITOR_TELEGRAM_BOT_TOKEN` |
+| `EXCUBITOR_SLACK_BOT_TOKEN` | roles `notifier`, `api` | Turns on [Slack](#use-slack), beside Telegram or in its place |
+| `EXCUBITOR_SLACK_APP_TOKEN` | role `api` | Token for Socket Mode |
+| `EXCUBITOR_SLACK_SIGNING_SECRET` | role `api` | Signing secret for requests over HTTP, in place of Socket Mode |
+| `EXCUBITOR_SLACK_CHANNEL_ID` | role `engine` | Does in Slack what `EXCUBITOR_TELEGRAM_CHAT_ID` does. If both are set, Telegram is used |
+| `EXCUBITOR_SLACK_API_URL` | roles `notifier`, `api` | Default `https://slack.com/api/`. Tests point it at the fake Slack |
 | `EXCUBITOR_OUTBOUND_PRIVATE_NETWORKS` | roles `notifier`, `api` | Private networks that the server may send requests to, such as `10.1.0.0/16,192.168.7.9`. Default: none. See [below](#requests-to-other-machines) |
 | `EXCUBITOR_SMTP_ADDRESS` | roles `engine`, `notifier` | Host and port of a mail server. Without it there is no email. See [below](#copies-by-email) for this and the next six |
 | `EXCUBITOR_SMTP_SECURITY` | role `notifier` | `starttls` (default), `tls` or `none` |
@@ -179,6 +184,25 @@ EXCUBITOR_TELEGRAM_WEBHOOK_SECRET=<output of: openssl rand -hex 32>
 - The server registers the webhook when it starts. If Telegram refuses, the server logs an error and tries again.
 - To go back, unset both, and delete the webhook once: `curl https://api.telegram.org/bot<token>/deleteWebhook`. Until then the log says `Conflict`.
 
+## Use Slack
+
+Slack works beside Telegram or alone. A person who has linked both is paged in both.
+
+1. Create an app in your workspace at `https://api.slack.com/apps`. Under "OAuth & Permissions" give its bot the scopes `chat:write` and `commands`, then install it. The token that begins with `xoxb-` is `EXCUBITOR_SLACK_BOT_TOKEN`.
+2. Choose how the server hears what people do. Set one of the two, on every process with the role `api`:
+   - **Socket Mode** needs no public address. Turn it on in the app, and make an app-level token with the scope `connections:write`. It begins with `xapp-` and is `EXCUBITOR_SLACK_APP_TOKEN`.
+   - **HTTP:** set `EXCUBITOR_SLACK_SIGNING_SECRET` to the signing secret of the app. Slack has to reach `/slack/webhook` at `EXCUBITOR_API_ADDRESS` through your proxy with TLS. A request with a wrong signature, or one older than 5 minutes, gets `401`.
+3. Add the slash command `/excubitor` and turn on "Interactivity". For HTTP both need the address `https://<your server>/slack/webhook`.
+4. Set `EXCUBITOR_SLACK_CHANNEL_ID` to the ID of a channel, such as `C0123ABCD`, and invite the app to it. Do the same for the channel of each team.
+
+To get pages there, a person signs in, asks for a code with `POST /v1/slack_link_codes`, and sends the `command` of the answer in any channel of Slack. Nobody else sees it. `/excubitor unlink` ends the link.
+
+- `/excubitor override Primary 2h` puts the sender on call in the schedule Primary from now on, as in Telegram.
+- The bot, the buttons and the texts are listed in [ChatOps actions](specs/chatops.md).
+- One installation serves one workspace.
+- To run without Telegram under Docker Compose, delete the two lines `EXCUBITOR_TELEGRAM_...` in `compose.yaml` too: they stop Compose when they are empty.
+- In Socket Mode every process with the role `api` has a connection, and `excubitor_chat_slack_connected` shows it.
+
 ## Copies by email
 
 If a mail server is set, every page of a person also goes to their verified email addresses. Give the settings to every process with the role `engine` or `notifier`:
@@ -205,7 +229,7 @@ To see whether a page reaches a person, run this with the same environment as th
 excubitor test-page -email ann@example.com -channel telegram
 ```
 
-It sends one message to each Telegram account that the person has linked, or with `-channel email` to each verified address. It makes no alert, and it works while no server runs, because it sends by itself. If the person has no such account or address, or the provider refuses the message, the command says so and ends with exit code 1.
+It sends one message to each Telegram account that the person has linked, with `-channel slack` to each Slack account, or with `-channel email` to each verified address. It makes no alert, and it works while no server runs, because it sends by itself. If the person has no such account or address, or the provider refuses the message, the command says so and ends with exit code 1.
 
 The table `notification_attempt` has a row for every try to send a message, with `is_test` for a test page. Nobody can change or delete the rows, and nothing removes old ones yet:
 

@@ -841,6 +841,43 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
+  /slack_link_codes:
+    post:
+      tags: [users]
+      operationId: createSlackLinkCode
+      x-permission: signed_in
+      summary: Get a code that links your Slack account
+      description: |
+        Whoever sends the code to the Slack app of the server gets your pages
+        and can act for you, so do not share it. It works once, for 15 minutes,
+        and until you ask for another one. It needs a session: an API token
+        cannot link an account. Takes no `Idempotency-Key`: the server does
+        not store the code, so it could not repeat the answer.
+      security:
+        - sessionCookie: []
+      responses:
+        '201':
+          description: The new code. No other answer shows it again.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SlackLinkCode'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
   /teams/{team_id}/members:
     parameters:
       - $ref: '#/components/parameters/TeamId'
@@ -2736,6 +2773,18 @@ components:
         expires_at:
           type: string
           format: date-time
+    SlackLinkCode:
+      type: object
+      required: [code, command, expires_at]
+      properties:
+        code:
+          type: string
+        command:
+          type: string
+          description: Write this in any channel of Slack. Nobody else sees it.
+        expires_at:
+          type: string
+          format: date-time
     ApiTokenCreate:
       type: object
       required: [name]
@@ -3023,10 +3072,10 @@ components:
           format: uuid
         type:
           type: string
-          enum: [email, telegram]
+          enum: [email, telegram, slack]
         address:
           type: string
-          description: The email address. Absent for Telegram.
+          description: The email address. Absent for a chat account.
         verified_at:
           type: string
           format: date-time
@@ -3188,10 +3237,10 @@ components:
           format: uuid
         provider:
           type: string
-          enum: [telegram]
+          enum: [telegram, slack]
         external_chat_id:
           type: string
-          description: The identifier that the provider gives the chat. For Telegram digits, with a leading minus for a group.
+          description: The identifier that the provider gives the chat. For Telegram digits, with a leading minus for a group. For Slack the ID of the channel, such as C0123ABCD.
           maxLength: 20
         title:
           type: string
@@ -3211,10 +3260,10 @@ components:
       properties:
         provider:
           type: string
-          enum: [telegram]
+          enum: [telegram, slack]
         external_chat_id:
           type: string
-          description: The identifier that the provider gives the chat. For Telegram digits, with a leading minus for a group.
+          description: The identifier that the provider gives the chat. For Telegram digits, with a leading minus for a group. For Slack the ID of the channel, such as C0123ABCD.
           maxLength: 20
         title:
           type: string
@@ -4151,10 +4200,10 @@ components:
       properties:
         provider:
           type: string
-          enum: [telegram]
+          enum: [telegram, slack]
         chat_id:
           type: string
-          description: For Telegram digits, with a leading minus for a group.
+          description: For Telegram digits, with a leading minus for a group. For Slack the ID of the channel, such as C0123ABCD.
           maxLength: 20
         title:
           type: string

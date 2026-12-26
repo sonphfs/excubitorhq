@@ -48,8 +48,8 @@ type Caller struct {
 // id identifies the caller within the organization.
 func (c Caller) id() string { return cmp.Or(c.UserID, c.apiToken) }
 
-// Config holds what the API needs. Every field except Audit, Telegram and
-// Proxies is required.
+// Config holds what the API needs. Every field except Audit, Proxies and those
+// of the channels is required.
 type Config struct {
 	Store  *store.Store
 	Clock  clock.Clock
@@ -64,6 +64,7 @@ type Config struct {
 	Telegram Bot
 	// Proxies say truly where a request comes from.
 	Proxies clientip.Proxies
+	Slack   bool // the server has an app
 }
 
 type api struct {

@@ -23,6 +23,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/httpapi"
 	"github.com/sonphfs/excubitorhq/internal/notify"
 	"github.com/sonphfs/excubitorhq/internal/notify/email"
+	"github.com/sonphfs/excubitorhq/internal/notify/slack"
 	"github.com/sonphfs/excubitorhq/internal/notify/telegram"
 	"github.com/sonphfs/excubitorhq/internal/platform/db"
 	"github.com/sonphfs/excubitorhq/internal/platform/obs"
@@ -109,43 +110,46 @@ func role(name app.Role, c config.Config, upgrade *autoMigrate, status *app.Stat
 			return serveIngest(ctx, door, c, s, dbClock, status, metrics.Ingest(), logger.With("component", "ingest"))
 		case app.API:
 			api := httpapi.Config{Store: s, Clock: dbClock, Logger: logger.With("component", "api"), Audit: audit, Authenticate: httpapi.Authenticate(s, dbClock), Proxies: c.TrustedProxies}
-			if c.TelegramBotToken == "" {
-				api.Logger.Warn("nobody can link a Telegram account: " + config.TelegramBotToken + " is not set")
-				return serveAPI(ctx, door, httpapi.New(api), dbClock, status, api.Logger)
+			bot := chat.Bot{OrganizationID: store.Default.OrganizationID, Clock: dbClock, Logger: logger.With("component", "chat"), Refused: metrics.ChatRefusals()}
+			mux := http.NewServeMux()
+			work := []app.RunFunc{func(ctx context.Context) error {
+				return serveAPI(ctx, door, mux, dbClock, status, api.Logger)
+			}}
+			if c.TelegramBotToken == "" && c.SlackBotToken == "" {
+				api.Logger.Warn("nobody can link a chat account: neither " + config.TelegramBotToken + " nor " + config.SlackBotToken + " is set")
 			}
-			channel := telegram.New(c.TelegramAPI, c.TelegramBotToken, c.Outbound)
-			api.Telegram = channel
-			chatLogger := logger.With("component", "chat")
-			handle := chat.ForTelegram(chat.Bot{OrganizationID: store.Default.OrganizationID, Clock: dbClock, Logger: chatLogger, Refused: metrics.ChatRefusals()}, channel)
-			handler, updates := httpapi.New(api), app.RunFunc(nil)
-			if c.WebhookURL == "" {
-				updates = (&chat.Poller{
-					Source: channel, Store: s, Clock: dbClock, Logger: chatLogger,
-					OrganizationID: store.Default.OrganizationID, BotID: telegram.BotID(c.TelegramBotToken), Handle: handle,
-					Held: metrics.ChatLease(),
-				}).Run
-			} else {
-				webhook := &chat.Webhook{
-					Bot: channel, Address: c.WebhookURL, Secret: c.WebhookSecret, Store: s, Clock: dbClock, Logger: chatLogger,
-					OrganizationID: store.Default.OrganizationID, BotID: telegram.BotID(c.TelegramBotToken), Handle: handle,
+			if c.TelegramBotToken != "" {
+				channel := telegram.New(c.TelegramAPI, c.TelegramBotToken, c.Outbound)
+				api.Telegram = channel
+				work = append(work, telegramUpdates(c, channel, s, bot, metrics, mux))
+			}
+			if c.SlackBotToken != "" {
+				api.Slack = true
+				receiver := &chat.Slack{
+					API: slack.New(c.SlackAPI, c.SlackBotToken, c.SlackAppToken, c.Outbound),
+					Bot: bot, Store: s, Clock: dbClock, Logger: bot.Logger, SigningSecret: c.SlackSecret,
 				}
-				updates = webhook.Run
-				mux := http.NewServeMux()
-				mux.Handle("POST "+chat.WebhookPath, webhook)
-				mux.Handle("/", handler)
-				handler = mux
+				if c.SlackAppToken != "" {
+					receiver.Connected = metrics.SlackConnected()
+					work = append(work, receiver.Run)
+				} else {
+					mux.Handle("POST "+chat.SlackPath, receiver)
+				}
 			}
-			return app.Together(ctx, updates, func(ctx context.Context) error {
-				return serveAPI(ctx, door, handler, dbClock, status, api.Logger)
-			})
+			mux.Handle("/", httpapi.New(api))
+			return app.Together(ctx, work...)
 		case app.Engine:
 			defer watchQueue(metrics, obs.Inbox, s.InboxBacklog, dbClock, logger.With("component", "inbox"))()
 			defer watchQueue(metrics, obs.Timers, s.TimerBacklog, dbClock, logger.With("component", "timer"))()
 			s.ReportCreated(func(channel string, count int) { metrics.Engine().NotificationsCreated(obs.Channel(channel), count) })
+			channel, chatID := string(obs.ChannelTelegram), c.TelegramChatID
+			if chatID == "" {
+				channel, chatID = string(obs.ChannelSlack), c.SlackChannelID
+			}
 			return (&engine.Engine{
 				Metrics: metrics.Engine(),
 				Inbox:   s, Timers: s, Clock: dbClock, Logger: logger.With("component", "inbox"), Status: status, OrganizationID: store.Default.OrganizationID,
-				ChatID: c.TelegramChatID, EmailCopies: c.SMTP.Address != "", RecordShifts: s.RecordShifts, Hints: hints(db.InboxChannel),
+				Channel: channel, ChatID: chatID, EmailCopies: c.SMTP.Address != "", RecordShifts: s.RecordShifts, Hints: hints(db.InboxChannel),
 				MaintainPartitions: func(ctx context.Context, now time.Time) error {
 					state, err := db.MaintainPartitions(ctx, pool, now, c.EventRetention)
 					reportPartitions(state, metrics, logger.With("component", "inbox"))
@@ -172,7 +176,16 @@ func role(name app.Role, c config.Config, upgrade *autoMigrate, status *app.Stat
 					}
 				})
 			}
-			channels := map[string]notify.Channel{"telegram": guarded(obs.ChannelTelegram, notify.Limited(observed(obs.ChannelTelegram, telegram.New(c.TelegramAPI, c.TelegramBotToken, c.Outbound)), dbClock, telegram.Limit))}
+			// People may still have accounts on a channel that was taken away.
+			channels, paces := map[string]notify.Channel{"telegram": nil, "slack": nil, "email": nil}, map[string]func(string) notify.Pace{}
+			if c.TelegramBotToken != "" {
+				channels["telegram"] = guarded(obs.ChannelTelegram, notify.Limited(observed(obs.ChannelTelegram, telegram.New(c.TelegramAPI, c.TelegramBotToken, c.Outbound)), dbClock, telegram.Limit))
+				paces["telegram"] = telegram.Pace
+			}
+			if c.SlackBotToken != "" {
+				channels["slack"] = guarded(obs.ChannelSlack, notify.Limited(observed(obs.ChannelSlack, slack.New(c.SlackAPI, c.SlackBotToken, "", c.Outbound)), dbClock, slack.Limit))
+				paces["slack"] = slack.Pace
+			}
 			if c.SMTP.Address != "" {
 				channels["email"] = guarded(obs.ChannelEmail, observed(obs.ChannelEmail, email.New(c.SMTP, dbClock)))
 			}
@@ -180,13 +193,31 @@ func role(name app.Role, c config.Config, upgrade *autoMigrate, status *app.Stat
 				Metrics: metrics.Notifier(),
 				Outbox:  s, Clock: dbClock, Logger: logger.With("component", "notifier"), Status: status, OrganizationID: store.Default.OrganizationID,
 				Channels: channels,
-				Paces:    map[string]func(string) notify.Pace{"telegram": telegram.Pace},
+				Paces:    paces,
 				Hints:    hints(db.OutboxChannel),
 			}).Run(ctx)
 		default:
 			return fmt.Errorf("the role %s has no work", name)
 		}
 	}
+}
+
+// telegramUpdates returns the work of reading what people do in Telegram. With
+// a webhook it also adds that to mux.
+func telegramUpdates(c config.Config, channel *telegram.Channel, s *store.Store, bot chat.Bot, metrics *obs.Metrics, mux *http.ServeMux) app.RunFunc {
+	id, handle := telegram.BotID(c.TelegramBotToken), chat.ForTelegram(bot, channel)
+	if c.WebhookURL == "" {
+		return (&chat.Poller{
+			Source: channel, Store: s, Clock: bot.Clock, Logger: bot.Logger, OrganizationID: bot.OrganizationID, BotID: id, Handle: handle,
+			Held: metrics.ChatLease(),
+		}).Run
+	}
+	webhook := &chat.Webhook{
+		Bot: channel, Address: c.WebhookURL, Secret: c.WebhookSecret, Store: s, Clock: bot.Clock, Logger: bot.Logger,
+		OrganizationID: bot.OrganizationID, BotID: id, Handle: handle,
+	}
+	mux.Handle("POST "+chat.WebhookPath, webhook)
+	return webhook.Run
 }
 
 // watchQueue lets each scrape of the metrics read a queue until stop is
