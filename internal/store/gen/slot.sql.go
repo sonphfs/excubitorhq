@@ -135,14 +135,15 @@ func (q *Queries) TakeSlotForEdit(ctx context.Context, arg TakeSlotForEditParams
 
 const takeSlots = `-- name: TakeSlots :many
 WITH waiting AS (
-    SELECT p.channel, p.recipient, min(p.next_attempt_at) AS since
+    SELECT p.channel, p.recipient, min(p.next_attempt_at) AS since,
+        bool_or(p.escalation_run_id IS NOT NULL AND p.alert_group_id IS NOT NULL) AS has_page
     FROM notification AS p
     LEFT JOIN send_slot AS q ON q.organization_id = p.organization_id AND q.channel = p.channel AND q.recipient = p.recipient
     WHERE p.organization_id = $1 AND p.channel = $5
       AND (p.status = 'pending' AND p.next_attempt_at <= $2 OR p.status = 'sending' AND p.lease_expires_at <= $2)
       AND (q.free_at IS NULL OR q.free_at <= $2)
     GROUP BY p.channel, p.recipient
-    ORDER BY since, p.channel, p.recipient
+    ORDER BY has_page DESC, since, p.channel, p.recipient
     LIMIT $3
 )
 INSERT INTO send_slot AS o (organization_id, channel, recipient, free_at, paced_until)
@@ -167,7 +168,7 @@ type TakeSlotsRow struct {
 // Takes the slots of chats of a channel with a message that is due at $2, and
 // holds them until $4. A lease that ran out counts as due (ADR-0006). Of two processes
 // that want the same slot, the second waits for the first and then finds it
-// taken.
+// taken. Chats with a page of an escalation go first (EXC-358).
 func (q *Queries) TakeSlots(ctx context.Context, arg TakeSlotsParams) ([]TakeSlotsRow, error) {
 	rows, err := q.db.Query(ctx, takeSlots,
 		arg.OrganizationID,

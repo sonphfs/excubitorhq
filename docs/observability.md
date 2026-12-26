@@ -193,7 +193,7 @@ This is the first table of hot path metrics. Task EXC-267 implemented every row,
 | --- | --- | --- | --- | --- |
 | `excubitor_outbox_notifications_created_total` | counter | `channel` | `notification` rows created by the engine: pages, notices and messages without a policy | |
 | `excubitor_outbox_rows` | gauge | `state` | `notification` rows in `pending` and in `sending` | |
-| `excubitor_outbox_oldest_pending_age_seconds` | gauge | none | Age of the oldest `pending` notification since it was created, also while it waits for its next try; 0 when none. One of the two symptoms operators are paged on. EXC-358 adds priority handling on top of it in M1b | |
+| `excubitor_outbox_oldest_pending_age_seconds` | gauge | none | Age of the oldest `pending` notification since it was created, also while it waits for its next try; 0 when none. One of the two symptoms operators are paged on. It counts messages of every priority: pages go first, so in a storm it can grow while they arrive in time (EXC-358) | |
 | `excubitor_notification_first_attempt_delay_seconds` | histogram | `channel` | SLI 2, as defined above | `hot_path` |
 | `excubitor_notification_accepted_delay_seconds` | histogram | none | SLI 4, as defined above: time from `received_at` to the first acceptance by any channel | `hot_path` |
 | `excubitor_notifier_lease_expired_total` | counter | none | `sending` rows claimed again because their lease expired (D34, ADR-0006). Each one is a possible duplicate send | |
