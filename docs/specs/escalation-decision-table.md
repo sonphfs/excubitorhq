@@ -145,6 +145,6 @@ A new escalation run (rows E24, E25, E31) has a new value in part 2 of the key, 
 | Edges between acknowledged and snoozed | None | EXC-266 approval |
 | A firing, unclaimed group has no next timer, while EXC-384 requires the property "never stuck in a state with no next timer" | The property treats unclaimed as a defined end of the run. The alternative is a periodic reminder in the shared channel | EXC-384 |
 | End state of a `pending` notification that is not sent because the group left firing | Either `failed` with a reason that creates no fallback, or a separate state. ADR-0006 names only four states | The transition table required by ADR-0008 (EXC-094) |
-| A team with no shared channel | Rejected when the configuration is saved, see the [YAML configuration specification](yaml-config.md) | EXC-240 approval |
+| A team with no shared channel | Accepted. The chat in the settings of the server gets its notices, see the [YAML configuration specification](yaml-config.md) | EXC-240 approval |
 | The shared channel cannot be reached | The notice is retried like any notification; the failure appears in the send log and in a metric; escalation is not changed | EXC-266 approval |
 | Whether a reopened group (E31) pages again | Yes, through a new run | EXC-266 approval |
