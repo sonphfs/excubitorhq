@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"alerts\":[{\"status\":\"resolved\",\"els\":{\"alertname\":\"DiskAlmostFull\",\"cluster\":\"eu-1\",\"instance\":\"\",\"\":\"\",\"\":\"\"},\"nnotations\":{\"runbook_url\"")

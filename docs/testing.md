@@ -12,6 +12,7 @@ Related documents: the QA decisions and the 13 gates come from [implementation-a
 - [Test pyramid](#test-pyramid)
 - [How to run the tests](#how-to-run-the-tests)
 - [Test infrastructure](#test-infrastructure)
+- [Fuzzing](#fuzzing)
 - [Property tests for schedules](#property-tests-for-schedules)
 - [Importer tests](#importer-tests)
 - [Security tests](#security-tests)
@@ -184,6 +185,22 @@ Then the test restarts one server after the other (EXC-412), while 200 requests 
 
 The check "No telemetry" runs step 2 for a minute on every pull request and for ten minutes every night. The test needs Linux and root, and uses the PostgreSQL of the machine through its socket.
 
+## Fuzzing
+
+A fuzz target gets inputs that a machine makes up, and checks what must be true for any input. Whoever has a token can send any payload, so each format has a target (EXC-392).
+
+| Target | What must be true |
+| --- | --- |
+| `FuzzGeneric`, `FuzzAlertmanager`, `FuzzGrafana` in `internal/expr` | The preset makes an alert that the database and the channels accept, or gives a reason. Nothing panics, the same payload gives the same alert, and the memory stays below 8 MiB plus 1,000 bytes for each byte of the payload |
+| `FuzzTooDeep` in `internal/app/ingest` | The check of the nesting depth agrees with a JSON parser |
+| `FuzzRead` in `internal/configfile` | A configuration file gives a result, or mistakes that have a place |
+
+- **Every test run** tries the inputs that are saved in `testdata/fuzz`, next to the target. This is quality gate 2 on a pull request.
+- **Every night** [fuzz.yml](../.github/workflows/fuzz.yml) fuzzes each target for an hour. It finds the targets by itself, so a new one needs only a function with a name that no other has. It keeps what it learned for the next night, and fails when a process uses more than 2 GiB of memory.
+- **A failure opens an issue** with the input and the command that repeats it, or adds a comment to the open issue of that target. The input goes into `testdata/fuzz` together with the fix.
+
+`make fuzz FUZZ=FuzzGrafana FUZZTIME=30s` fuzzes one target. Go stops at the first failure and writes the input to `testdata/fuzz`.
+
 ## Property tests for schedules
 
 "Returns the right person for 90 days" cannot be checked by a handful of examples, so the schedule calculator is tested against an independent oracle (implementation-analysis.md, section 6.4).
@@ -307,7 +324,7 @@ Gates 8 to 10 are design targets until measured. If the job with 1 vCPU and 512 
 | # | Measured by | Tasks | State on 2026-12-26 |
 | --- | --- | --- | --- |
 | 1 | [postgres.yml](../.github/workflows/postgres.yml), on every pull request and on `main` | EXC-063, EXC-380 | Runs |
-| 2 | Nightly fuzz job | EXC-392, EXC-393 | No test yet |
+| 2 | [fuzz.yml](../.github/workflows/fuzz.yml), every night; the saved inputs on every pull request ([Fuzzing](#fuzzing)) | EXC-392, EXC-393 | Runs for the webhook formats |
 | 3 | `make coverage` in [ci.yml](../.github/workflows/ci.yml), on every pull request and on `main`; for a release also against the tag of the previous one | EXC-396 | Runs |
 | 4 | Nightly job | EXC-388 | No nightly job. A smaller test runs on every pull request (`alpha_test.go`) |
 | 5 | Importer tests | EXC-345 | No importer yet |

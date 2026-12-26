@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"receiver\":\"hook\",\"status\":\"firing\",\"alerts\":[{\"status\":\"firing\",\"els\":{\"alertname\":\"DiskAlmostFull\",\"clus[er\":\"eu-1\",\"instance\"")

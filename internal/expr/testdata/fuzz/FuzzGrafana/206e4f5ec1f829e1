@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"\":\"\",\"\":\"\",\"\":{\"\":\"\",\"\":{\"\":\"\",\"\":\"\",\"\":\"\",\"\":\"\",\"\":{\"\":\"e.com/runbooks/latency\",\"summary\":\"p99 latency of checkout is above 2 seconds\"},\"startsAt\":\"2026-12-25T00:24:30Z\",\"endsAt\":\"0001-01-01T00:00:00Z\",\"generatorURL\":\"http://localhost:3000/alerting/grafana/highlatency/view?orgId=1\",\"fingerprint\":\"8b76c70d45c679a0\",\"silenceURL\":\"htut\\u/loc")
