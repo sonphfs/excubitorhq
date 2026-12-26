@@ -13,6 +13,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/app/config"
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/platform/obs"
+	"github.com/sonphfs/excubitorhq/migrations"
 )
 
 // runServe runs the chosen roles until the process is told to stop.
@@ -63,9 +64,10 @@ func runServe(ctx context.Context, args []string, getenv func(string) string, st
 		return exitFailure
 	}
 
+	upgrade := &autoMigrate{url: settings.DatabaseURL, files: migrations.FS, logger: mainLog}
 	roles := make(map[app.Role]app.RunFunc, len(names))
 	for _, name := range names {
-		roles[name] = role(name, settings, health.Role(name), metrics, logger.With("role", string(name)))
+		roles[name] = role(name, settings, upgrade, health.Role(name), metrics, logger.With("role", string(name)))
 	}
 	err = app.Supervisor{Clock: clock.NewSystem(), Logger: logger.With("component", "supervisor")}.Run(ctx, roles)
 	stopInternal() // last, so that /readyz answers while the roles finish

@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-24. The plan has no separate ADR task for this decision; the work is in tasks EXC-111 (M0), EXC-252, EXC-253 and EXC-271 (M1a) and EXC-411 (M1b). The `migrate` command and the first migration exist (EXC-111).
+Proposed, 2026-12-24. The plan has no separate ADR task for this decision; the work is in tasks EXC-111 (M0), EXC-252, EXC-253 and EXC-271 (M1a) and EXC-411 (M1b). The `migrate` command (EXC-111), its lock, the version check and the automatic run (EXC-252) exist.
 
 ## Context
 
@@ -26,12 +26,12 @@ River has its own migrations (`rivermigrate`) that must run alongside the projec
 ## Decision
 
 - **Tool.** goose, embedded in the binary, together with `rivermigrate`.
-- **Separate command.** Migrations run with an explicit `migrate` command. `serve` does not migrate.
-- **Auto-run only for single-process installations.** It is off whenever more than one process runs.
-- **Lock.** `migrate` takes an advisory lock, so two processes starting together migrate exactly once.
-- **Short `lock_timeout`.** A DDL statement fails fast instead of queueing ingest behind it.
+- **Separate command.** Migrations run with an explicit `migrate` command. `serve` does not migrate, except as the next point says.
+- **Auto-run only for single-process installations.** It is off by default, and `EXCUBITOR_AUTO_MIGRATE=true` turns it on for a process with all roles. It does nothing if another server is connected to the database.
+- **Lock.** `migrate` takes an advisory lock, so two processes starting together migrate exactly once. It asks for the lock once a second: a statement that waits would hold up `CREATE INDEX CONCURRENTLY`.
+- **Short `lock_timeout`.** A DDL statement fails fast instead of queueing ingest behind it. The limit is 2 seconds, less than the 5 seconds that a statement of ingest may take, so that an alert which waits meanwhile is still accepted.
 - **Expand and contract.** A release may add; removal comes in a later release. Binary N-1 must run correctly on schema N.
-- **Schema version check.** The binary refuses to start when the schema is too new or too old, with a clear message.
+- **Schema version check.** The binary refuses to start when the schema is too new or too old, with a clear message. Too old means that a migration of the binary is missing. Too new is not the same as newer, or binary N-1 could not run on schema N: the function `schema_oldest_version()` in the database returns the number of the newest migration that broke older binaries, and a binary without that migration refuses to start.
 - **DDL lint.** CI blocks a pull request with `DROP COLUMN` in the same release as its last use, or an index created without `CONCURRENTLY`. The lint tool is not yet chosen.
 
 Delivery by milestone: M0 has only a thin `migrate` command over goose (EXC-111). The lock, the version check and a minimal upgrade test land in M1a (EXC-252, EXC-271). The full upgrade test lands in M1b (EXC-411).
@@ -51,7 +51,7 @@ flowchart TD
     subgraph s["serve command"]
         s1(["serve starts"]) --> s2{"Schema version within the<br/>range this binary supports?"}
         s2 -->|"too old or too new"| s3(["Refuse to start<br/>with a clear message"])
-        s2 -->|"yes"| s4(["Serve. serve never migrates"])
+        s2 -->|"yes"| s4(["Serve"])
     end
     subgraph r["Rolling out release N"]
         r1["1. Expand: migrate to schema N.<br/>Additions only"] --> r2["2. Binary N-1 keeps running<br/>correctly on schema N"]

@@ -26,3 +26,17 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 	}
 	return len(result.Versions), nil
 }
+
+// Migrated returns whether the tables of River have every change that this
+// version of River needs.
+func Migrated(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
+	migrator, err := rivermigrate.New(riverpgxv5.New(pool), nil)
+	if err != nil {
+		return false, fmt.Errorf("read the River migrations: %w", err)
+	}
+	result, err := migrator.Validate(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("check the River migrations: %w", err)
+	}
+	return result.OK, nil
+}
