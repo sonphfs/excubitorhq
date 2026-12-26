@@ -36,7 +36,7 @@ The server reads environment variables. `excubitor serve -h` lists them too.
 | `EXCUBITOR_SMTP_PASSWORD_FILE` | role `notifier` | A file that holds the password, in place of the variable above |
 | `EXCUBITOR_SMTP_FROM` | role `notifier` | Address of the sender |
 | `EXCUBITOR_INSTALLATION_NAME` | role `notifier` | Name of this server in the last line of an email. Default: the domain of the sender |
-| `EXCUBITOR_INTERNAL_ADDRESS` | `serve` | Listener of `/healthz`, `/readyz` and `/metrics` ([observability.md](observability.md)). Default `127.0.0.1:9464`. It has no password: keep it private |
+| `EXCUBITOR_INTERNAL_ADDRESS` | `serve` | Listener of `/healthz`, `/readyz`, `/metrics` and `/debug/pprof/` ([observability.md](observability.md)). Default `127.0.0.1:9464`. It has no password: keep it private |
 | `EXCUBITOR_LOG_LEVEL` | `serve` | `debug`, `info` (default), `warn` or `error` |
 | `EXCUBITOR_LOG_FORMAT` | `serve` | `json` (default) or `text` |
 

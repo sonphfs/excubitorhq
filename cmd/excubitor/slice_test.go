@@ -362,10 +362,24 @@ func TestHealthAndMetricsAreInternal(t *testing.T) {
 		!strings.Contains(body, "excubitor_build_info{") || !strings.Contains(body, `pool="notifier"`) || !strings.Contains(body, "excubitor_ingest_requests_total{") {
 		t.Errorf("/metrics: status %d\n%s", status, body)
 	}
-	for _, path := range []string{"/metrics", "/healthz", "/readyz"} {
+	for path, want := range map[string]string{
+		"/debug/pprof/":                    "goroutine",
+		"/debug/pprof/goroutine?debug=1":   "goroutine profile: total ",
+		"/debug/pprof/heap":                "\x1f\x8b", // a compressed profile
+		"/debug/pprof/profile?seconds=1":   "\x1f\x8b",
+		"/debug/pprof/trace?seconds=0.1":   "go 1.",
+		"/debug/pprof/symbol":              "num_symbols: 1",
+		"/debug/pprof/cmdline":             "excubitor",
+		"/debug/pprof/a-profile-of-no-one": "Unknown profile",
+	} {
+		if _, body := get(t, "http://"+s.internal+path); !strings.Contains(body, want) {
+			t.Errorf("%s has no %q: %.200q", path, want, body)
+		}
+	}
+	for _, path := range []string{"/metrics", "/healthz", "/readyz", "/debug/pprof/", "/debug/pprof/heap", "/debug/pprof/cmdline", "/v1/../debug/pprof/", "//debug/pprof/heap"} {
 		for _, public := range []string{s.address, s.api} {
 			// The API asks who is there before it says that it has no such path.
-			if status, body := get(t, "http://"+public+path); status != http.StatusNotFound && status != http.StatusUnauthorized || strings.Contains(body, "excubitor_") {
+			if status, body := get(t, "http://"+public+path); status != http.StatusNotFound && status != http.StatusUnauthorized || strings.Contains(body, "excubitor_") || strings.Contains(body, "goroutine") {
 				t.Errorf("%s on a public listener: status %d\n%s", path, status, body)
 			}
 		}
@@ -628,4 +642,57 @@ func TestTelegramReachesTheWebhook(t *testing.T) {
 			t.Error("the server asks Telegram although there is a webhook")
 		}
 	}
+}
+
+// EXC-332: a token in a URL works until it is revoked, and not a request
+// longer, also in a process that did not hear about it.
+func TestARevokedURLStopsAtOnce(t *testing.T) {
+	t.Parallel()
+	_, telegramURL := startTelegram(t)
+	databaseURL := dbtest.New(t)
+	servers := []*server{
+		startServer(t, databaseURL, telegramURL, "ingest,engine,notifier,api"),
+		startServer(t, databaseURL, telegramURL, "ingest"),
+	}
+	s, org, now := store.New(dbtest.Open(t, databaseURL)), store.Default.OrganizationID, clock.NewSystem().Now()
+	admin, err := s.CreateUser(t.Context(), org, store.User{Email: "ann@example.com", Name: "Ann", Role: "admin", TimeZone: "UTC"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _, err := s.CreateAPIToken(t.Context(), org, admin.ID, "x", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, created, err := s.CreateToken(t.Context(), org, store.Default.ID, now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	do := func(method, url, authorization string) int {
+		t.Helper()
+		r, err := http.NewRequestWithContext(t.Context(), method, url, strings.NewReader(`{"title":"Disk is full"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Authorization", authorization)
+		answer, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer answer.Body.Close()
+		return answer.StatusCode
+	}
+	send := func(when string, want int) {
+		t.Helper()
+		for i, server := range servers {
+			if got := do(http.MethodPost, "http://"+server.address+ingest.Path+"generic/"+raw, ""); got != want {
+				t.Errorf("%s: server %d answers %d, want %d", when, i, got, want)
+			}
+		}
+	}
+	send("before", http.StatusAccepted)
+	revoke := "http://" + servers[0].api + "/v1/integrations/" + store.Default.ID + "/tokens/" + created.ID
+	if got := do(http.MethodDelete, revoke, "Bearer "+key); got != http.StatusNoContent {
+		t.Fatalf("the token is not revoked: status %d", got)
+	}
+	send("after", http.StatusUnauthorized)
 }
