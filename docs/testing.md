@@ -166,6 +166,20 @@ The 10 seconds start when Alertmanager gets the alert. It is set to send at once
 
 To look around in the installation, run `test/smoke/smoke.sh up`, then `test`, then `down`.
 
+### Reliability tests
+
+`cmd/excubitor/reliability_test.go` starts the server as real processes on one database, and compares two histories: the alerts that got a 202, and the messages that the fake Telegram accepted. An alert with a 202 and no message is lost. A notification is what the seven parts of the key in [ADR-0006](adr/0006-notification-delivery-semantics-and-idempotency-key.md) name; more messages than notifications are duplicates.
+
+| Test | What it proves | Every pull request | Every night |
+| --- | --- | --- | --- |
+| `TestTwoProcessesSendEachPageOnce` (EXC-388, gate 4) | Two processes with all roles each get every alert, and each alert is one message | 1 round with 100 alerts | 100 rounds with 1,000 alerts |
+
+[reliability.yml](../.github/workflows/reliability.yml) runs the rounds at night and on request. A pull request that changes the tests runs five rounds. The summary of the run has the figures. To run some rounds yourself, with a database that allows 400 connections:
+
+```sh
+EXCUBITOR_TEST_ROUNDS=3 go test -count=1 -run TestTwoProcesses ./cmd/excubitor
+```
+
 ### Two replicas (EXC-410)
 
 `make replicas` installs the server the same way, but starts it twice: [replicas.yaml](../test/smoke/replicas.yaml) is all that it changes in the Compose file of an installation: a second server, and a proxy in front of both. Both servers have all roles, one database and the fake Telegram. It runs on every pull request as the check "Two replicas".
@@ -327,7 +341,7 @@ Gates 8 to 10 are design targets until measured. If the job with 1 vCPU and 512 
 | 1 | [postgres.yml](../.github/workflows/postgres.yml), on every pull request and on `main` | EXC-063, EXC-380 | Runs |
 | 2 | [fuzz.yml](../.github/workflows/fuzz.yml), every night; the saved inputs on every pull request ([Fuzzing](#fuzzing)) | EXC-392, EXC-393 | Runs for the webhook formats |
 | 3 | `make coverage` in [ci.yml](../.github/workflows/ci.yml), on every pull request and on `main`; for a release also against the tag of the previous one | EXC-396 | Runs |
-| 4 | Nightly job | EXC-388 | No nightly job. A smaller test runs on every pull request (`alpha_test.go`) |
+| 4 | [reliability.yml](../.github/workflows/reliability.yml), nightly | EXC-388 | Runs. Smaller tests run on every pull request |
 | 5 | Importer tests | EXC-345 | No importer yet |
 | 6 | Upgrade test, on every pull request with a migration | EXC-271, EXC-411 | Waits for the first release |
 | 7 | [postgres.yml](../.github/workflows/postgres.yml), nightly | EXC-065, EXC-389 | The versions run. Through PgBouncer runs one test, not the suite |

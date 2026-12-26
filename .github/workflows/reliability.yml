@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Runs the tests of cmd/excubitor/reliability_test.go many times every night:
+# real processes on one database, and a count of what reaches the provider
+# (docs/testing.md). A pull request runs them once and small, as a part of the
+# PostgreSQL checks. One that changes the tests runs five rounds.
+name: Reliability
+
+on:
+  schedule:
+    - cron: "47 2 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/reliability.yml
+      - cmd/excubitor/reliability_test.go
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reliability-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rounds:
+    # tools/release/gates.py looks for this name.
+    name: ${{ matrix.name }}, ${{ github.event_name == 'pull_request' && 5 || matrix.rounds }} rounds
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Two processes
+            test: TestTwoProcessesSendEachPageOnce
+            rounds: 100
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          # A throwaway server that only this job can reach.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready --username postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Let PostgreSQL accept the connections of all rounds
+        run: |
+          psql --host localhost --username postgres --command "ALTER SYSTEM SET max_connections = 400"
+          docker restart "${{ job.services.postgres.id }}"
+          until pg_isready --quiet --host localhost; do sleep 0.5; done
+      - name: Test
+        env:
+          EXCUBITOR_TEST_DATABASE_URL: postgres://postgres@localhost:5432/postgres?sslmode=disable
+          EXCUBITOR_TEST_ROUNDS: ${{ github.event_name == 'pull_request' && 5 || matrix.rounds }}
+          TEST: ${{ matrix.test }}
+        run: |
+          export EXCUBITOR_TEST_REPORT="$GITHUB_STEP_SUMMARY"
+          go test -count=1 -timeout 55m -run "^${TEST}\$" ./cmd/excubitor
+          cat "$GITHUB_STEP_SUMMARY"
