@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# What the fault injection test adds to replicas.yaml (docs/testing.md): a link
+# to PostgreSQL that can be made slow, and a small disk that can be filled.
+services:
+  # Keeps the disk of PostgreSQL while that is down, and fills it.
+  disk:
+    image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
+    entrypoint: ["sleep", "infinity"]
+    init: true
+    network_mode: none
+    volumes: ["postgres:/disk"]
+    mem_limit: 512m # what it writes to the disk counts
+
+  postgres:
+    depends_on: [disk]
+
+  link:
+    image: ghcr.io/shopify/toxiproxy:2.13.0@sha256:5d3dae09bc185dcc5ff6cf43abf6062a4a720aff0c4306a471e773acdcd107aa
+    command: ["-host=0.0.0.0", "-config=/etc/toxiproxy.json"]
+    configs:
+      - source: link
+        target: /etc/toxiproxy.json
+    ports:
+      - "127.0.0.1:0:8474"
+    networks: [default, database]
+    mem_limit: 128m
+
+  server:
+    environment:
+      EXCUBITOR_BREAK_GLASS_CHAT_ID: "42"
+      EXCUBITOR_DATABASE_URL: postgres://excubitor:${POSTGRES_PASSWORD}@link:5432/excubitor?sslmode=disable
+    depends_on:
+      link:
+        condition: service_started
+
+configs:
+  link:
+    content: |
+      [{"name": "postgres", "listen": "0.0.0.0:5432", "upstream": "postgres:5432", "enabled": true}]
+
+volumes:
+  postgres:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=400m,uid=70,gid=70,mode=0755

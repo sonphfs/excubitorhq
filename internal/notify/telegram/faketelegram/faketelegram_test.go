@@ -154,3 +154,11 @@ func TestWrongRequestsAreRefused(t *testing.T) {
 	}
 	do(t, "POST", url+"/botx/getMe", "", 200)
 }
+
+func TestFaultsEnd(t *testing.T) {
+	_, url := newServer(t)
+	do(t, "POST", url+"/_control/faults", `{"status":500,"times":1000}`, 204)
+	do(t, "POST", url+"/botx/sendMessage", hello, 500)
+	do(t, "DELETE", url+"/_control/faults", "", 204)
+	do(t, "POST", url+"/botx/sendMessage", hello, 200)
+}

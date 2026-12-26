@@ -191,6 +191,13 @@ replicas: image
 	docker build --file cmd/fake-telegram/Dockerfile --tag excubitor-fake-telegram:local .
 	SUITE=replicas GO="$(GO)" IMAGE="$(IMAGE)" ./test/smoke/smoke.sh run
 
+# The database and Telegram fail under load in six ways (docs/testing.md).
+# Needs Go and Docker, and takes about seven minutes.
+.PHONY: faults
+faults: image
+	docker build --file cmd/fake-telegram/Dockerfile --tag excubitor-fake-telegram:local .
+	SUITE=faults GO="$(GO)" IMAGE="$(IMAGE)" ./test/smoke/smoke.sh run
+
 # The reference deployment of docs/ha.md loses its primary under load. Needs Go
 # and Docker, 2 GB of memory and about five minutes.
 .PHONY: ha
