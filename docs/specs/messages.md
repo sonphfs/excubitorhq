@@ -315,6 +315,27 @@ The reason line is empty for a new page and is the "Not acknowledged", "Snooze e
 
 Proposed email rules: the message has a plain text part and an HTML part with the same content and no remote image; the subject has no line break; all emails of one alert group carry the same thread headers so that mail clients group them. Built in EXC-217: `In-Reply-To` and `References` name an identifier made from the alert group and the domain of the sender.
 
+## Push message
+
+A page through ntfy (EXC-331, proposed) has the text of T1 to T3. The first line is the title, so that the phone shows it in bold. Its priority is 5, the highest. It has one button:
+
+| Button | Effect |
+| --- | --- |
+| Acknowledge | Opens `<public-address>/ack/<token>` in the browser. The link belongs to the person and the alert group, works once and for 24 hours |
+
+When the state of the alert group changes, the message is replaced by the one in "A message after a button press", with priority 2 (no sound) and without a button. Notices of the shared channel are not pushed.
+
+The page behind the link:
+
+| Case | Heading | Text |
+| --- | --- | --- |
+| The alert fires | `Acknowledge this alert?` | `<title>`, `It is recorded for <person>.` and the button `Acknowledge` |
+| After the button | `Acknowledged` | `<title>`, `By <person> at <time>.` |
+| Used before | `Nothing was changed` | `This link was used at <time>. It works once.` |
+| Too old | `Nothing was changed` | `This link has expired.` |
+| The alert does not fire | `Nothing was changed` | The answer to a press of Ack, such as `Already acknowledged by <person> at <time>.` |
+| Not a link of this server | `This link is not valid` | None: it does not say why |
+
 ## Test page
 
 `excubitor test-page` sends this text, by Telegram without buttons, and by email with the subject `[TEST] Test page for <person>` (proposed):

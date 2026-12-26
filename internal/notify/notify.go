@@ -21,6 +21,9 @@ type Message struct {
 	// Replaces is the identifier of a message that was sent before, and that
 	// becomes this one. Such a change makes no sound.
 	Replaces string
+	// AckURL is where the recipient, and nobody else, can acknowledge. Only a
+	// channel without buttons of its own needs it. It works like a password.
+	AckURL string
 }
 
 // Button is something to press below a message.
