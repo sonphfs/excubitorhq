@@ -18,6 +18,7 @@ import (
 const usage = `Usage: excubitor <command>
 
 Commands:
+  init         Write the files of a new installation with Docker Compose
   serve        Run the server
   migrate      Create or upgrade the database schema
   keys         Make a master key, or change the one that encrypts secrets
@@ -51,6 +52,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	}
 
 	switch args[0] {
+	case "init":
+		return runInit(args[1:], getenv, stdout, stderr)
 	case "serve":
 		return runServe(ctx, args[1:], getenv, stderr)
 	case "migrate":

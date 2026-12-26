@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# One server with its database. "excubitor init" writes this file next to a
+# file .env, which holds the secrets and settings of the installation.
+#   Start or change:  docker compose up --detach --wait
+#   Guide:            https://github.com/sonphfs/excubitorhq/blob/main/docs/running.md
+name: excubitor
+
+services:
+  postgres:
+    image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
+    environment:
+      POSTGRES_USER: excubitor
+      POSTGRES_DB: excubitor
+      # Counts only when the volume is empty. Changing it later here does not
+      # change it in the database.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run excubitor init first}
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      # Over TCP: while the image sets itself up, it listens on a socket only.
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=excubitor"]
+      interval: 5s
+      timeout: 3s
+      start_period: 60s
+      start_interval: 1s
+      retries: 5
+    networks: [database]
+    mem_limit: 1g
+    shm_size: 128m
+    stop_grace_period: 60s
+    restart: unless-stopped
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+
+  migrate:
+    image: &server ghcr.io/sonphfs/excubitorhq:v0.0.0
+    command: ["migrate"]
+    environment:
+      EXCUBITOR_DATABASE_URL: &database postgres://excubitor:${POSTGRES_PASSWORD}@postgres:5432/excubitor?sslmode=disable
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [database]
+    mem_limit: 256m
+    logging: *logging
+
+  server:
+    image: *server
+    command: ["serve"]
+    # Every setting of the server can be added to .env.
+    env_file: .env
+    environment:
+      EXCUBITOR_DATABASE_URL: *database
+      EXCUBITOR_TELEGRAM_BOT_TOKEN: ${EXCUBITOR_TELEGRAM_BOT_TOKEN:?fill it in in the file .env}
+      EXCUBITOR_TELEGRAM_CHAT_ID: ${EXCUBITOR_TELEGRAM_CHAT_ID:?fill it in in the file .env}
+      EXCUBITOR_LISTEN_ADDRESS: ":8080"
+      EXCUBITOR_API_ADDRESS: ":8082"
+      # Stay below mem_limit, so that Go frees memory before Linux kills it.
+      GOMEMLIMIT: 450MiB
+      # For Compose alone: the server takes the parts it needs from the lines
+      # above.
+      POSTGRES_PASSWORD: ""
+    ports:
+      - "${PUBLISH_INGEST:-127.0.0.1:8080}:8080"
+      - "${PUBLISH_API:-127.0.0.1:8082}:8082"
+    healthcheck:
+      test: ["CMD", "excubitor", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 1s
+      retries: 3
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks: [default, database]
+    mem_limit: 512m
+    # The server finishes what it has begun within about 30 seconds.
+    stop_grace_period: 35s
+    restart: unless-stopped
+    logging: *logging
+
+networks:
+  # No way out and no published port: only the server reaches the database.
+  database:
+    internal: true
+
+volumes:
+  postgres:

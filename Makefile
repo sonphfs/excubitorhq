@@ -34,7 +34,7 @@ LDFLAGS := -s -w \
 	-X $(PKG)/internal/version.Commit=$(COMMIT) \
 	-X $(PKG)/internal/version.Date=$(DATE)
 
-.PHONY: all generate generate-check lint lint-test check deps-check third-party-licenses dev-up dev-sample dev-logs dev-test dev-down dev-reset test build image image-check actionlint govulncheck osv-scan secret-scan release-snapshot
+.PHONY: all generate generate-check lint lint-test check deps-check third-party-licenses dev-up dev-sample dev-logs dev-test dev-down dev-reset test build image image-check compose-test actionlint govulncheck osv-scan secret-scan release-snapshot
 
 all: lint test build
 
@@ -112,6 +112,11 @@ image: third-party-licenses
 
 image-check:
 	./tools/image/check.sh $(IMAGE)
+
+# Install that image with "init" and Docker Compose, and send an alert.
+compose-test:
+	docker build --file cmd/fake-telegram/Dockerfile --tag excubitor-fake-telegram:local .
+	./tools/compose/test.sh $(IMAGE) excubitor-fake-telegram:local
 
 actionlint:
 	$(GO) run $(ACTIONLINT)

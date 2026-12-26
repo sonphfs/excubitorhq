@@ -127,6 +127,8 @@ jobs:
         run: make image
       - name: Check the user, the shell and the health check
         run: make image-check
+      - name: Install it with Compose and send an alert
+        run: make compose-test
 
   release-snapshot:
     name: Release snapshot

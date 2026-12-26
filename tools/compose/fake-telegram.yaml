@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Added to the Compose file of an installation, this receives the messages in
+# place of Telegram. For tests only.
+services:
+  fake-telegram:
+    image: ${FAKE_TELEGRAM_IMAGE:-excubitor-fake-telegram:local}
+    ports:
+      - "127.0.0.1:${PUBLISH_FAKE_TELEGRAM:-8081}:8081"
+    mem_limit: 128m
+  server:
+    environment:
+      EXCUBITOR_TELEGRAM_API_URL: http://fake-telegram:8081
+    depends_on:
+      fake-telegram:
+        condition: service_started
