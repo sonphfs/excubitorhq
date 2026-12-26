@@ -66,8 +66,9 @@ updates:
     # A new major version of PostgreSQL cannot read the data of the old one.
     # The development environment stays on the oldest supported one.
     ignore:
-      # Stands for the version that "excubitor init" fills in.
-      - dependency-name: "ghcr.io/sonphfs/excubitorhq"
+      # Stands for the version that "excubitor init" fills in. Dependabot names
+      # an image without its registry.
+      - dependency-name: "sonphfs/excubitorhq"
       - dependency-name: "postgres"
         update-types:
           - "version-update:semver-major"
