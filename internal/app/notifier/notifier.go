@@ -27,6 +27,8 @@ const (
 	lease       = 60 * time.Second
 	sendTimeout = 30 * time.Second // one send and its record
 
+	recordTimeout = 5 * time.Second // the record of a test page
+
 	firstRetryWait = 2 * time.Second
 	maxRetryWait   = 5 * time.Minute
 )
@@ -40,6 +42,7 @@ type Outbox interface {
 	ReleaseSlot(ctx context.Context, organizationID string, slot store.Slot, now time.Time, r store.Release) error
 	ClaimEdit(ctx context.Context, organizationID string, now time.Time, lease time.Duration) (store.Edit, error)
 	FinishEdit(ctx context.Context, organizationID string, e store.Edit, closed bool) error
+	LogAttempt(ctx context.Context, organizationID string, n store.Notification, a store.Attempt) error
 	MarkSent(ctx context.Context, organizationID string, n store.Notification, now time.Time, providerMessageID string) (first bool, err error)
 	MarkRetry(ctx context.Context, organizationID string, n store.Notification, nextAttempt time.Time, reason string) error
 	MarkFailed(ctx context.Context, organizationID string, n store.Notification, now time.Time, reason string) error
@@ -133,6 +136,12 @@ func (n *Notifier) send(ctx context.Context, item store.Notification) error {
 		n.Metrics.FirstAttempt(obs.Channel(item.Channel), began.Sub(item.CausedAt))
 	}
 	now := n.Clock.Now()
+	if !held {
+		if failure := n.Outbox.LogAttempt(ctx, n.OrganizationID, item, attempt(began, now, err)); failure != nil {
+			// Without its result the notification would be sent again.
+			logger.Error("the send is missing in the log of sends", "error", failure.Error())
+		}
+	}
 	if err == nil {
 		logger.Info("notification sent")
 		first, err := n.Outbox.MarkSent(ctx, n.OrganizationID, item, now, id)

@@ -23,6 +23,7 @@ Commands:
   migrate      Create or upgrade the database schema
   keys         Make a master key, or change the one that encrypts secrets
   admin        Create an admin, or give a user a new password
+  test-page    Send a test page to one person
   healthcheck  Ask the server on this machine whether it works
   opsgenie     Save and convert the configuration of an Opsgenie account
   version      Print the version of this binary
@@ -62,6 +63,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		return runKeys(ctx, args[1:], getenv, stdout, stderr)
 	case "admin":
 		return runAdmin(ctx, args[1:], getenv, stdout, stderr)
+	case "test-page":
+		return runTestPage(ctx, args[1:], getenv, stdout, stderr)
 	case "healthcheck":
 		return runHealthcheck(ctx, args[1:], getenv, stdout, stderr)
 	case "opsgenie":

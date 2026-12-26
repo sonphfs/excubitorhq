@@ -130,6 +130,25 @@ EXCUBITOR_SMTP_FROM=pager@example.com
 - A status 4xx, an outage and a refused password or sender are tried again, like a message to Telegram. If the server refuses the recipient or the mail with 5xx, the email is given up and an error is logged.
 - The emails of one alert group are in one thread.
 
+## Send a test page
+
+To see whether a page reaches a person, run this with the same environment as the server:
+
+```sh
+excubitor test-page -email ann@example.com -channel telegram
+```
+
+It sends one message to each Telegram account that the person has linked, or with `-channel email` to each verified address. It makes no alert, and it works while no server runs, because it sends by itself. If the person has no such account or address, or the provider refuses the message, the command says so and ends with exit code 1.
+
+The table `notification_attempt` has a row for every try to send a message, with `is_test` for a test page. Nobody can change or delete the rows, and nothing removes old ones yet:
+
+```sql
+SELECT finished_at, is_test, channel, attempt_number, outcome, error
+FROM notification_attempt ORDER BY id DESC LIMIT 20;
+```
+
+`accepted` means that the provider took the message, not that somebody has read it.
+
 ## Behind PgBouncer
 
 In transaction mode PgBouncer gives every transaction another connection. Set `EXCUBITOR_DATABASE_POLL_ONLY=true` for `excubitor serve`. The server then keeps no state in a connection:
