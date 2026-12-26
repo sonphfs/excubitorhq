@@ -71,7 +71,13 @@ The stack review compared four Go libraries on 2026-12-24:
 **Slack.**
 
 - Library: `slack-go/slack`, pinned. Slack has no official Go SDK.
-- Socket Mode is the default; the Events API is optional.
+- Socket Mode is the default; signed requests over HTTP are optional.
+
+**Slack adapter, as built with EXC-316.** Proposed until a real workspace has been tried (EXC-397).
+
+- `slack-go/slack` v0.36.0 makes the requests, keeps the Socket Mode connection and checks signatures. All of it goes through the outbound client (EXC-330), also the WebSocket, for which `gorilla/websocket` is a direct dependency. The library does not repeat a request: the notifier decides about that.
+- A message is a block of rich text, in which a text cannot become a mention or a link ([specification](../specs/chatops.md#slack-messages)).
+- The Events API is not used: buttons and the slash command arrive without it, over Socket Mode or as signed requests over HTTP.
 
 **Limits stated to users.** Telegram does not override a phone's silent mode. It does not replace an urgent channel; ntfy (M1b) and voice calls (M1c) cover that.
 

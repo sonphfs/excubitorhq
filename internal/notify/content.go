@@ -124,41 +124,92 @@ func (c Content) Text() string {
 // escape a part and mark it up: head the first line, own what comes from the
 // project or its users, and foreign what comes from a payload.
 func (c Content) Layout(head, own, foreign func(string) string) string {
-	var lines []string
+	var text strings.Builder
+	for _, span := range c.Spans() {
+		switch span.Origin {
+		case Head:
+			text.WriteString(head(span.Text))
+		case Own:
+			text.WriteString(own(span.Text))
+		case Foreign:
+			text.WriteString(foreign(span.Text))
+		case Break:
+			text.WriteString(span.Text)
+		}
+	}
+	return text.String()
+}
+
+// Origin says how far a text can be trusted, and so how it is shown.
+type Origin int
+
+// The origins of a Span.
+const (
+	Head    Origin = iota // the first line
+	Own                   // from the project or its users
+	Foreign               // from a payload
+	Break                 // the end of a line
+)
+
+// Span is a part of a message that is shown in one way.
+type Span struct {
+	Origin Origin
+	Text   string
+}
+
+// Spans is Layout for a provider that wants the parts as data.
+func (c Content) Spans() []Span {
+	var lines [][]Span
+	line := func(spans ...Span) { lines = append(lines, spans) }
 	if c.Head != "" {
-		lines = append(lines, head(c.Head))
+		line(Span{Head, c.Head})
 	}
 	if c.Title != "" {
-		lines = append(lines, foreign(c.Title))
+		line(Span{Foreign, c.Title})
 	}
 	if len(lines) > 0 && len(c.Notes)+len(c.About)+len(c.Labels)+c.Hidden+len(c.More) > 0 {
-		lines = append(lines, "")
+		line()
 	}
 	for _, note := range c.Notes {
-		lines = append(lines, own(note))
+		line(Span{Own, note})
 	}
 	fields := func(all []Field) {
 		for _, f := range all {
-			line := f.Value
+			text := f.Value
 			if f.Name != "" {
-				line = f.Name + ": " + line
+				text = f.Name + ": " + text
 			}
-			lines = append(lines, own(line))
+			line(Span{Own, text})
 		}
 	}
 	fields(c.About)
 	if len(c.Labels)+c.Hidden > 0 {
-		var labels []string
-		for _, l := range c.Labels {
-			labels = append(labels, foreign(l.Name+"="+l.Value))
+		labels := []Span{{Own, "Labels: "}}
+		for i, l := range c.Labels {
+			if i > 0 {
+				labels = append(labels, Span{Own, ", "})
+			}
+			labels = append(labels, Span{Foreign, l.Name + "=" + l.Value})
 		}
 		if c.Hidden > 0 {
-			labels = append(labels, own(fmt.Sprintf("and %d more", c.Hidden)))
+			more := fmt.Sprintf("and %d more", c.Hidden)
+			if len(c.Labels) > 0 {
+				more = ", " + more
+			}
+			labels = append(labels, Span{Own, more})
 		}
-		lines = append(lines, own("Labels: ")+strings.Join(labels, own(", ")))
+		line(labels...)
 	}
 	fields(c.More)
-	return strings.Join(lines, "\n")
+
+	var all []Span
+	for i, spans := range lines {
+		if i > 0 {
+			all = append(all, Span{Break, "\n"})
+		}
+		all = append(all, spans...)
+	}
+	return all
 }
 
 // Duration writes a length of time in its two largest units.
