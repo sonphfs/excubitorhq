@@ -14,6 +14,7 @@ Related documents: the QA decisions and the 13 gates come from [implementation-a
 - [Test infrastructure](#test-infrastructure)
 - [Property tests for schedules](#property-tests-for-schedules)
 - [Importer tests](#importer-tests)
+- [Security tests](#security-tests)
 - [Flaky test policy](#flaky-test-policy)
 - [New features come with tests](#new-features-come-with-tests)
 - [The 13 quality gates](#the-13-quality-gates)
@@ -219,6 +220,24 @@ An import must keep who is on call ([rules](specs/import.md#schedules)). Two cal
 - `TestThirtyDays` of each importer compares a whole file with what the source says, at every half hour for 30 days. `TestNothingIsSkippedSilently` counts the objects of the file: each is imported or in the report.
 
 The fixtures were made by hand. The README next to them says how, and what a fixture from a real team needs before it is added.
+## Security tests
+
+These tests are the security suite of the beta (EXC-435). They are ordinary tests, so CI runs them on every pull request.
+
+| What is proven | Test | Package |
+| --- | --- | --- |
+| Every operation of the API refuses callers without credentials, with an unknown or ended token, with a read-only token, and with the role `user`, as the permission in the spec says. Nothing changes in the database | `TestEveryRoleAndScopeOnEveryOperation` | `internal/httpapi` |
+| An operation without a permission turns CI red | `TestThePermissionsAreThoseOfTheSpec` | `internal/httpapi` |
+| No operation reads, changes or reveals an object of another organization | `TestTwoOrganizations` | `internal/httpapi` |
+| A user cannot reach the personal objects of another user | `TestPersonalObjectsOfAnotherUser` | `internal/httpapi` |
+| No answer shows a user the contact data of somebody else. There are no phone numbers yet; the test covers every type of contact method | `TestContactDataStaysWithItsOwner` | `internal/httpapi` |
+| Scope, end and revocation of API tokens, to the microsecond | `TestTheScopeAndTheEndOfAToken`, `TestAnAPITokenFromCreationToRevocation` | `internal/httpapi` |
+| No secret is in a log or stored as plain text | `TestNoSecretIsStoredOrLogged` | `cmd/excubitor` |
+| Only Telegram reaches the Telegram webhook | `TestOnlyTelegramReachesTheWebhook` | `internal/chat` |
+
+The first tests walk through every operation of `api/openapi.yaml`. A new operation needs an entry in `examples` in `internal/httpapi/operations_test.go`, and is then part of all of them.
+
+The signatures of Slack are not part of the suite yet. They follow with the buttons in Slack (EXC-317).
 
 ## Flaky test policy
 
