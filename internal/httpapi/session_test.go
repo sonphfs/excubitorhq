@@ -14,6 +14,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/apiclient"
 	"github.com/sonphfs/excubitorhq/internal/auth"
 	"github.com/sonphfs/excubitorhq/internal/httpapi"
+	"github.com/sonphfs/excubitorhq/internal/platform/clientip"
 	"github.com/sonphfs/excubitorhq/internal/platform/db/dbtest"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
@@ -38,6 +39,7 @@ func newSignInWith(t *testing.T, bot httpapi.Bot) *signInFixture {
 	f := newFixture(t)
 	server := httptest.NewServer(httpapi.New(httpapi.Config{
 		Store: f.store, Clock: f.clock, Logger: slog.New(slog.NewTextHandler(f.log, nil)), Authenticate: httpapi.Authenticate(f.store, f.clock), Telegram: bot,
+		Proxies: must(clientip.Parse("127.0.0.1, ::1")),
 	}))
 	t.Cleanup(server.Close)
 	f.url = server.URL + "/v1"
@@ -197,6 +199,8 @@ func TestGuessingIsLimited(t *testing.T) {
 	same(t, "Retry-After", refused.HTTPResponse.Header.Get("Retry-After"), "600")
 	c := f.with(t, "Cookie", cookie, "X-CSRF-Token", csrf)
 	same(t, "the running session", must(c.GetSessionWithResponse(t.Context())).StatusCode(), 200)
+	other := must(f.with(t, "X-Forwarded-For", "198.51.100.1").CreateSessionWithResponse(t.Context(), apiclient.SessionCreate{Email: "ann@example.com", Password: password}))
+	same(t, "from another address behind the proxy", other.StatusCode(), 201)
 	change := must(c.ChangePasswordWithResponse(t.Context(), apiclient.PasswordChange{CurrentPassword: password, NewPassword: "a new password"}))
 	wantCode(t, "a change of the password", change.ApplicationproblemJSON429, "too_many_attempts")
 	f.clock.Advance(10 * time.Minute)

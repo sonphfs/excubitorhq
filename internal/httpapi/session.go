@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
-	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -195,14 +194,4 @@ func (a *api) ChangePassword(ctx context.Context, r gen.ChangePasswordRequestObj
 		return nil, err
 	}
 	return gen.ChangePassword204Response{Headers: gen.ChangePassword204ResponseHeaders{SetCookie: sessionCookieOf("", 0)}}, nil
-}
-
-// addressOf returns where a request comes from. Behind a proxy this is the
-// address of the proxy (EXC-357).
-func addressOf(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
 }

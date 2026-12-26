@@ -18,6 +18,8 @@ The server reads environment variables. `excubitor serve -h` lists them too.
 | `EXCUBITOR_INGEST_TOKEN` | role `ingest` | Token that alert sources send. At least 32 characters. The database keeps only its hash. All replicas need the same value: the one that starts last sets it, and the token before it stops working |
 | `EXCUBITOR_INGEST_SOURCE_TYPE` | role `ingest` | Preset that reads the alerts sent with the token: `generic`, `alertmanager` or `grafana`. Default `generic` |
 | `EXCUBITOR_INGEST_MAX_BODY_BYTES` | role `ingest` | Largest payload of an alert source, from 1024 to 16777216 bytes. Default `1048576`, which is 1 MiB |
+| `EXCUBITOR_INGEST_RATE_PER_SECOND` | role `ingest` | How many requests a second each integration may send to one process, from 1 to 100000. Default `100`. See [Limits](#limits-for-alert-sources) |
+| `EXCUBITOR_TRUSTED_PROXIES` | roles `ingest`, `api` | Networks and addresses of proxies in front of the server, such as `127.0.0.1,10.1.0.0/16`. The server believes their `X-Forwarded-For`, and nobody else's. Default: none |
 | `EXCUBITOR_EVENT_RETENTION_DAYS` | role `engine` | How many days received payloads are kept, from 1 to 3650. Default `90`. The server deletes older ones for good, a whole UTC day at a time. Alert groups and their log stay. Give every replica the same value: the smallest one decides |
 | `EXCUBITOR_TELEGRAM_BOT_TOKEN` | role `notifier` | Token of your bot. The role `api` runs without it, but then nobody can link a Telegram account |
 | `EXCUBITOR_TELEGRAM_CHAT_ID` | role `engine` | The chat for every alert of an integration without an escalation policy, and for the notices of a team without a shared channel |
@@ -236,6 +238,7 @@ curl -i http://localhost:8080/v1/ingest/generic \
 - `202` means that the alert is committed to the database. It is sent even if the server is killed right after.
 - After no answer, or a status that is not listed here, send the alert again.
 - `413` means that the payload is larger than the limit, and `400` that its JSON is nested deeper than 100 levels. Nothing is stored then, and sending it again does not help. A request has 5 seconds for its headers and 30 seconds in all; after that the answer is `408`, or none.
+- `429` means that the source has sent [too much](#limits-for-alert-sources). Nothing is stored. Send the alert again after the seconds in `Retry-After`.
 - The same alert again is counted, not sent. An alert is the same if it has the same `fingerprint`, or without one the same `labels`, or without those the same `title`.
 - Send `"status": "resolved"` with the same fingerprint, labels or title when the problem is over. That sends a message and closes the alert. If the alert comes back, it is sent again.
 - **Without an escalation policy, an alert that is never resolved is sent once and never again.** The source closes it, or a linked user with the button Resolve. The buttons work only while a process with the role `api` runs, because that role reads what people press.
@@ -245,6 +248,18 @@ curl -i http://localhost:8080/v1/ingest/generic \
 - A failed send is repeated after 2 seconds, then after longer waits of up to 5 minutes, or as long as Telegram asks. If Telegram answers 400 or 403 (no such chat, bot blocked), the server gives up on that message and logs an error.
 - A chat gets one message at a time. In a storm a private chat gets one a second after the first 10, and a group one in 4 seconds after the first 5. The others wait in the database.
 - After a crash in the middle of a send, the same message can arrive twice ([ADR-0006](adr/0006-notification-delivery-semantics-and-idempotency-key.md)).
+
+## Limits for alert sources
+
+| Limit | Value | Above it |
+| --- | --- | --- |
+| Requests of one integration | 100 a second for each process, `EXCUBITOR_INGEST_RATE_PER_SECOND` | `429`, reason `integration_rate` |
+| Requests without a valid token from one address | 100 a second for each process | `429`, reason `address_rate` |
+
+- After a quiet time, a source can send as much as in 20 seconds at once. With the default that is 2000 requests.
+- **Alertmanager does not try again after a `429`.** It sends the notification again with the next `group_interval`, which is 5 minutes by default. If the log says `alerts refused`, raise the limit or group the alerts of that source.
+- **Behind a proxy, set `EXCUBITOR_TRUSTED_PROXIES`.** Without it, all senders have the address of the proxy, and one that guesses tokens can lock out the others. The log then says `requests come through a proxy that is not trusted`, with its address.
+- The metric `excubitor_ingest_rejected_total` counts what was refused, by reason. The log names the integration, once a minute.
 
 ## Upgrade
 

@@ -39,7 +39,7 @@ Rules that hold from M1a:
 
 A new password does not end the API tokens of the user, because scripts depend on them. They are revoked one by one, and an API token cannot create another one.
 
-The limit is counted in each process, so two replicas allow twice as many. Behind a proxy every client has the address of the proxy until trusted proxies exist (EXC-357). Until then somebody who knows an email address can keep its owner from signing in for 15 minutes at a time. Running sessions are not affected.
+The limit is counted in each process, so two replicas allow twice as many. Behind a proxy every client has the address of the proxy, unless `EXCUBITOR_TRUSTED_PROXIES` names it (EXC-357). Without that setting somebody who knows an email address can keep its owner from signing in for 15 minutes at a time. Running sessions are not affected.
 
 **Permissions of the 2 roles, as built with EXC-228.** A proposal: the sources name no table.
 
