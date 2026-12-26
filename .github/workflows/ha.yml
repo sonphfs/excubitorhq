@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The failover test of the reference deployment in docs/ha.md (backlog task
+# EXC-416): every night, on request, and when a pull request changes it.
+name: High availability
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/ha.yml
+      - deploy/ha/**
+      - internal/platform/db/**
+      - internal/setup/compose.yaml
+      - test/smoke/**
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ha-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  failover:
+    name: Failover under load
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Take the primary away while alerts come in
+        run: make ha

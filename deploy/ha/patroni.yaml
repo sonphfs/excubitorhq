@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Patroni on each machine with PostgreSQL (docs/ha.md). The names of the
+# machine and the passwords come from the environment: PATRONI_NAME,
+# PATRONI_POSTGRESQL_CONNECT_ADDRESS, PATRONI_RESTAPI_CONNECT_ADDRESS,
+# PATRONI_ETCD3_HOSTS, PATRONI_SUPERUSER_PASSWORD, PATRONI_REPLICATION_PASSWORD
+# and POSTGRES_PASSWORD for the user of Excubitor.
+scope: excubitor
+
+restapi:
+  listen: 0.0.0.0:8008
+
+bootstrap:
+  # What the cluster starts with. Later changes: patronictl edit-config.
+  dcs:
+    # A primary that is gone, or cut off, is replaced after ttl at the latest.
+    # ttl must be at least loop_wait + 2 * retry_timeout.
+    ttl: 20
+    loop_wait: 5
+    retry_timeout: 5
+    # A commit waits for the standby, and only a standby that has everything
+    # can become the primary: no alert with a 202 is lost (ADR-0033). When the
+    # standby is gone, Patroni lets the primary go on alone, so that paging does
+    # not stop with it. Until the standby is back, a second failure can lose
+    # alerts.
+    synchronous_mode: true
+    postgresql:
+      use_pg_rewind: true
+      parameters:
+        max_connections: 100
+        wal_keep_size: 256MB
+        idle_in_transaction_session_timeout: 5s
+  initdb:
+    - encoding: UTF8
+    - data-checksums
+    - auth-host: scram-sha-256
+    - auth-local: trust
+  post_bootstrap: /etc/patroni/post-init.sh
+
+postgresql:
+  listen: 0.0.0.0:5432
+  data_dir: /var/lib/postgresql/patroni/data
+  bin_dir: /usr/local/bin
+  authentication:
+    superuser:
+      username: postgres
+    replication:
+      username: replicator
+  basebackup:
+    - checkpoint: fast # a new standby copies at once, not after minutes
+  parameters:
+    unix_socket_directories: /var/run/postgresql
+    password_encryption: scram-sha-256
+  pg_hba:
+    - local all all trust
+    - host replication replicator all scram-sha-256
+    - host all all all scram-sha-256

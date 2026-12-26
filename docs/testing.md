@@ -65,6 +65,7 @@ The CI workflow [ci.yml](../.github/workflows/ci.yml) (EXC-063) calls the same M
 | `make coverage` | Quality gate 3, after `make test`: the coverage of the [core packages](#flaky-test-policy) is at least 90% and no less than on `origin/main`, or on another commit with `BASE=v0.3.0`. Part of the `test` check. Needs Python 3 | EXC-396 |
 | `make smoke` | The [end-to-end smoke test](#end-to-end-smoke-test-exc-268). Needs Go and Docker, and takes about three minutes | EXC-268 |
 | `make replicas` | The [test of two replicas](#two-replicas-exc-410). Needs Go and Docker, and takes about two minutes | EXC-410 |
+| `make ha` | The [failover test](#failover-exc-416). Needs Go and Docker, and takes about five minutes | EXC-416 |
 | `go test -race -shuffle=on ./...` | What the `test` check runs: the race detector on, test order randomized, with a coverage report per package | EXC-063 |
 | `EXCUBITOR_TEST_MEASURE=1 go test -count=1 -v -run MeasureIngest ./cmd/excubitor` | Prints how long an alert waits for its 202. Proves nothing, so CI does not run it. Needs `EXCUBITOR_TEST_DATABASE_URL` with a database on a disk, not in memory. Without `-count=1`, Go repeats the last answer | EXC-152 |
 | `EXCUBITOR_TEST_MEASURE=1 go test -count=1 -v -run TestMeasure ./internal/expr` | Prints the time and the memory of ordinary and hostile mappings. CI does not run it | EXC-156 |
@@ -217,6 +218,12 @@ EXCUBITOR_TEST_ROUNDS=3 go test -count=1 -run TestTwoProcesses ./cmd/excubitor
 Then the test restarts one server after the other (EXC-412), while 200 requests a second go through a [Caddy proxy](running.md#restart-without-a-gap) and the fake Telegram is slow. No request may fail, each server has to stop by itself within 25 seconds with exit code 0, and in the end each alert is one message. This proves an orderly stop only; a crash has tests of its own.
 
 `SUITE=replicas test/smoke/smoke.sh up` starts this installation to look around.
+
+### Failover (EXC-416)
+
+`make ha` starts the reference deployment of [ha.md](ha.md): two servers, PostgreSQL with a synchronous standby, and automatic failover. `test/smoke/ha_test.go` sends 20 alerts a second and repeats each one until it gets a 202. Meanwhile it kills all containers of the machine with the primary, and then, after the repair, cuts the new primary off from the other machines while the servers still reach it. Each time the interruption has to stay under 2 minutes, and every alert with a 202 has to arrive. Up to 20 messages may arrive twice, because each server sends ten at once.
+
+[ha.yml](../.github/workflows/ha.yml) runs it every night, on request, and in a pull request that changes the deployment or the connection to the database.
 
 ### Network test (EXC-333)
 
