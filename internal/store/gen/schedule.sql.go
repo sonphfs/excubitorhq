@@ -540,7 +540,7 @@ const listUsersThatCanBePaged = `-- name: ListUsersThatCanBePaged :many
 SELECT DISTINCT m.user_id FROM contact_method AS m
 JOIN chat_identity AS c ON c.organization_id = m.organization_id AND c.id = m.chat_identity_id
 WHERE m.organization_id = $1 AND m.user_id = ANY($2::uuid[])
-    AND m.type = 'telegram' AND m.verified_at IS NOT NULL AND c.unlinked_at IS NULL
+    AND m.type IN ('telegram', 'slack') AND m.verified_at IS NOT NULL AND c.unlinked_at IS NULL
 `
 
 type ListUsersThatCanBePagedParams struct {
@@ -548,7 +548,7 @@ type ListUsersThatCanBePagedParams struct {
 	UserIds        []string
 }
 
-// A page goes through a verified Telegram account that is still linked.
+// A page goes through a verified chat account that is still linked.
 // Email does not count.
 func (q *Queries) ListUsersThatCanBePaged(ctx context.Context, arg ListUsersThatCanBePagedParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, listUsersThatCanBePaged, arg.OrganizationID, arg.UserIds)

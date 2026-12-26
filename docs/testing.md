@@ -129,6 +129,24 @@ docker run --rm -p 8081:8081 excubitor-fake-telegram
 | `DELETE /_control/requests` | Forgets the calls and the faults |
 | `POST /_control/faults` | Queues a fault for the next calls, except `getUpdates`: `status` (400 to 599), `retry_after_seconds`, `delay_ms`, `no_answer`, `times` |
 
+### Fake Slack and the tests of both chat platforms (EXC-319 to EXC-321)
+
+`internal/notify/slack/fakeslack` imitates the part of Slack that the server uses, inside a Go test: the methods that send and change messages, Socket Mode, and requests over HTTP with a signature. It records every call, shows a message as people see it, and can answer `429`, `5xx` or an error of Slack, wait, or never answer.
+
+Every action that chat offers has a test on both platforms, with the real adapter and the fake behind it:
+
+| Subject | Test |
+| --- | --- |
+| Acknowledge, snooze, resolve, override, link, unlink; the buttons, the answer and the changed message | `TestParity` in `internal/chat`: one list of cases. An action that only one platform offers, or that has no case, fails it |
+| A page in the channel of a team, and a press there | `TestAPageInTheChannelOfATeam` |
+| `429` with a time to wait, and `5xx`: the page arrives once, and not too early | `TestAPageAfterFailures` |
+| Timeouts, cut messages, errors that do not show the token | `notifytest.Contract`, for each channel |
+| Hostile texts | `TestHostilePayloads`, for each channel |
+| Who may send requests: `secret_token` of Telegram, signature and age for Slack | `TestOnlyTelegramReachesTheWebhook`, `TestSlackOverHTTP`, `TestSignedRequests` |
+| The whole program | `TestAnAckThroughTelegram`, `TestAnAckThroughSlack` in `cmd/excubitor` |
+
+An imitation only knows what the documentation says. EXC-397 tries the real services.
+
 ### Fake mail server (EXC-217)
 
 `internal/notify/email/fakesmtp` is a mail server inside a Go test. It keeps the mails, taken apart as a mail program does it, and gives any answer to any command on request. It never sends a mail on.

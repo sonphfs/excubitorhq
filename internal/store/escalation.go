@@ -428,8 +428,9 @@ func number(n int) *int32 { return new(int32(n)) } //nolint:gosec // a loop or a
 type person struct {
 	name     string
 	timeZone string
-	accounts []string // Telegram accounts, in a fixed order
-	emails   []string // for copies, in a fixed order
+	// recipients are the chat accounts and, for copies, the email addresses, by
+	// channel and in a fixed order.
+	recipients map[string][]string
 }
 
 // directory keeps what the steps of one transaction have read.
@@ -467,11 +468,13 @@ func (s *Store) reach(ctx context.Context, organizationID string, step escalatio
 	var r escalation.Reach
 	for _, row := range rows {
 		p, known := found[row.ID]
-		p.name, p.timeZone = row.Name, row.TimeZone
-		if row.Account != "" {
-			p.accounts = append(p.accounts, row.Account)
+		if !known {
+			p = person{name: row.Name, timeZone: row.TimeZone, recipients: map[string][]string{}}
+			found[row.ID] = p
 		}
-		found[row.ID] = p
+		if row.Account != "" {
+			p.recipients[row.Channel] = append(p.recipients[row.Channel], row.Account)
+		}
 		if known {
 			continue // another account of the same person
 		}
@@ -494,9 +497,8 @@ func (s *Store) addEmails(ctx context.Context, organizationID string, userIDs []
 		return err
 	}
 	for _, row := range rows {
-		p := d.people[row.UserID]
-		p.emails = append(p.emails, row.Address)
-		d.people[row.UserID] = p
+		recipients := d.people[row.UserID].recipients
+		recipients["email"] = append(recipients["email"], row.Address)
 	}
 	return nil
 }
@@ -539,7 +541,7 @@ func (s *Store) insertPages(ctx context.Context, page gen.InsertPageParams, plan
 	for _, userID := range plan.UserIDs {
 		g.TimeZone = d.people[userID].timeZone
 		page.Message = texts.Page(g)
-		for channel, recipients := range map[string][]string{"telegram": d.people[userID].accounts, "email": d.people[userID].emails} {
+		for channel, recipients := range d.people[userID].recipients {
 			for i, recipient := range recipients {
 				page.ID, page.UserID, page.Channel, page.Recipient = newID(), &userID, channel, recipient
 				page.RulePosition = int32(i)

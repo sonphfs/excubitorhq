@@ -86,11 +86,16 @@ const (
 	ackTimeout = 5 * time.Second
 )
 
+// Handler answers a request, for which Slack waits 3 seconds. The reply is nil
+// for a press. After, unless it is nil, runs once Slack has its answer, and
+// may take longer.
+type Handler func(ctx context.Context, r Request) (reply *Reply, after func())
+
 // Listen receives requests over Socket Mode until ctx ends or Slack refuses
 // the app token. It connects again by itself. Handle may run several times at
-// the same time, and Slack waits 3 seconds for its result. Connected hears
-// about every change, and why there is no connection.
-func (c *Channel) Listen(ctx context.Context, handle func(context.Context, Request) *Reply, connected func(bool, error)) error {
+// the same time. Connected hears about every change, and why there is no
+// connection.
+func (c *Channel) Listen(ctx context.Context, handle Handler, connected func(bool, error)) error {
 	client := socketmode.New(c.client,
 		socketmode.OptionDialer(&websocket.Dialer{NetDialContext: c.policy.Dial, HandshakeTimeout: requestTimeout, WriteBufferSize: 32 << 10}),
 		socketmode.OptionReadLimit(maxFrame),
@@ -136,7 +141,11 @@ func (c *Channel) Listen(ctx context.Context, handle func(context.Context, Reque
 			free <- struct{}{}
 			working.Go(func() {
 				defer func() { <-free }()
-				acknowledge(ctx, client, event.Request.EnvelopeID, handle(ctx, request))
+				reply, after := handle(ctx, request)
+				acknowledge(ctx, client, event.Request.EnvelopeID, reply)
+				if after != nil {
+					after()
+				}
 			})
 		}
 	}

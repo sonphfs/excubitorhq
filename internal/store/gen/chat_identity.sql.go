@@ -81,25 +81,27 @@ func (q *Queries) InsertChatIdentity(ctx context.Context, arg InsertChatIdentity
 	return err
 }
 
-const insertTelegramMethod = `-- name: InsertTelegramMethod :exec
+const insertChatMethod = `-- name: InsertChatMethod :exec
 INSERT INTO contact_method (organization_id, id, user_id, type, chat_identity_id, verified_at, created_at)
-VALUES ($1, $2, $3, 'telegram', $4, $5::timestamptz, $5::timestamptz)
+VALUES ($1, $2, $3, $4, $5, $6::timestamptz, $6::timestamptz)
 `
 
-type InsertTelegramMethodParams struct {
+type InsertChatMethodParams struct {
 	OrganizationID string
 	ID             string
 	UserID         string
+	Type           string
 	ChatIdentityID *string
 	CreatedAt      time.Time
 }
 
 // The code has proven that the account belongs to the user.
-func (q *Queries) InsertTelegramMethod(ctx context.Context, arg InsertTelegramMethodParams) error {
-	_, err := q.db.Exec(ctx, insertTelegramMethod,
+func (q *Queries) InsertChatMethod(ctx context.Context, arg InsertChatMethodParams) error {
+	_, err := q.db.Exec(ctx, insertChatMethod,
 		arg.OrganizationID,
 		arg.ID,
 		arg.UserID,
+		arg.Type,
 		arg.ChatIdentityID,
 		arg.CreatedAt,
 	)

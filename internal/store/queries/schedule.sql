@@ -102,13 +102,13 @@ SELECT * FROM schedule_override
 WHERE organization_id = @organization_id AND schedule_id = @schedule_id AND ends_at > @starts_at AND starts_at < @ends_at
 ORDER BY starts_at;
 
--- A page goes through a verified Telegram account that is still linked.
+-- A page goes through a verified chat account that is still linked.
 -- Email does not count.
 -- name: ListUsersThatCanBePaged :many
 SELECT DISTINCT m.user_id FROM contact_method AS m
 JOIN chat_identity AS c ON c.organization_id = m.organization_id AND c.id = m.chat_identity_id
 WHERE m.organization_id = @organization_id AND m.user_id = ANY(@user_ids::uuid[])
-    AND m.type = 'telegram' AND m.verified_at IS NOT NULL AND c.unlinked_at IS NULL;
+    AND m.type IN ('telegram', 'slack') AND m.verified_at IS NOT NULL AND c.unlinked_at IS NULL;
 
 -- name: ListScheduleNames :many
 SELECT s.id, s.name, t.name AS team_name FROM schedule AS s

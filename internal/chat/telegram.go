@@ -6,6 +6,7 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/sonphfs/excubitorhq/internal/notify"
 	"github.com/sonphfs/excubitorhq/internal/notify/telegram"
@@ -20,6 +21,8 @@ var onTelegram = platform{
 	notLinked:  "Your Telegram account is not linked to an Excubitor user. Open a private chat with this bot, press Start and send your one-time code.",
 	linked:     "Pages for you will arrive in this chat.",
 	unlinked:   "Unlinked. You will no longer be paged in this chat.",
+	commands:   []string{doLink, doUnlink, doOverride},
+	pause:      time.Second,
 }
 
 // Telegram is what the bot does in Telegram, as telegram.Channel does it.

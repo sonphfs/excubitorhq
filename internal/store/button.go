@@ -22,6 +22,9 @@ const (
 	DoResolve      Action = "resolve"
 )
 
+// Actions are all actions of buttons.
+var Actions = []Action{DoAcknowledge, DoChooseSnooze, DoSnooze, DoGoBack, DoResolve}
+
 // SnoozeTimes are the durations that a button offers.
 var SnoozeTimes = []time.Duration{30 * time.Minute, time.Hour, 4 * time.Hour}
 

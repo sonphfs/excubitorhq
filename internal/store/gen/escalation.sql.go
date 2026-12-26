@@ -607,12 +607,12 @@ func (q *Queries) ListMemberIDs(ctx context.Context, arg ListMemberIDsParams) ([
 }
 
 const listPagingMethods = `-- name: ListPagingMethods :many
-SELECT u.id, u.name, u.time_zone, coalesce(c.external_user_id, '')::text AS account
+SELECT u.id, u.name, u.time_zone, coalesce(m.type, '')::text AS channel, coalesce(c.external_user_id, '')::text AS account
 FROM users AS u
 LEFT JOIN (
     contact_method AS m
     JOIN chat_identity AS c ON c.organization_id = m.organization_id AND c.id = m.chat_identity_id AND c.unlinked_at IS NULL
-) ON m.organization_id = u.organization_id AND m.user_id = u.id AND m.type = 'telegram' AND m.verified_at IS NOT NULL
+) ON m.organization_id = u.organization_id AND m.user_id = u.id AND m.type IN ('telegram', 'slack') AND m.verified_at IS NOT NULL
 WHERE u.organization_id = $1 AND u.id = ANY ($2::uuid[])
 ORDER BY u.name, u.id, m.created_at, m.id
 `
@@ -626,12 +626,13 @@ type ListPagingMethodsRow struct {
 	ID       string
 	Name     string
 	TimeZone string
+	Channel  string
 	Account  string
 }
 
-// The names and time zones of people, and where to page them. A page goes through a
-// verified Telegram account that is still linked; the account is empty for a
-// person without one.
+// The names and time zones of people, and where to page them. A page goes
+// through every verified chat account that is still linked; the account is
+// empty for a person without one.
 func (q *Queries) ListPagingMethods(ctx context.Context, arg ListPagingMethodsParams) ([]ListPagingMethodsRow, error) {
 	rows, err := q.db.Query(ctx, listPagingMethods, arg.OrganizationID, arg.UserIds)
 	if err != nil {
@@ -645,6 +646,7 @@ func (q *Queries) ListPagingMethods(ctx context.Context, arg ListPagingMethodsPa
 			&i.ID,
 			&i.Name,
 			&i.TimeZone,
+			&i.Channel,
 			&i.Account,
 		); err != nil {
 			return nil, err

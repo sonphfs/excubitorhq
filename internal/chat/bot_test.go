@@ -63,7 +63,7 @@ func (f *botFixture) code(t *testing.T, u store.User) string {
 // send returns what the bot answers to a message, and to whom.
 func (f *botFixture) send(t *testing.T, m telegram.Message) (recipient, text string) {
 	t.Helper()
-	f.clock.Advance(strangerPause)
+	f.clock.Advance(onTelegram.pause)
 	return f.sendAtOnce(t, m)
 }
 
