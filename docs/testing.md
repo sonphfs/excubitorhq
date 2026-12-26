@@ -164,9 +164,11 @@ To look around in the installation, run `test/smoke/smoke.sh up`, then `test`, t
 
 ### Two replicas (EXC-410)
 
-`make replicas` installs the server the same way, but starts it twice: [replicas.yaml](../test/smoke/replicas.yaml) is all that it changes in the Compose file of an installation. Both servers have all roles, one database and the fake Telegram. It runs on every pull request as the check "Two replicas".
+`make replicas` installs the server the same way, but starts it twice: [replicas.yaml](../test/smoke/replicas.yaml) is all that it changes in the Compose file of an installation: a second server, and a proxy in front of both. Both servers have all roles, one database and the fake Telegram. It runs on every pull request as the check "Two replicas".
 
 `test/smoke/replicas_test.go` sends 1,000 alerts, each to both servers at the same moment, as a pair of monitoring servers does. The 2,000 events have to become 1,000 groups of 2 events and exactly 1,000 messages: one for each alert, in its own chat. The test counts at the fake Telegram when the database has no event and no message left to work on. It also checks that both servers have sent some of the messages. The alerts go to 100 chats, because Telegram takes only about one message a second for a chat.
+
+Then the test restarts one server after the other (EXC-412), while 200 requests a second go through a [Caddy proxy](running.md#restart-without-a-gap) and the fake Telegram is slow. No request may fail, each server has to stop by itself within 25 seconds with exit code 0, and in the end each alert is one message. This proves an orderly stop only; a crash has tests of its own.
 
 `SUITE=replicas test/smoke/smoke.sh up` starts this installation to look around.
 

@@ -39,12 +39,18 @@ var system = clock.NewSystem()
 // name of the project in the environment.
 func docker(t *testing.T, args ...string) string {
 	t.Helper()
-	command := exec.CommandContext(t.Context(), "docker", append([]string{"compose"}, args...)...) //nolint:gosec // the arguments are in this file
+	return run(t, append([]string{"compose"}, args...)...)
+}
+
+// run runs a command of Docker.
+func run(t *testing.T, args ...string) string {
+	t.Helper()
+	command := exec.CommandContext(t.Context(), "docker", args...) //nolint:gosec // the arguments are in this package
 	var stderr strings.Builder
 	command.Stderr = &stderr
 	out, err := command.Output()
 	if err != nil {
-		t.Fatalf("docker compose %s: %v\n%s", args[0], err, stderr.String())
+		t.Fatalf("docker %s: %v\n%s", strings.Join(args[:min(2, len(args))], " "), err, stderr.String())
 	}
 	return strings.TrimSpace(string(out))
 }

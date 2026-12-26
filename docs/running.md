@@ -286,6 +286,27 @@ curl -i http://localhost:8080/v1/ingest/generic \
 
 With only one server you can leave out step 2: set `EXCUBITOR_AUTO_MIGRATE=true`, and the server upgrades the schema when it starts. The process must have all roles. If another server is connected to the database, the schema stays as it is, and you have to run `migrate`.
 
+## Restart without a gap
+
+With two servers on one database, one can stop while the other goes on. All roles may run on both. A proxy in front has to send a request again to the other server when one goes away. This is safe, because the server makes one alert group out of an alert that comes twice. With Caddy:
+
+```text
+handle /v1/ingest/* {
+	reverse_proxy 10.0.0.1:8080 10.0.0.2:8080 {
+		lb_try_duration 10s
+		fail_duration 5s
+		lb_retry_match path /v1/ingest/*
+		request_buffers 2MB
+	}
+}
+```
+
+- `lb_try_duration` looks for another server for 10 seconds, and `fail_duration` leaves out one that did not answer.
+- `lb_retry_match` also repeats a request that was already on its way. By default, Caddy does this only for `GET`.
+- `request_buffers` keeps the body for that. Without it the proxy answers 502. It has to be larger than `EXCUBITOR_INGEST_MAX_BODY_BYTES`.
+
+Then stop one server, start it, wait until [`/readyz`](observability.md) answers with 200, and go on with the other one. A test does this on every change, with 200 requests a second: no request fails, and every alert is one message.
+
 ## Stop it
 
 On SIGTERM or Ctrl+C the server takes no new alerts and finishes the requests and sends that have begun. This takes at most 25 seconds. What is not finished by then is left behind: the server logs `server stopped too early` and ends with exit code 1. Give it 30 seconds before you kill it. A second signal ends it at once. Alerts that were answered with `202` are not lost either way.

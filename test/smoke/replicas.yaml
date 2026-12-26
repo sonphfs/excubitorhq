@@ -6,3 +6,29 @@ services:
   server:
     deploy:
       replicas: 2
+
+  proxy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    configs:
+      - source: caddy
+        target: /etc/caddy/Caddyfile
+    ports:
+      - "127.0.0.1:0:8080"
+    mem_limit: 128m
+
+configs:
+  caddy:
+    # docs/running.md explains the settings.
+    content: |
+      {
+        auto_https off
+        admin off
+      }
+      :8080 {
+        reverse_proxy ${COMPOSE_PROJECT_NAME}-server-1:8080 ${COMPOSE_PROJECT_NAME}-server-2:8080 {
+          lb_try_duration 10s
+          fail_duration 5s
+          lb_retry_match path /v1/ingest/*
+          request_buffers 2MB
+        }
+      }
