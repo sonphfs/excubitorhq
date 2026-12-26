@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"\":\"\",\"\":\"\",\"\":[{\"\":\"\",\"\":{\"\":\"\",\"\":\"\",\"\":\"\",\"\":\"\"},\"\":{\"\":\"\",\"\":\"\",\"\":\"\"},\"\":\"\",\"\":\"\",\"\":\"\",\"\":\"\",\"\":\"\",\"\":\"\",\"\":\"\",\"\":\"\",\"\":null,\"\":\"\",\"\":1}],\"\":{\"\":\"y\"},\"commonLabels\":{\"alertname\":\"High latency\",\"grafana_folder\":\"Shop\",\"service\":\"checkout\",\"severity\":\"ical\"},\"\":{\"\":\"Updated\",\"\":\"https://example.com/runbooks/latency\",\"\":\"p99 latency of checkout is above 2 seconds\"},\"\":\"http://localhost:3000/\",\"Version\x7f\xff\"1")

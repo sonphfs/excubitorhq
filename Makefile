@@ -77,6 +77,7 @@ check:
 	python3 tools/check/quarantine_test.py
 	python3 tools/check/quarantine.py
 	python3 tools/check/coverage_test.py
+	python3 tools/fuzz/fuzz_test.py
 	python3 tools/criticality/report_test.py
 	python3 tools/release/trains_test.py
 	python3 tools/release/trains.py --check
@@ -104,6 +105,13 @@ test:
 test-escalation:
 	$(GO) test -count=1 -timeout 5s ./internal/escalation
 	$(GO) test -count=1 -timeout 5s -run '^TestEscalation' ./internal/store
+
+# Fuzz one target, as the nightly job does (docs/testing.md).
+.PHONY: fuzz
+FUZZ ?= FuzzGeneric
+FUZZTIME ?= 1m
+fuzz:
+	python3 tools/fuzz/fuzz.py run $(FUZZ) $(FUZZTIME) fuzz-report.md
 
 # Quality gate 3 (docs/testing.md): the core packages have at least 90% of
 # their statements covered, and no less than another commit. Reads the profile
