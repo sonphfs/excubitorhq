@@ -10,8 +10,11 @@ package secret
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hkdf"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -41,12 +44,13 @@ func random() []byte {
 type Keys struct {
 	current string // its ID
 	byID    map[string]cipher.AEAD
+	signing map[string][]byte // keys for Sign, made from the master keys
 }
 
 // ParseKeys reads the current master key, which encrypts, and a list of
 // others, separated by commas, which only decrypt. An error shows no key.
 func ParseKeys(current, others string) (Keys, error) {
-	k := Keys{byID: map[string]cipher.AEAD{}}
+	k := Keys{byID: map[string]cipher.AEAD{}, signing: map[string][]byte{}}
 	id, err := k.add(current)
 	if err != nil {
 		return Keys{}, err
@@ -72,7 +76,8 @@ func (k Keys) add(text string) (id string, err error) {
 	hash := sha256.Sum256(append([]byte("excubitor master key "), key...))
 	id = hex.EncodeToString(hash[:8])
 	k.byID[id] = gcm(key)
-	return id, nil
+	k.signing[id], err = hkdf.Key(sha256.New, key, nil, "excubitor signature", keySize)
+	return id, err
 }
 
 // gcm returns AES-256-GCM that puts a random nonce in front of what it
@@ -164,4 +169,30 @@ func (k Keys) dataKey(at Place, s Sealed) ([]byte, error) {
 		return nil, fmt.Errorf("decrypt the data key of %s: %w", at.Name, err)
 	}
 	return key, nil
+}
+
+// Sign proves that this installation has written a value, and for which
+// place. It uses the current master key.
+func (k Keys) Sign(at Place, value []byte) []byte {
+	return sign(k.signing[k.current], at, value)
+}
+
+// Signed returns whether a signature belongs to a value. It knows those of
+// every key that is loaded.
+func (k Keys) Signed(at Place, value, signature []byte) bool {
+	for _, key := range k.signing {
+		if hmac.Equal(sign(key, at, value), signature) {
+			return true
+		}
+	}
+	return false
+}
+
+func sign(key []byte, at Place, value []byte) []byte {
+	mac := hmac.New(sha256.New, key)
+	place := at.bind("signature")
+	mac.Write(binary.BigEndian.AppendUint32(nil, uint32(len(place)))) //nolint:gosec // a name is short
+	mac.Write(place)
+	mac.Write(value)
+	return mac.Sum(nil)
 }

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -126,6 +127,33 @@ func TestParseKeysAcceptsOneFormat(t *testing.T) {
 		}
 		if shown := fmt.Sprintf("%v %+v", keys, struct{ K secret.Keys }{keys}); c.ok && (strings.Contains(shown, good[:8]) || strings.Contains(shown, "map")) {
 			t.Errorf("%s: printed as %s", name, shown)
+		}
+	}
+}
+
+func TestSignatures(t *testing.T) {
+	first, second := secret.NewKey(), secret.NewKey()
+	keys := func(current, others string) secret.Keys { return parse(t, current, others) }
+	at, value := secret.Place{OrganizationID: "o1", Name: "ack"}, []byte("value")
+	old := keys(first, "")
+	signature := old.Sign(at, value)
+	if !old.Signed(at, value, signature) || !keys(second, first).Signed(at, value, signature) {
+		t.Error("a good signature is refused")
+	}
+	changed := slices.Clone(signature)
+	changed[0] ^= 1
+	for name, ok := range map[string]bool{
+		"another value":        old.Signed(at, []byte("valuf"), signature),
+		"another organization": old.Signed(secret.Place{OrganizationID: "o2", Name: "ack"}, value, signature),
+		"another place":        old.Signed(secret.Place{OrganizationID: "o1", Name: "acl"}, value, signature),
+		"a shifted border":     old.Signed(secret.Place{OrganizationID: "o1", Name: "ackv"}, []byte("alue"), signature),
+		"a changed signature":  old.Signed(at, value, changed),
+		"half a signature":     old.Signed(at, value, signature[:16]),
+		"no signature":         old.Signed(at, value, nil),
+		"a key that is gone":   keys(second, "").Signed(at, value, signature),
+	} {
+		if ok {
+			t.Errorf("%s is accepted", name)
 		}
 	}
 }
