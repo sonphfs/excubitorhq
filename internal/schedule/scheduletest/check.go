@@ -3,6 +3,7 @@
 package scheduletest
 
 import (
+	"embed"
 	"encoding/json"
 	"os"
 	"strconv"
@@ -13,12 +14,35 @@ import (
 // failure prints the value that repeats it.
 const SeedVariable = "EXCUBITOR_SCHEDULE_SEED"
 
-// Check calls property with count random cases. If one returns an error, the
+// saved has the cases that a property has failed for once, and a few that find
+// a common mistake. To add one, copy what Check prints into a new file.
+//
+//go:embed testdata/cases/*.json
+var saved embed.FS
+
+// Check calls property with the saved cases and with count random ones. If one returns an error, the
 // test fails with the smallest case that still does. The seeds are the same
 // on every run, so that a pull request does not fail by chance; set
 // SeedVariable to look at others.
 func Check(t *testing.T, count int, property func(Case) error) {
 	t.Helper()
+	files, err := saved.ReadDir("testdata/cases")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		text, err := saved.ReadFile("testdata/cases/" + file.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var c Case
+		if err := json.Unmarshal(text, &c); err != nil {
+			t.Fatalf("%s: %v", file.Name(), err)
+		}
+		if err := property(c); err != nil {
+			t.Fatalf("%s: %v", file.Name(), err)
+		}
+	}
 	first := uint64(1)
 	if text := os.Getenv(SeedVariable); text != "" {
 		seed, err := strconv.ParseUint(text, 10, 64)

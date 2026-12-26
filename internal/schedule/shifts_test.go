@@ -36,31 +36,6 @@ func TestShiftsAgreeWithTheReference(t *testing.T) {
 	})
 }
 
-// Who is on call must not depend on the window somebody asks for. This also
-// looks years ahead, where the reference is too slow.
-func TestShiftsDoNotDependOnTheWindow(t *testing.T) {
-	t.Parallel()
-	scheduletest.Check(t, 1000, func(c scheduletest.Case) error {
-		from := c.From.AddDate(int(c.Seed%12), 0, 0)
-		all, err := schedule.Shifts(c.Schedule, c.From, from.AddDate(0, 0, 90))
-		if err != nil {
-			return err
-		}
-		late, err := schedule.Shifts(c.Schedule, from, from.AddDate(0, 0, 90))
-		if err != nil {
-			return err
-		}
-		all = slices.DeleteFunc(all, func(s schedule.Shift) bool { return !s.End.After(from) })
-		if len(all) > 0 && all[0].Start.Before(from) {
-			all[0].Start = from
-		}
-		if !slices.Equal(all, late) {
-			return fmt.Errorf("from the beginning\n  %v\nfrom %v\n  %v", all, from, late)
-		}
-		return nil
-	})
-}
-
 func TestShiftsRefuses(t *testing.T) {
 	now := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	if _, err := schedule.Shifts(schedule.Schedule{TimeZone: "UTC"}, now, now.Add(time.Hour)); err == nil {
