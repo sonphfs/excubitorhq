@@ -173,7 +173,7 @@ func TestAnEscalationSurvivesAReplica(t *testing.T) {
 		for _, r := range c.Replicas {
 			for _, sent := range r.Channel.Sent() {
 				all = append(all, fmt.Sprint(sent.At.Sub(Start).Truncate(time.Minute).Minutes(), " ", sent.Recipient))
-				if !strings.HasPrefix(sent.Content.Text(), "FIRING critical\nthe disk is full\n\nStarted: 2027-01-04 09:00:00 UTC\nEvents: 1\nEscalation: step ") {
+				if !strings.HasPrefix(sent.Content.Text(), "FIRING critical\nthe disk is full\n\n") || !strings.Contains(sent.Content.Text(), "\n\nTeam: Core\nStarted: 2027-01-04 09:00:00 UTC\nEvents: 1\nEscalation: step ") {
 					t.Errorf("text %q", sent.Content.Text())
 				}
 			}
@@ -195,6 +195,10 @@ func TestAnEscalationSurvivesAReplica(t *testing.T) {
 	var group string
 	for _, r := range c.Replicas {
 		for _, sent := range r.Channel.Sent() {
+			waited := sent.At.Sub(Start).Truncate(time.Minute)
+			if got := strings.Contains(sent.Content.Text(), "\n\nNot acknowledged for "+notify.Duration(waited)+".\n\n"); got != (waited > 0) {
+				t.Errorf("%v after the start: %q", waited, sent.Content.Text())
+			}
 			_, group, _ = strings.Cut(sent.Content.Text(), "Alert group: ")
 		}
 	}

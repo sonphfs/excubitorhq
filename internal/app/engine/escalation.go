@@ -12,6 +12,7 @@ import (
 
 	"github.com/sonphfs/excubitorhq/internal/escalation"
 	"github.com/sonphfs/excubitorhq/internal/notify"
+	"github.com/sonphfs/excubitorhq/internal/schedule"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
@@ -30,6 +31,20 @@ type texts struct{}
 
 func (texts) Page(g store.GroupDetails) string {
 	c := about(g, "FIRING")
+	switch {
+	case g.Returned != nil:
+		person := name(g.Returned.Person)
+		if person == "" {
+			person = "somebody"
+		}
+		line := "Acknowledgement by " + person + " expired at "
+		if g.Returned.From == "snoozed" {
+			line = "Snooze by " + person + " ended at "
+		}
+		c.Notes = []string{line + schedule.Local(g.Returned.At, g.TimeZone) + ".", ""}
+	case g.Waited > 0:
+		c.Notes = []string{"Not acknowledged for " + notify.Duration(g.Waited) + ".", ""}
+	}
 	c.Labels = notify.Labels(g.Labels)
 	c.More = append([]notify.Field{{Name: "Escalation", Value: position(g, g.At)}}, c.More...)
 	return c.Encode()
@@ -58,8 +73,11 @@ func about(g store.GroupDetails, status string) notify.Content {
 	if g.Service != "" {
 		c.About = append(c.About, notify.Field{Name: "Service", Value: g.Service})
 	}
+	if g.Team != "" {
+		c.About = append(c.About, notify.Field{Name: "Team", Value: g.Team})
+	}
 	c.About = append(c.About,
-		notify.Field{Name: "Started", Value: g.StartedAt.UTC().Format(timeFormat)},
+		notify.Field{Name: "Started", Value: schedule.Local(g.StartedAt, g.TimeZone)},
 		notify.Field{Name: "Events", Value: strconv.FormatInt(g.Events, 10)})
 	return c
 }

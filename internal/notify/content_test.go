@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 var full = Content{
@@ -74,6 +75,17 @@ func TestCut(t *testing.T) {
 	} {
 		if got := Cut(text, 10); got != want {
 			t.Errorf("Cut(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
+func TestDuration(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		-time.Second: "0 s", 0: "0 s", 59 * time.Second: "59 s", time.Minute: "1 min", 61*time.Minute + 5*time.Second: "1 h 1 min",
+		time.Hour + time.Second: "1 h", 26 * time.Hour: "1 d 2 h", 90 * time.Second: "1 min 30 s",
+	} {
+		if got := Duration(d); got != want {
+			t.Errorf("Duration(%v) = %q, want %q", d, got, want)
 		}
 	}
 }

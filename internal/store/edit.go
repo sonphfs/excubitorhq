@@ -19,6 +19,7 @@ type Edit struct {
 	Message           string // as it was sent
 	ProviderMessageID string
 	GroupID           string
+	TimeZone          string // of the person who has the message; empty in a shared chat
 
 	due time.Time // proves the claim to FinishEdit
 }
@@ -36,7 +37,7 @@ func (s *Store) ClaimEdits(ctx context.Context, organizationID string, now time.
 	for i, row := range rows {
 		edits[i] = Edit{
 			ID: row.ID, Channel: row.Channel, Recipient: row.Recipient, Message: row.Message,
-			ProviderMessageID: row.ProviderMessageID, GroupID: row.GroupID, due: *row.EditDueAt,
+			ProviderMessageID: row.ProviderMessageID, GroupID: row.GroupID, TimeZone: row.TimeZone, due: *row.EditDueAt,
 		}
 	}
 	return edits, nil

@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -25,9 +26,10 @@ type Content struct {
 	More   []Field  `json:"more,omitempty"`   // the lines after the labels
 }
 
-// Field is a line such as "Service: billing".
+// Field is a line such as "Service: billing". Without a name it is only the
+// value.
 type Field struct {
-	Name  string `json:"name"`
+	Name  string `json:"name,omitempty"`
 	Value string `json:"value"`
 }
 
@@ -137,7 +139,11 @@ func (c Content) Layout(head, own, foreign func(string) string) string {
 	}
 	fields := func(all []Field) {
 		for _, f := range all {
-			lines = append(lines, own(f.Name+": "+f.Value))
+			line := f.Value
+			if f.Name != "" {
+				line = f.Name + ": " + line
+			}
+			lines = append(lines, own(line))
 		}
 	}
 	fields(c.About)
@@ -153,6 +159,29 @@ func (c Content) Layout(head, own, foreign func(string) string) string {
 	}
 	fields(c.More)
 	return strings.Join(lines, "\n")
+}
+
+// Duration writes a length of time in its two largest units.
+func Duration(d time.Duration) string {
+	units := []struct {
+		name string
+		size time.Duration
+	}{{"d", 24 * time.Hour}, {"h", time.Hour}, {"min", time.Minute}, {"s", time.Second}}
+	d = max(d, 0)
+	for i, u := range units {
+		count := d / u.size
+		if count == 0 && i < len(units)-1 {
+			continue
+		}
+		text := fmt.Sprintf("%d %s", count, u.name)
+		if i+1 < len(units) {
+			if next := d % u.size / units[i+1].size; next > 0 {
+				text += fmt.Sprintf(" %d %s", next, units[i+1].name)
+			}
+		}
+		return text
+	}
+	return "" // not reached
 }
 
 // Cut cleans a text and shortens it to at most limit characters.

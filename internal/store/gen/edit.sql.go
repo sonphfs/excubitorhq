@@ -24,6 +24,7 @@ SET edit_due_at = $3
 FROM due
 WHERE n.organization_id = $1 AND n.id = due.id
 RETURNING n.id, n.channel, n.recipient, n.message, coalesce(n.provider_message_id, '')::text AS provider_message_id, n.edit_due_at,
+    coalesce((SELECT u.time_zone FROM users AS u WHERE u.organization_id = n.organization_id AND u.id = n.user_id), '')::text AS time_zone,
     coalesce(n.alert_group_id::text, (
         SELECT r.alert_group_id::text FROM escalation_run AS r
         WHERE r.organization_id = n.organization_id AND r.id = n.escalation_run_id
@@ -44,6 +45,7 @@ type ClaimEditsRow struct {
 	Message           string
 	ProviderMessageID string
 	EditDueAt         *time.Time
+	TimeZone          string
 	GroupID           string
 }
 
@@ -69,6 +71,7 @@ func (q *Queries) ClaimEdits(ctx context.Context, arg ClaimEditsParams) ([]Claim
 			&i.Message,
 			&i.ProviderMessageID,
 			&i.EditDueAt,
+			&i.TimeZone,
 			&i.GroupID,
 		); err != nil {
 			return nil, err

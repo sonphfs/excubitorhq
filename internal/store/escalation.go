@@ -189,10 +189,21 @@ type GroupDetails struct {
 	StartedAt time.Time
 	Events    int64
 	Service   string // empty if the integration has none
+	Team      string // that owns the service or the policy; may be empty
+	TimeZone  string // of the reader; empty in a shared chat
 	Policy    string // empty if it was deleted during the run
 	At        escalation.Position
 	Steps     int
 	Loops     int
+	Waited    time.Duration // since the run began
+	Returned  *Return       // only for the first pages after it
+}
+
+// Return is why a group fires again without a new alert.
+type Return struct {
+	From   string // acknowledged or snoozed
+	Person string // who had acknowledged or snoozed it; empty if the user was deleted
+	At     time.Time
 }
 
 // Skip is a step that did not page everybody it should.
@@ -222,7 +233,7 @@ type Voice struct {
 
 // startRun begins an escalation. The first step runs at once. Without a
 // policy the run is over at once, and the chat of the server hears it.
-func (s *Store) startRun(ctx context.Context, organizationID, groupID string, policyID *string, now time.Time, v Voice) error {
+func (s *Store) startRun(ctx context.Context, organizationID, groupID string, policyID *string, now time.Time, v Voice, returned *Return) error {
 	id := newID()
 	err := s.queries.InsertRun(ctx, gen.InsertRunParams{
 		OrganizationID: organizationID, ID: id, AlertGroupID: groupID, EscalationPolicyID: policyID, StartedAt: now,
@@ -230,7 +241,7 @@ func (s *Store) startRun(ctx context.Context, organizationID, groupID string, po
 	if err != nil {
 		return err
 	}
-	return s.advance(ctx, organizationID, groupID, id, policyID, escalation.First, now, v)
+	return s.advance(ctx, organizationID, groupID, id, policyID, escalation.First, now, now, v, returned)
 }
 
 // Fire does the work of a timer: it runs the next step, or it ends a snooze
@@ -257,7 +268,7 @@ func (s *Store) runStep(ctx context.Context, organizationID string, t Timer, now
 	if err != nil {
 		return err
 	}
-	return s.advance(ctx, organizationID, run.AlertGroupID, run.ID, run.EscalationPolicyID, t.At, now, v)
+	return s.advance(ctx, organizationID, run.AlertGroupID, run.ID, run.EscalationPolicyID, t.At, run.StartedAt, now, v, nil)
 }
 
 // endRun stops the escalation of a group, if there is one. The caller has
@@ -270,8 +281,9 @@ func (s *Store) endRun(ctx context.Context, organizationID, groupID, reason stri
 	return s.CancelTimers(ctx, organizationID, groupID)
 }
 
-// advance runs the steps that fall due now and schedules the next one.
-func (s *Store) advance(ctx context.Context, organizationID, groupID, runID string, policyID *string, at escalation.Position, now time.Time, v Voice) error {
+// advance runs the steps that fall due now and schedules the next one. The
+// run began at the time began.
+func (s *Store) advance(ctx context.Context, organizationID, groupID, runID string, policyID *string, at escalation.Position, began, now time.Time, v Voice, returned *Return) error {
 	group, err := s.queries.GetGroupToTell(ctx, gen.GetGroupToTellParams{OrganizationID: organizationID, ID: groupID})
 	if err != nil {
 		return err
@@ -308,7 +320,8 @@ func (s *Store) advance(ctx context.Context, organizationID, groupID, runID stri
 
 	details := GroupDetails{
 		ID: groupID, Title: group.Title, Severity: group.Severity, StartedAt: group.FirstEventAt.UTC(), Events: group.EventCount,
-		Service: group.ServiceName, Policy: policy.Name, At: at, Steps: len(policy.Steps), Loops: policy.Repeat + 1,
+		Service: group.ServiceName, Team: group.TeamName, Policy: policy.Name, At: at, Steps: len(policy.Steps), Loops: policy.Repeat + 1,
+		Waited: now.Sub(began), Returned: returned,
 	}
 	if err := json.Unmarshal(group.Labels, &details.Labels); err != nil {
 		return fmt.Errorf("read the labels of a group: %w", err)
@@ -317,8 +330,7 @@ func (s *Store) advance(ctx context.Context, organizationID, groupID, runID stri
 	if plan.At != (escalation.Position{}) {
 		details.At = plan.At
 		page.AlertGroupID, page.LoopNumber, page.StepPosition = &groupID, number(plan.At.Loop), number(plan.At.Step)
-		page.Message = v.Texts.Page(details)
-		if err := s.insertPages(ctx, page, plan, people); err != nil {
+		if err := s.insertPages(ctx, page, plan, people, details, v.Texts); err != nil {
 			return err
 		}
 		if plan.At != escalation.First {
@@ -353,6 +365,7 @@ func number(n int) *int32 { return new(int32(n)) } //nolint:gosec // a loop or a
 // person is a possible receiver of a page.
 type person struct {
 	name     string
+	timeZone string
 	accounts []string // Telegram accounts, in a fixed order
 }
 
@@ -391,7 +404,7 @@ func (s *Store) reach(ctx context.Context, organizationID string, step escalatio
 	var r escalation.Reach
 	for _, row := range rows {
 		p, known := found[row.ID]
-		p.name = row.Name
+		p.name, p.timeZone = row.Name, row.TimeZone
 		if row.Account != "" {
 			p.accounts = append(p.accounts, row.Account)
 		}
@@ -435,16 +448,19 @@ func skips(policy Policy, plan escalation.Plan, d *directory) []Skip {
 	return all
 }
 
-func (s *Store) insertPages(ctx context.Context, page gen.InsertPageParams, plan escalation.Plan, d *directory) error {
+func (s *Store) insertPages(ctx context.Context, page gen.InsertPageParams, plan escalation.Plan, d *directory, g GroupDetails, texts Texts) error {
 	if plan.ChatChannel != "" {
 		chat, err := s.queries.GetChatChannel(ctx, gen.GetChatChannelParams{OrganizationID: page.OrganizationID, ID: plan.ChatChannel})
 		if err != nil {
 			return err
 		}
 		page.ID, page.ChatChannelID, page.Channel, page.Recipient = newID(), &chat.ID, chat.Provider, chat.ExternalChatID
+		page.Message = texts.Page(g)
 		return s.queries.InsertPage(ctx, page)
 	}
 	for _, userID := range plan.UserIDs {
+		g.TimeZone = d.people[userID].timeZone
+		page.Message = texts.Page(g)
 		for i, account := range d.people[userID].accounts {
 			page.ID, page.UserID, page.Channel, page.Recipient = newID(), &userID, "telegram", account
 			page.RulePosition = int32(i)

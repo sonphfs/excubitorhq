@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -13,7 +14,7 @@ import (
 
 func TestTheTextsOfAnEscalation(t *testing.T) {
 	g := store.GroupDetails{
-		ID: "g1", Title: "Disk full", Severity: "critical", Labels: map[string]string{"b": "2", "a": "1"}, Service: "db", Policy: "Night",
+		ID: "g1", Title: "Disk full", Severity: "critical", Labels: map[string]string{"b": "2", "a": "1"}, Service: "db", Team: "Core", Policy: "Night",
 		StartedAt: time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC), Events: 3, At: escalation.Position{Loop: 2, Step: 1}, Steps: 3, Loops: 2,
 	}
 	skipped := []store.Skip{
@@ -28,10 +29,22 @@ func TestTheTextsOfAnEscalation(t *testing.T) {
 		"Step 2 of 3, loop 2 of 2: nobody is in team Core\n" +
 		"Step 3 of 3, loop 2 of 2: Ann, Bob have no usable paging channel\n" +
 		"Step 3 of 3, loop 2 of 2: Ann has no usable paging channel\n"
-	const about = "Service: db\nStarted: 2027-01-04 09:00:00 UTC\nEvents: 3\n"
+	const about = "Service: db\nTeam: Core\nStarted: 2027-01-04 09:00:00 UTC\nEvents: 3\n"
 	deleted := g
 	deleted.Policy = ""
+	later, snoozed, acknowledged := g, g, g
+	later.Waited = 5 * time.Minute
+	snoozed.TimeZone = "Asia/Ho_Chi_Minh"
+	snoozed.Returned = &store.Return{From: "snoozed", Person: "Ann", At: g.StartedAt.Add(time.Hour)}
+	acknowledged.Returned = &store.Return{From: "acknowledged", At: g.StartedAt.Add(time.Hour)}
+	const page = "Labels: a=1, b=2\nEscalation: step 1 of 3, loop 2 of 2\nAlert group: g1"
 	for _, tt := range []struct{ got, want string }{
+		{texts{}.Page(later), "FIRING critical\nDisk full\n\nNot acknowledged for 5 min.\n\n" + about + page},
+		{
+			texts{}.Page(snoozed), "FIRING critical\nDisk full\n\nSnooze by Ann ended at 2027-01-04 17:00:00 UTC+07:00.\n\n" +
+				strings.Replace(about, "09:00:00 UTC", "16:00:00 UTC+07:00", 1) + page,
+		},
+		{texts{}.Page(acknowledged), "FIRING critical\nDisk full\n\nAcknowledgement by somebody expired at 2027-01-04 10:00:00 UTC.\n\n" + about + page},
 		{texts{}.Page(g), "FIRING critical\nDisk full\n\n" + about + "Labels: a=1, b=2\nEscalation: step 1 of 3, loop 2 of 2\nAlert group: g1"},
 		{texts{}.Skipped(g, skipped), "STEP SKIPPED\nDisk full\n\n" + reasons + "Service: db\nAlert group: g1"},
 		{texts{}.Unclaimed(g, skipped), "UNCLAIMED critical\nDisk full\n\nNobody acknowledged. Policy Night ended in loop 2 of 2.\n" + reasons + about + "Alert group: g1"},

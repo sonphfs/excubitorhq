@@ -2,7 +2,7 @@
 
 This page specifies the messages Excubitor sends on Telegram and by email in the first alpha: their content, the buttons, what a message looks like after a button is pressed, the error answers, and what happens when a user who is not linked presses a button. It prepares backlog task EXC-211 (milestone M1a).
 
-> **Status: design phase, Proposed, 2026-12-24.** The code words the Telegram messages of a new page, a step, a skipped step and an unclaimed alert like the templates below, except for the line Team, the reason lines of T2 and T3, and times in the zone of the recipient, which do not exist yet. Emails are worded but not sent (EXC-217). No message has been sent to a real chat. EXC-211 requires that the message templates are approved by 2 design partner teams. That approval has not happened: no design partner team has been recruited yet (EXC-051). Until it happens, every wording, layout, button label, limit and duration on this page is a proposal. Statements about the Telegram Bot API are written from existing knowledge and must be checked against the official documentation and in the spike of EXC-210.
+> **Status: design phase, Proposed, 2026-12-24.** The code words the Telegram messages of a new page, a step, a skipped step and an unclaimed alert, and their changes, like the templates below (EXC-216). Emails are worded but not sent (EXC-217). No message has been sent to a real chat. EXC-211 requires that the message templates are approved by 2 design partner teams. That approval has not happened: no design partner team has been recruited yet (EXC-051). Until it happens, every wording, layout, button label, limit and duration on this page is a proposal. Statements about the Telegram Bot API are written from existing knowledge and must be checked against the official documentation and in the spike of EXC-210.
 
 Sources: requirement B6 in the [system analysis](../../system-analysis.md); [ADR-0018](../adr/0018-chat-model-telegram-and-slack.md) (chat model); [ADR-0016](../adr/0016-expression-language-and-sandbox.md) (no user-written templates); [ADR-0030](../adr/0030-authentication-in-first-releases.md) (linked chat users); the [threat model](../threat-model.md); tasks EXC-211, EXC-214, EXC-215, EXC-216 and EXC-217 in the [backlog](../backlog.md). The behaviour behind each message is in the [escalation decision table](escalation-decision-table.md); its row codes (E01 to E36) are used below.
 
@@ -16,7 +16,7 @@ Sources: requirement B6 in the [system analysis](../../system-analysis.md); [ADR
 | A button carries no data | `callback_data` holds only an opaque 16-byte token that is looked up in the database | ADR-0018, EXC-215 |
 | A button press is not an identity | Every callback checks that `from.id` is linked in `chat_identity` and that the user has permission on the alert group | ADR-0018, EXC-215 |
 | Language | English only in M1a | Proposed. English and Vietnamese are a target for the UI in the system analysis; chat messages are not mentioned |
-| Times | Shown in the time zone of the recipient for a private chat and for email, and in the time zone of the team for a shared channel, always with the UTC offset | Proposed |
+| Times | Shown in the time zone of the recipient for a private chat and for email, and in UTC for a shared channel, because a team has no time zone. Always with the offset from UTC, such as `2027-01-04 16:00:00 UTC+07:00` | Proposed |
 | No link built from a payload | A message never turns payload text into a link, and link previews are turned off | EXC-216, ADR-0017 |
 
 ## Where messages go
@@ -52,13 +52,13 @@ Alert group: <group-id>
 
 ### T2. Escalation step
 
-Sent for any later step or loop (rows E10 and E11). It is the layout of T1 with one more line that says why the person is paged.
+Sent for any later step or loop (rows E10 and E11). It is the layout of T1 with one more line that says why the person is paged. The duration counts from the start of the escalation run, and is written in its two largest units, such as `1 h 5 min`. A step that runs at once, because those before it were skipped, has no such line.
 
 ```text
 FIRING <severity>
 <title>
 
-Not acknowledged after <minutes> min at step <previous-step>.
+Not acknowledged for <duration>.
 
 Service: <service>
 Team: <team>
@@ -155,14 +155,12 @@ A refused press changes nothing. It is written to the log with the reason and th
 
 ## A message after a button press
 
-After a successful action the first line and the button row change; the other lines stay. Every Telegram message of the alert group that still shows buttons is edited the same way, in private chats and in the shared channel, so that no chat keeps stale buttons. Edits never go ahead of a page: a page waits for at most one of them. A stale button that is pressed before its edit arrives gets the answer of the current state.
+After a successful action the message takes the layout below: a new first line, the present number of events, the lines and buttons of the state, and no line Escalation or reason for the page. The title and the labels stay as they were sent. Every Telegram message of the alert group that still shows buttons is edited the same way, in private chats and in the shared channel, so that no chat keeps stale buttons. Edits never go ahead of a page: a page waits for at most one of them. A stale button that is pressed before its edit arrives gets the answer of the current state.
 
 How it works (EXC-215): a change of the group marks its messages in the same transaction, and the role `notifier` changes them within about a second. If an edit fails, it is tried again after a minute; if Telegram refuses it for good, it is dropped. These messages stay as they are:
 
 - a message without buttons, because a later change is told in a new message;
 - a message in a private chat whose account has been unlinked since.
-
-Only the first line is replaced so far. The lines Returns to firing, Duration and Team below, and leaving out the line Escalation, are still to be built.
 
 ### After an acknowledgement
 
@@ -223,7 +221,7 @@ Alert group: <group-id>
 
 ### After a return to firing
 
-When a snooze ends or an acknowledgement expires, the old messages are edited to the line below with no button, and the page of T3 is sent as a new message.
+When a snooze ends or an acknowledgement expires, the old messages get the first line below and no button, and the page of T3 is sent as a new message.
 
 ```text
 FIRING AGAIN since <time>, see the new message

@@ -88,3 +88,15 @@ func TestValidate(t *testing.T) {
 		t.Errorf("a day 32 at 24:05: %v", err)
 	}
 }
+
+func TestLocal(t *testing.T) {
+	at := time.Date(2027, 7, 1, 22, 30, 5, 0, time.UTC)
+	for zone, want := range map[string]string{
+		"": "2027-07-01 22:30:05 UTC", "UTC": "2027-07-01 22:30:05 UTC", "Mars/Base": "2027-07-01 22:30:05 UTC",
+		"Asia/Kolkata": "2027-07-02 04:00:05 UTC+05:30", "America/New_York": "2027-07-01 18:30:05 UTC-04:00",
+	} {
+		if got := schedule.Local(at, zone); got != want {
+			t.Errorf("%q: %s, want %s", zone, got, want)
+		}
+	}
+}
