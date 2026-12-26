@@ -150,6 +150,15 @@ compose-test:
 systemd-test: build
 	CGO_ENABLED=0 $(GO) build -trimpath -o $(BIN_DIR)/fake-telegram ./cmd/fake-telegram
 	sudo ./tools/systemd/test.sh $(BINARY) $(BIN_DIR)/fake-telegram
+
+# Prove that the server reaches for no address that nobody has configured
+# (docs/testing.md). Needs Linux, root, strace and a PostgreSQL that runs.
+.PHONY: network-test
+NETWORK_TEST_SECONDS ?= 60
+network-test: build
+	CGO_ENABLED=0 $(GO) build -trimpath -o $(BIN_DIR)/fake-telegram ./cmd/fake-telegram
+	sudo ./tools/network/test.sh $(BINARY) $(BIN_DIR)/fake-telegram $(NETWORK_TEST_SECONDS)
+
 # A real Alertmanager pages a person through an installation of its own
 # (docs/testing.md). Needs Go and Docker, and takes about three minutes.
 .PHONY: smoke
