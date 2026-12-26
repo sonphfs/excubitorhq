@@ -101,13 +101,14 @@ test:
 	$(GO) test -race -shuffle=on -coverprofile=coverage.out ./...
 	$(GO) tool cover -func=coverage.out
 
-# The state machine of an escalation: its scenarios and properties. It has to
-# stay fast enough to run after every change (EXC-384). Needs
-# EXCUBITOR_TEST_DATABASE_URL.
+# The state machine of an escalation: its scenarios and properties (EXC-384),
+# and a policy of a quarter of an hour (EXC-385). They have to stay fast enough
+# to run after every change. Needs EXCUBITOR_TEST_DATABASE_URL.
 .PHONY: test-escalation
 test-escalation:
-	$(GO) test -count=1 -timeout 5s ./internal/escalation
-	$(GO) test -count=1 -timeout 5s -run '^TestEscalation' ./internal/store
+	GO="$(GO)" ./tools/check/within.sh 5s ./internal/escalation
+	GO="$(GO)" ./tools/check/within.sh 5s ./internal/store '^TestEscalation'
+	GO="$(GO)" ./tools/check/within.sh 10s ./internal/app/apptest '^TestAPolicyOfFifteenMinutes$$'
 
 # Fuzz one target, as the nightly job does (docs/testing.md).
 .PHONY: fuzz
