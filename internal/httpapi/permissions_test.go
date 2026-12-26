@@ -28,6 +28,8 @@ func readSpec(t *testing.T) *spec {
 }
 
 // AC-N8-08: an operation without a permission turns CI red.
+//
+// AC-F1-07.
 func TestThePermissionsAreThoseOfTheSpec(t *testing.T) {
 	inSpec := readSpec(t).permissions
 	for id, want := range inSpec {
@@ -55,6 +57,8 @@ func TestThePermissionsAreThoseOfTheSpec(t *testing.T) {
 
 // Calls every operation of the spec: without credentials (AC-N8-07), as
 // a user, and as an admin.
+//
+// AC-F1-06. Requirement F5 (2 roles).
 func TestEveryOperationAsksThePolicy(t *testing.T) {
 	t.Parallel()
 	f := newSignIn(t)

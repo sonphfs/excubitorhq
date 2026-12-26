@@ -203,7 +203,7 @@ func TestAFingerprintBelongsToAnIntegration(t *testing.T) {
 	}
 }
 
-// Requirement A3, with two ingest and three engine workers at once: 1,000
+// Requirement A3 (dedup), with two ingest and three engine workers at once: 1,000
 // equal alerts are one group and one page.
 func TestAThousandEqualAlertsAreOnePage(t *testing.T) {
 	t.Parallel()

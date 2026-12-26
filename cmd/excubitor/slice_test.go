@@ -364,6 +364,7 @@ func TestSIGTERMFinishesTheSendInProgress(t *testing.T) {
 	}
 }
 
+// AC-N10-02.
 func TestHealthAndMetricsAreInternal(t *testing.T) {
 	t.Parallel()
 	_, telegramURL := startTelegram(t)
@@ -478,6 +479,8 @@ func TestTheServerDropsOldPartitions(t *testing.T) {
 
 // EXC-215 on the real program: a press of Ack stops the escalation within 5
 // seconds, and names the person.
+//
+// AC-B6-03.
 func TestAnAckThroughTelegram(t *testing.T) {
 	t.Parallel()
 	fake, telegramURL := startTelegram(t)

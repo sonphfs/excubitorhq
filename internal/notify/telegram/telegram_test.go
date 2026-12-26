@@ -149,6 +149,7 @@ func TestLongMessagesAreCut(t *testing.T) {
 	}
 }
 
+// AC-B6-10.
 func TestTheContractOfAChannel(t *testing.T) {
 	notifytest.Contract(t, func(t *testing.T) notifytest.Provider {
 		t.Helper()

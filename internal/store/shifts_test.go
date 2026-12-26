@@ -170,6 +170,8 @@ func TestShiftsOfLayersAreRecorded(t *testing.T) {
 
 // Whatever happens to a schedule, the answer for an instant stays the one
 // that was given at that instant.
+//
+// AC-N18-03.
 func TestHistoryNeverChanges(t *testing.T) {
 	t.Parallel()
 	for seed := range uint64(6) {
@@ -265,6 +267,8 @@ func TestHistoryNeverChanges(t *testing.T) {
 
 // The test connects as a superuser. If even that role is refused, the role
 // of the server is.
+//
+// AC-N18-04.
 func TestTheShiftLogIsAppendOnly(t *testing.T) {
 	t.Parallel()
 	s, pool := setup(t)

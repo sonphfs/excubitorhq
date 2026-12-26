@@ -57,6 +57,7 @@ func (s *fakeStore) Insert(_ context.Context, organizationID string, e store.New
 	return 1, nil
 }
 
+// AC-N15-01 and 02.
 func TestAnswers(t *testing.T) {
 	const good = "Bearer " + token
 	down := errors.New("down: secret detail")

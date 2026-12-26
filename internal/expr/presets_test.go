@@ -13,6 +13,8 @@ import (
 
 // TestPresets checks every preset with its recorded payloads. With
 // EXCUBITOR_TEST_UPDATE=1 it writes the results, for a person to read.
+//
+// Requirement A2.
 func TestPresets(t *testing.T) {
 	level := regexp.MustCompile(`\A// Level: (core|community)\n`)
 	for _, name := range Presets() {

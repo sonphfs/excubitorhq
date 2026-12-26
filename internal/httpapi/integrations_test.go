@@ -21,6 +21,7 @@ import (
 
 const defaultIntegration = "00000000-0000-4000-8000-000000000002"
 
+// Requirement B5 (default route per integration).
 func TestIntegrationFromCreationToDeletion(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -150,6 +151,8 @@ func TestTryAMapping(t *testing.T) {
 
 // A token made by the API works at the ingest endpoint for as long as it
 // should (EXC-153, AC-A1-08).
+//
+// AC-N16-05.
 func TestReplaceATokenWithoutLosingAlerts(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

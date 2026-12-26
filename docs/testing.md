@@ -290,6 +290,7 @@ A change is not complete without the test that proves it. The rule applies to ma
 | Migration | Runs cleanly on an empty PostgreSQL 16 and 19 (EXC-111); from the alpha release candidate, the minimal upgrade test (EXC-271) |
 | New metric | Listed in [observability.md](observability.md); the registry test passes (EXC-102) |
 | A published figure | The command that reproduces it |
+| Anything that meets an acceptance criterion | The ID of the criterion in the comment of its test, see below |
 
 Further rules:
 
@@ -297,6 +298,14 @@ Further rules:
 - Test names, test data and fixtures are in English and contain no real personal data. Migration fixtures pass an anonymization check before they are committed (EXC-052, EXC-053).
 - A pull request that only changes documents needs no test, but must keep the link check green once it exists (EXC-076).
 - The reviewer checks that the test would fail without the change. The pull request description says how to verify it, in the "How to verify" section.
+
+### From a requirement to its tests (EXC-394)
+
+A test names what it proves in its comment: `AC-A1-04`, `AC-N11-01, 02 and 06` or `AC-A1-04 to AC-A1-06` for the [acceptance criteria](specs/acceptance-criteria.md). A requirement without such criteria is named as in the [MoSCoW table](implementation-analysis.md#moscow-by-release): `Requirement A3 (grouping)`.
+
+`python3 tools/check/trace.py` prints the table from requirements and criteria to tests. The check "Lint" shows the same table in the summary of its run, and warns when a Must requirement of the current milestone, or of an earlier one, has no test at all. The warning does not block, because the feature may not exist yet. A test that names something no document has is an error.
+
+The table is as good as the comments: it shows that somebody has claimed a test for a criterion, not that the test is complete. The reviewer checks that.
 
 ## The 13 quality gates
 

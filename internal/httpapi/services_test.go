@@ -14,6 +14,8 @@ import (
 
 // The first criterion of EXC-176: everything a team needs can be created
 // through the API.
+//
+// AC-B1-01.
 func TestCompleteTeamWithAService(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -65,6 +67,7 @@ func TestCompleteTeamWithAService(t *testing.T) {
 	same(t, "delete the team with a member", must(ann.DeleteTeamWithResponse(ctx, team.Id)).StatusCode(), 204)
 }
 
+// AC-B1-05.
 func TestUpdateService(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

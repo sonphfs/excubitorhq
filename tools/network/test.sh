@@ -14,6 +14,7 @@
 #   test.sh EXCUBITOR_BINARY FAKE_TELEGRAM_BINARY [SECONDS]
 # Needs Linux, root, strace, iproute2 and curl, and a PostgreSQL that runs and
 # lets the user postgres in through its socket. It leaves nothing behind.
+# Requirement N22 (network test).
 set -eu
 [ -n "${EXCUBITOR_NETWORK_TEST:-}" ] || EXCUBITOR_NETWORK_TEST=1 exec unshare --net "$0" "$@"
 

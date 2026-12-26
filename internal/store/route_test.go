@@ -57,7 +57,7 @@ func (o *office) setRules(t *testing.T, rules []routing.Rule) {
 	}
 }
 
-// Requirement B5. The default policy pages ann.
+// Requirement B5 (full routing). The default policy pages ann.
 func TestAnAlertTakesTheFirstRuleThatIsMet(t *testing.T) {
 	t.Parallel()
 	for name, tt := range map[string]struct {

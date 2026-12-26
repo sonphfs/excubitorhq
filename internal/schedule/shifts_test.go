@@ -13,6 +13,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/schedule/scheduletest"
 )
 
+// Requirement B2 (one layer).
 func TestShiftsAgreeWithTheTables(t *testing.T) {
 	scheduletest.CheckTables(t, func(s schedule.Schedule, from, to time.Time) []schedule.Shift {
 		shifts, err := schedule.Shifts(s, from, to)

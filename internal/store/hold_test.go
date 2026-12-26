@@ -23,7 +23,7 @@ func (o *office) keepHours(t *testing.T) {
 	}
 }
 
-// E37 and requirement B5: an alert of low severity waits for the working hours in
+// E37 and Requirement B5 (full routing): an alert of low severity waits for the working hours in
 // the time zone of the team, and no other one does.
 func TestLowSeverityWaitsForWorkingHours(t *testing.T) {
 	t.Parallel()

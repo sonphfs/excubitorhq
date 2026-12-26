@@ -88,6 +88,7 @@ func TestScheduleFromCreationToDeletion(t *testing.T) {
 	wantCode(t, "second delete", must(r.DeleteScheduleWithResponse(ctx, s.Id)).ApplicationproblemJSON404, "not_found")
 }
 
+// Requirement B2 (multiple layers).
 func TestScheduleWithLayers(t *testing.T) {
 	t.Parallel()
 	r := newRoster(t, newFixture(t))
@@ -192,6 +193,7 @@ func TestInvalidSchedules(t *testing.T) {
 	same(t, "schedules after all", len(must(r.ListSchedulesWithResponse(t.Context(), nil)).JSON200.Items), 0)
 }
 
+// Requirement B3 (override).
 func TestOverrides(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

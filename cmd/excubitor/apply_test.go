@@ -222,6 +222,8 @@ func replace(t *testing.T, text string, pairs ...string) string {
 }
 
 // AC-N24-01, AC-N24-04 and AC-N9-08.
+//
+// AC-B1-06.
 func TestApplyAFileTwice(t *testing.T) {
 	t.Parallel()
 	i := install(t)

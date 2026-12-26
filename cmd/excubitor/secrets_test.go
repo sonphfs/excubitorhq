@@ -23,6 +23,8 @@ import (
 // AC-N16-04: uses every kind of secret on the real program, also in requests
 // that fail, with the most talkative log. That none is logged is checked by
 // startServer, and that none is stored by dbtest, as in every other test.
+//
+// AC-N8-11.
 func TestNoSecretIsStoredOrLogged(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

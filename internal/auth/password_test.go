@@ -9,6 +9,7 @@ import (
 	"testing"
 )
 
+// AC-N8-03.
 func TestAPasswordAndItsHash(t *testing.T) {
 	t.Parallel()
 	const password = "correct horse ☕ battery"
