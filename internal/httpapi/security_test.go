@@ -47,8 +47,10 @@ func (f *fixture) bearer(t *testing.T, new store.APIToken) []string {
 }
 
 // writes says whether an operation changes something. The test of a mapping
-// is a POST that does not.
-func (o operation) writes() bool { return !o.reads() && o.id != "testMapping" }
+// and the preview of an alert are a POST that does not.
+func (o operation) writes() bool {
+	return !o.reads() && o.id != "testMapping" && o.id != "previewAlert"
+}
 
 func refusedToUsers(o operation) string {
 	if o.permission == auth.AdminOnly || o.permission == auth.SelfOrAdmin {

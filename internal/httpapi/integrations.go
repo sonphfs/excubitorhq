@@ -151,14 +151,18 @@ func (a *api) TestMapping(ctx context.Context, r gen.TestMappingRequestObject) (
 		reason := err.Error()
 		return gen.TestMapping200JSONResponse{Error: &reason}, nil
 	}
+	return gen.TestMapping200JSONResponse{Alert: normalized(alert)}, nil
+}
+
+func normalized(alert expr.Alert) *gen.NormalizedAlert {
 	labels := make(map[string]any, len(alert.Labels))
 	for name, value := range alert.Labels {
 		labels[name] = value
 	}
-	return gen.TestMapping200JSONResponse{Alert: &gen.NormalizedAlert{
+	return &gen.NormalizedAlert{
 		Title: alert.Title, Severity: gen.NormalizedAlertSeverity(alert.Severity), Status: gen.NormalizedAlertStatus(alert.Status),
 		Labels: labels, Fingerprint: alert.Fingerprint,
-	}}, nil
+	}
 }
 
 func (a *api) ListIntegrations(ctx context.Context, r gen.ListIntegrationsRequestObject) (gen.ListIntegrationsResponseObject, error) {

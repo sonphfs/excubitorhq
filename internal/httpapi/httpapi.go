@@ -20,6 +20,7 @@ import (
 
 	"github.com/sonphfs/excubitorhq/internal/auth"
 	"github.com/sonphfs/excubitorhq/internal/clock"
+	"github.com/sonphfs/excubitorhq/internal/expr"
 	"github.com/sonphfs/excubitorhq/internal/httpapi/gen"
 	"github.com/sonphfs/excubitorhq/internal/platform/clientip"
 	"github.com/sonphfs/excubitorhq/internal/store"
@@ -69,6 +70,9 @@ type api struct {
 	Config
 	attempts *auth.Attempts
 	browsers *http.CrossOriginProtection
+	// Compiled expressions of the integrations.
+	mappings   expr.Cache
+	conditions expr.Conditions
 }
 
 var _ gen.StrictServerInterface = (*api)(nil)
@@ -79,7 +83,7 @@ func New(c Config) http.Handler {
 	if c.Audit == nil {
 		c.Audit = c.Logger
 	}
-	a := &api{c, auth.NewAttempts(c.Clock), http.NewCrossOriginProtection()}
+	a := &api{Config: c, attempts: auth.NewAttempts(c.Clock), browsers: http.NewCrossOriginProtection()}
 	router := chi.NewRouter()
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		write(w, newProblem(r.Context(), http.StatusNotFound, "not_found", "This path does not exist."))

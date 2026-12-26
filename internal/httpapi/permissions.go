@@ -75,6 +75,7 @@ var permissions = map[string]auth.Permission{
 	"ListUnmappableEvents":   auth.AdminOnly,
 	"GetUnmappableEvent":     auth.AdminOnly,
 	"TestMapping":            auth.SignedIn,
+	"PreviewAlert":           auth.SignedIn,
 	"ApplyConfiguration":     auth.AdminOnly,
 }
 

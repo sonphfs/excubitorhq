@@ -48,6 +48,17 @@ A condition is a CEL expression that is true or false ([ADR-0016](../adr/0016-ex
 | Any other error | The condition is not met, and the server logs the number of the route. The next routes and the default route remain | Proposed |
 | Limits | 2,000 characters. 200,000 units of cost and 500 milliseconds for one condition, 1 second for all of an alert | Proposed |
 
+## Preview
+
+`POST /v1/integrations/{integration_id}/alert_previews` says whom an alert would page. It takes the payload as the source sends it, and an instant up to 90 days ahead (EXC-302).
+
+| Aspect | Rule | Status |
+| --- | --- | --- |
+| What it answers | The alert that the mapping makes, the route, the policy, the end of a hold, the first step that pages, its people or its chat channel, and the steps that do not reach everybody | Decided: B5, EXC-302 |
+| Which rules it follows | The same functions as a real alert, with the configuration of now | Proposed |
+| What it leaves out | Groups that are open: it takes the alert for a new one. It neither stores nor sends anything | Proposed |
+| Who may ask | Everybody who is signed in | Proposed |
+
 ## Working hours
 
 | Aspect | Rule | Status |

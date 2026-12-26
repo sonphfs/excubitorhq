@@ -1945,6 +1945,50 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
+  /integrations/{integration_id}/alert_previews:
+    parameters:
+      - $ref: '#/components/parameters/IntegrationId'
+    post:
+      tags: [integrations]
+      operationId: previewAlert
+      x-permission: signed_in
+      summary: Say who an alert would page
+      description: |
+        Reads the payload as this integration does, chooses the route and
+        finds the people that the first step pages, with the configuration
+        of now. It takes the alert for a new one: an alert of a group that
+        is open already pages nobody. Nothing is stored and nobody is
+        paged, so there is no `Idempotency-Key`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertPreviewRequest'
+      responses:
+        '200':
+          description: What would happen.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertPreview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/ContentTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
   /integrations/{integration_id}/unmappable_events:
     parameters:
       - $ref: '#/components/parameters/IntegrationId'
@@ -3838,6 +3882,104 @@ components:
             Alerts of an integration with the same fingerprint are the same
             alert. By default it is a hash of the labels, or of the title if
             there are none.
+
+    AlertPreviewRequest:
+      type: object
+      required: [payload]
+      properties:
+        payload:
+          type: string
+          description: The body as the source sends it.
+        at:
+          type: string
+          format: date-time
+          description: When the alert arrives, between now and 90 days from now. By default now.
+
+    AlertPreview:
+      type: object
+      required: [at, outcome, user_ids, incomplete_steps, failed_routes]
+      properties:
+        at:
+          type: string
+          format: date-time
+        outcome:
+          type: string
+          description: |
+            `pages`: a step pages somebody. `reaches_nobody`: no step of the
+            policy reaches anybody, so the shared channel of the team hears
+            it. `resolves`: the alert says that a problem is over.
+            `unreadable`: the payload gives no alert, so the shared channel
+            hears that.
+          enum: [pages, reaches_nobody, resolves, unreadable]
+        alert:
+          $ref: '#/components/schemas/NormalizedAlert'
+        error:
+          type: string
+          description: Why the payload is unreadable.
+        route:
+          type: integer
+          format: int32
+          description: The number of the route that decides. The first one is 1. Absent for the default route.
+        escalation_policy_id:
+          type: string
+          format: uuid
+        held_until:
+          type: string
+          format: date-time
+          description: When the escalation begins, for an alert that waits for the working hours of the team.
+        step:
+          type: integer
+          format: int32
+          description: The number of the step that pages first. The first one is 1.
+        user_ids:
+          type: array
+          description: The people whom that step pages.
+          items:
+            type: string
+            format: uuid
+        chat_channel_id:
+          type: string
+          format: uuid
+          description: The chat channel that the step pages, if it points to one.
+        incomplete_steps:
+          type: array
+          description: Steps that do not reach everybody they point to.
+          items:
+            $ref: '#/components/schemas/IncompleteStep'
+        failed_routes:
+          type: array
+          description: Routes before the one that decides whose condition could not be evaluated. They count as not met.
+          items:
+            $ref: '#/components/schemas/FailedRoute'
+
+    IncompleteStep:
+      type: object
+      required: [step, user_ids]
+      properties:
+        step:
+          type: integer
+          format: int32
+          description: The number of the step. The first one is 1.
+        user_ids:
+          type: array
+          description: The people without a verified paging channel. Empty if nobody is on call.
+          items:
+            type: string
+            format: uuid
+
+    FailedRoute:
+      type: object
+      required: [route, detail, missing_label]
+      properties:
+        route:
+          type: integer
+          format: int32
+          description: The number of the route. The first one is 1.
+        detail:
+          type: string
+        missing_label:
+          type: boolean
+          description: Whether the reason is only that the alert lacks a label.
 
     IntegrationToken:
       type: object

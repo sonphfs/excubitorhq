@@ -16,6 +16,30 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AlertPreviewOutcome.
+const (
+	Pages         AlertPreviewOutcome = "pages"
+	ReachesNobody AlertPreviewOutcome = "reaches_nobody"
+	Resolves      AlertPreviewOutcome = "resolves"
+	Unreadable    AlertPreviewOutcome = "unreadable"
+)
+
+// Valid indicates whether the value is a known member of the AlertPreviewOutcome enum.
+func (e AlertPreviewOutcome) Valid() bool {
+	switch e {
+	case Pages:
+		return true
+	case ReachesNobody:
+		return true
+	case Resolves:
+		return true
+	case Unreadable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ApiTokenScope.
 const (
 	ApiTokenScopeRead  ApiTokenScope = "read"
@@ -571,6 +595,60 @@ func (e UserUpdateRole) Valid() bool {
 	}
 }
 
+// AlertPreview defines model for AlertPreview.
+type AlertPreview struct {
+	Alert *NormalizedAlert `json:"alert,omitempty"`
+	At    time.Time        `json:"at"`
+
+	// ChatChannelId The chat channel that the step pages, if it points to one.
+	ChatChannelId *openapi_types.UUID `json:"chat_channel_id,omitempty"`
+
+	// Error Why the payload is unreadable.
+	Error              *string             `json:"error,omitempty"`
+	EscalationPolicyId *openapi_types.UUID `json:"escalation_policy_id,omitempty"`
+
+	// FailedRoutes Routes before the one that decides whose condition could not be evaluated. They count as not met.
+	FailedRoutes []FailedRoute `json:"failed_routes"`
+
+	// HeldUntil When the escalation begins, for an alert that waits for the working hours of the team.
+	HeldUntil *time.Time `json:"held_until,omitempty"`
+
+	// IncompleteSteps Steps that do not reach everybody they point to.
+	IncompleteSteps []IncompleteStep `json:"incomplete_steps"`
+
+	// Outcome `pages`: a step pages somebody. `reaches_nobody`: no step of the
+	// policy reaches anybody, so the shared channel of the team hears
+	// it. `resolves`: the alert says that a problem is over.
+	// `unreadable`: the payload gives no alert, so the shared channel
+	// hears that.
+	Outcome AlertPreviewOutcome `json:"outcome"`
+
+	// Route The number of the route that decides. The first one is 1. Absent for the default route.
+	Route *int32 `json:"route,omitempty"`
+
+	// Step The number of the step that pages first. The first one is 1.
+	Step *int32 `json:"step,omitempty"`
+
+	// UserIds The people whom that step pages.
+	UserIds []openapi_types.UUID `json:"user_ids"`
+}
+
+// AlertPreviewOutcome `pages`: a step pages somebody. `reaches_nobody`: no step of the
+// policy reaches anybody, so the shared channel of the team hears
+// it. `resolves`: the alert says that a problem is over.
+// `unreadable`: the payload gives no alert, so the shared channel
+// hears that.
+type AlertPreviewOutcome string
+
+// AlertPreviewRequest defines model for AlertPreviewRequest.
+type AlertPreviewRequest struct {
+	// At When the alert arrives, between now and 90 days from now. By default now.
+	At *time.Time `json:"at,omitempty"`
+
+	// Payload The body as the source sends it.
+	Payload string `json:"payload"`
+}
+
 // ApiToken defines model for ApiToken.
 type ApiToken struct {
 	CreatedAt time.Time `json:"created_at"`
@@ -1061,6 +1139,17 @@ type EscalationStep struct {
 // EscalationStepTargetType Whom the step pages. A schedule stands for the person on call at that moment, a team for every member.
 type EscalationStepTargetType string
 
+// FailedRoute defines model for FailedRoute.
+type FailedRoute struct {
+	Detail string `json:"detail"`
+
+	// MissingLabel Whether the reason is only that the alert lacks a label.
+	MissingLabel bool `json:"missing_label"`
+
+	// Route The number of the route. The first one is 1.
+	Route int32 `json:"route"`
+}
+
 // FieldError defines model for FieldError.
 type FieldError struct {
 	// Detail What is wrong with the field.
@@ -1070,6 +1159,15 @@ type FieldError struct {
 	//
 	// Examples: /name
 	Pointer string `json:"pointer"`
+}
+
+// IncompleteStep defines model for IncompleteStep.
+type IncompleteStep struct {
+	// Step The number of the step. The first one is 1.
+	Step int32 `json:"step"`
+
+	// UserIds The people without a verified paging channel. Empty if nobody is on call.
+	UserIds []openapi_types.UUID `json:"user_ids"`
 }
 
 // Integration defines model for Integration.
@@ -2255,6 +2353,9 @@ type CreateIntegrationJSONRequestBody = IntegrationCreate
 // UpdateIntegrationJSONRequestBody defines body for UpdateIntegration for application/json ContentType.
 type UpdateIntegrationJSONRequestBody = IntegrationUpdate
 
+// PreviewAlertJSONRequestBody defines body for PreviewAlert for application/json ContentType.
+type PreviewAlertJSONRequestBody = AlertPreviewRequest
+
 // CreateIntegrationTokenJSONRequestBody defines body for CreateIntegrationToken for application/json ContentType.
 type CreateIntegrationTokenJSONRequestBody = IntegrationTokenCreate
 
@@ -2362,6 +2463,9 @@ type ServerInterface interface {
 	// UpdateIntegration Update an integration
 	// (PATCH /integrations/{integration_id})
 	UpdateIntegration(w http.ResponseWriter, r *http.Request, integrationId IntegrationId, params UpdateIntegrationParams)
+	// PreviewAlert Say who an alert would page
+	// (POST /integrations/{integration_id}/alert_previews)
+	PreviewAlert(w http.ResponseWriter, r *http.Request, integrationId IntegrationId)
 	// ListIntegrationTokens List the tokens of an integration
 	// (GET /integrations/{integration_id}/tokens)
 	ListIntegrationTokens(w http.ResponseWriter, r *http.Request, integrationId IntegrationId, params ListIntegrationTokensParams)
@@ -2610,6 +2714,12 @@ func (_ Unimplemented) GetIntegration(w http.ResponseWriter, r *http.Request, in
 // UpdateIntegration Update an integration
 // (PATCH /integrations/{integration_id})
 func (_ Unimplemented) UpdateIntegration(w http.ResponseWriter, r *http.Request, integrationId IntegrationId, params UpdateIntegrationParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// PreviewAlert Say who an alert would page
+// (POST /integrations/{integration_id}/alert_previews)
+func (_ Unimplemented) PreviewAlert(w http.ResponseWriter, r *http.Request, integrationId IntegrationId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3544,6 +3654,32 @@ func (siw *ServerInterfaceWrapper) UpdateIntegration(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateIntegration(w, r, integrationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PreviewAlert operation middleware
+func (siw *ServerInterfaceWrapper) PreviewAlert(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "integration_id" -------------
+	var integrationId IntegrationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "integration_id", chi.URLParam(r, "integration_id"), &integrationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "integration_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewAlert(w, r, integrationId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5422,6 +5558,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/integrations/{integration_id}/tokens/{token_id}", wrapper.DeleteIntegrationToken)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/integrations/{integration_id}/alert_previews", wrapper.PreviewAlert)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/integrations/{integration_id}/unmappable_events", wrapper.ListUnmappableEvents)
@@ -8260,6 +8399,175 @@ type UpdateIntegration503ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response UpdateIntegration503ApplicationProblemPlusJSONResponse) VisitUpdateIntegrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int32"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewAlertRequestObject struct {
+	IntegrationId IntegrationId `json:"integration_id"`
+	Body          *PreviewAlertJSONRequestBody
+}
+
+type PreviewAlertResponseObject interface {
+	VisitPreviewAlertResponse(w http.ResponseWriter) error
+}
+
+type PreviewAlert200JSONResponse AlertPreview
+
+func (response PreviewAlert200JSONResponse) VisitPreviewAlertResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewAlert400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PreviewAlert400ApplicationProblemPlusJSONResponse) VisitPreviewAlertResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewAlert401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response PreviewAlert401ApplicationProblemPlusJSONResponse) VisitPreviewAlertResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewAlert403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PreviewAlert403ApplicationProblemPlusJSONResponse) VisitPreviewAlertResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewAlert404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PreviewAlert404ApplicationProblemPlusJSONResponse) VisitPreviewAlertResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewAlert413ApplicationProblemPlusJSONResponse struct {
+	ContentTooLargeApplicationProblemPlusJSONResponse
+}
+
+func (response PreviewAlert413ApplicationProblemPlusJSONResponse) VisitPreviewAlertResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ContentTooLargeApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewAlert422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableContentApplicationProblemPlusJSONResponse
+}
+
+func (response PreviewAlert422ApplicationProblemPlusJSONResponse) VisitPreviewAlertResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableContentApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewAlert429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response PreviewAlert429ApplicationProblemPlusJSONResponse) VisitPreviewAlertResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: "int32"})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewAlert503ApplicationProblemPlusJSONResponse struct {
+	ServiceUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response PreviewAlert503ApplicationProblemPlusJSONResponse) VisitPreviewAlertResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -14786,6 +15094,9 @@ type StrictServerInterface interface {
 	// UpdateIntegration Update an integration
 	// (PATCH /integrations/{integration_id})
 	UpdateIntegration(ctx context.Context, request UpdateIntegrationRequestObject) (UpdateIntegrationResponseObject, error)
+	// PreviewAlert Say who an alert would page
+	// (POST /integrations/{integration_id}/alert_previews)
+	PreviewAlert(ctx context.Context, request PreviewAlertRequestObject) (PreviewAlertResponseObject, error)
 	// ListIntegrationTokens List the tokens of an integration
 	// (GET /integrations/{integration_id}/tokens)
 	ListIntegrationTokens(ctx context.Context, request ListIntegrationTokensRequestObject) (ListIntegrationTokensResponseObject, error)
@@ -15504,6 +15815,39 @@ func (sh *strictHandler) UpdateIntegration(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateIntegrationResponseObject); ok {
 		if err := validResponse.VisitUpdateIntegrationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PreviewAlert operation middleware
+func (sh *strictHandler) PreviewAlert(w http.ResponseWriter, r *http.Request, integrationId IntegrationId) {
+	var request PreviewAlertRequestObject
+
+	request.IntegrationId = integrationId
+
+	var body PreviewAlertJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PreviewAlert(ctx, request.(PreviewAlertRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewAlert")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PreviewAlertResponseObject); ok {
+		if err := validResponse.VisitPreviewAlertResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

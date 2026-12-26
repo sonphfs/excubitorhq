@@ -300,21 +300,28 @@ func (s *Store) route(ctx context.Context, organizationID string, from source, g
 }
 
 // atWork says whether the team that owns the service of an integration works
-// now. A team without working hours always does.
+// now.
 func (s *Store) atWork(ctx context.Context, organizationID, integrationID string, now time.Time) (bool, error) {
+	next, err := s.nextWork(ctx, organizationID, integrationID, now)
+	return next.Equal(now), err
+}
+
+// nextWork returns the first instant not before now at which the team that
+// owns the service of an integration works. It is now for a team without
+// working hours, and zero if none come.
+func (s *Store) nextWork(ctx context.Context, organizationID, integrationID string, now time.Time) (time.Time, error) {
 	stored, err := s.queries.GetHoursOfIntegration(ctx, gen.GetHoursOfIntegrationParams{OrganizationID: organizationID, ID: integrationID})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return true, nil
+		return now, nil
 	}
 	if err != nil {
-		return false, err
+		return time.Time{}, err
 	}
 	hours, err := toHours(stored)
 	if err != nil {
-		return false, err
+		return time.Time{}, err
 	}
-	next, err := hours.Next(now)
-	return next.Equal(now), err
+	return hours.Next(now)
 }
 
 // UnmappableEvent is an event whose payload could not be read.

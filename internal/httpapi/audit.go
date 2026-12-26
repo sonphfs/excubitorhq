@@ -20,7 +20,8 @@ import (
 // changesNothing lists the operations that change nothing although they are
 // no GET. They leave no audit record.
 var changesNothing = map[string]bool{
-	"TestMapping": true,
+	"TestMapping":  true,
+	"PreviewAlert": true,
 }
 
 // ownTransaction lists the operations that wait for something other than the
