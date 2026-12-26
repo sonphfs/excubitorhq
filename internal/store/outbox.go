@@ -23,6 +23,7 @@ type Notification struct {
 	Lease     string // proves the claim to MarkSent and the others
 	IsPage    bool   // of an escalation: ask CancelUnwanted before the send
 	GroupID   string // the alert group that it is about; may be empty
+	Closed    bool   // for MarkSent: the message was sent without buttons, because the group is resolved
 }
 
 // ClaimNotifications takes up to limit notifications that are due, and those
@@ -68,7 +69,7 @@ func (s *Store) CancelUnwanted(ctx context.Context, organizationID string, n Not
 func (s *Store) MarkSent(ctx context.Context, organizationID string, n Notification, now time.Time, providerMessageID string) error {
 	err := s.inTx(ctx, func(q *gen.Queries) error {
 		groupID, err := q.MarkNotificationSent(ctx, gen.MarkNotificationSentParams{
-			OrganizationID: organizationID, ID: n.ID, LeaseOwner: &n.Lease, SentAt: &now, ProviderMessageID: &providerMessageID,
+			OrganizationID: organizationID, ID: n.ID, LeaseOwner: &n.Lease, SentAt: &now, ProviderMessageID: &providerMessageID, Closed: n.Closed,
 		})
 		if err != nil || groupID == nil {
 			return err

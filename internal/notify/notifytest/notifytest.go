@@ -25,11 +25,12 @@ type Sent struct {
 type Channel struct {
 	clock clock.Clock
 
-	mu   sync.Mutex
-	sent []Sent
-	errs []error
-	hold chan struct{} // closed to release the sends that wait
-	held int           // the sends that wait now
+	mu    sync.Mutex
+	sent  []Sent
+	edits []Sent
+	errs  []error
+	hold  chan struct{} // closed to release the sends that wait
+	held  int           // the sends that wait now
 }
 
 // New returns a channel that accepts everything and takes its times from c.
@@ -38,6 +39,11 @@ func New(c clock.Clock) *Channel { return &Channel{clock: c} }
 // Send implements notify.Channel.
 func (c *Channel) Send(ctx context.Context, m notify.Message) (string, error) {
 	c.mu.Lock()
+	if m.Replaces != "" {
+		defer c.mu.Unlock()
+		c.edits = append(c.edits, Sent{Message: m, At: c.clock.Now()})
+		return m.Replaces, nil
+	}
 	c.sent = append(c.sent, Sent{Message: m, At: c.clock.Now()})
 	id := strconv.Itoa(len(c.sent))
 	var err error
@@ -66,6 +72,14 @@ func (c *Channel) Send(ctx context.Context, m notify.Message) (string, error) {
 		return "", err
 	}
 	return id, nil
+}
+
+// Edits returns the changes of messages so far, oldest first. They always
+// succeed, and are not among those of Sent.
+func (c *Channel) Edits() []Sent {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.edits)
 }
 
 // Sent returns the messages received so far, oldest first.

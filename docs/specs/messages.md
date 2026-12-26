@@ -155,9 +155,14 @@ A refused press changes nothing. It is written to the log with the reason and th
 
 ## A message after a button press
 
-After a successful action the first line and the button row change; the other lines stay. Every Telegram message of the alert group that still shows buttons is edited the same way, in private chats and in the shared channel, so that no chat keeps stale buttons. Edits go through the send queue of each chat and never go ahead of a page. A stale button that is pressed before its edit arrives gets the answer of the current state.
+After a successful action the first line and the button row change; the other lines stay. Every Telegram message of the alert group that still shows buttons is edited the same way, in private chats and in the shared channel, so that no chat keeps stale buttons. Edits never go ahead of a page: a page waits for at most one of them. A stale button that is pressed before its edit arrives gets the answer of the current state.
 
-Built so far (EXC-215): the buttons of the message in which somebody pressed change to those of the new state, at once and outside the send queue. The first line of that message, and all other messages of the group, stay as they are until their buttons are pressed.
+How it works (EXC-215): a change of the group marks its messages in the same transaction, and the role `notifier` changes them within about a second. If an edit fails, it is tried again after a minute; if Telegram refuses it for good, it is dropped. These messages stay as they are:
+
+- a message without buttons, because a later change is told in a new message;
+- a message in a private chat whose account has been unlinked since.
+
+Only the first line is replaced so far. The lines Returns to firing, Duration and Team below, and leaving out the line Escalation, follow with EXC-216.
 
 ### After an acknowledgement
 

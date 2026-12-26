@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -67,6 +68,7 @@ type scene struct {
 	refused []string
 	buttons map[string]string // data by label
 	users   []string
+	seen    int // edits
 }
 
 func newScene(t *testing.T) *scene {
@@ -202,7 +204,7 @@ func TestPressesThatAreRefused(t *testing.T) {
 	if n := len(s.Replicas[0].Channel.Sent()); n != 2 {
 		t.Fatalf("%d pages, want 2", n)
 	}
-	s.want(t, 6, "Ack", "Acknowledged.", "Resolve")
+	s.want(t, 6, "Ack", "Acknowledged.", "same")
 	if got := s.state(t); got.AcknowledgedBy != s.users[1] {
 		t.Errorf("the group is %+v", got)
 	}
@@ -212,7 +214,7 @@ func TestPressesThatAreRefused(t *testing.T) {
 func TestAnAlertFromAckToResolve(t *testing.T) {
 	t.Parallel()
 	s := newScene(t)
-	s.want(t, 5, "Ack", "Acknowledged.", "Resolve")
+	s.want(t, 5, "Ack", "Acknowledged.", "same")
 	if s.phone.alert {
 		t.Error("the answer has to be closed")
 	}
@@ -242,7 +244,7 @@ func TestAnAlertFromAckToResolve(t *testing.T) {
 	}
 	s.want(t, 5, "Resolve", notLinked, "same")
 	s.link(t, "root", "admin", 10)
-	s.want(t, 10, "Resolve", "Resolved.", "")
+	s.want(t, 10, "Resolve", "Resolved.", "same")
 	s.want(t, 9, "Resolve", "Already resolved at 2027-01-04 16:05 UTC+07:00.", "")
 	s.want(t, 9, "Ack", "Already resolved at 2027-01-04 16:05 UTC+07:00.", "")
 }
@@ -256,10 +258,73 @@ func TestASnooze(t *testing.T) {
 	if got := s.state(t).Status; got != "firing" {
 		t.Errorf("looking at the durations made the group %s", got)
 	}
-	s.want(t, 5, "1 hour", "Snoozed until 2027-01-04 10:00 UTC+00:00.", "Resolve")
+	s.want(t, 5, "1 hour", "Snoozed until 2027-01-04 10:00 UTC+00:00.", "same")
 	s.want(t, 5, "Ack", "Snoozed by 5 until 2027-01-04 10:00 UTC+00:00.", "Resolve")
 	s.want(t, 5, "Back", "", "Resolve")
 	if got := s.state(t); got.Status != "snoozed" || !got.SnoozedUntil.Equal(s.Clock.Now().Add(time.Hour)) {
 		t.Errorf("the group is %+v", got)
 	}
+}
+
+// edits returns "<chat> <message>: <first line> [<buttons>]" of the changes
+// since the last call, in the order of the chats.
+func (s *scene) edits(t *testing.T) string {
+	t.Helper()
+	s.Tick(t, time.Second)
+	all := s.Replicas[0].Channel.Edits()
+	var got []string
+	for _, e := range all[s.seen:] {
+		line, rest, _ := strings.Cut(e.Text, "\n")
+		if !strings.HasPrefix(rest, "Disk is full\n\n") {
+			t.Errorf("the rest of the message has changed: %s", rest)
+		}
+		got = append(got, fmt.Sprintf("%s %s: %s [%s]", e.Recipient, e.Replaces, line, labels(e.Buttons)))
+	}
+	s.seen = len(all)
+	slices.Sort(got)
+	return strings.Join(got, "\n")
+}
+
+func (s *scene) wantEdits(t *testing.T, want ...string) {
+	t.Helper()
+	if got := s.edits(t); got != strings.Join(want, "\n") {
+		t.Errorf("edits:\n%s\nwant\n%s", got, strings.Join(want, "\n"))
+	}
+}
+
+// AC-N9-06: no message keeps buttons that do not work, wherever it is.
+func TestMessagesFollowTheirAlert(t *testing.T) {
+	t.Parallel()
+	s := newScene(t)
+	s.wantEdits(t)
+	s.Tick(t, time.Minute) // pages 6
+	s.Tick(t, time.Second)
+	s.press(t, 5, "Ack") // at 9:01:05
+	s.wantEdits(t,
+		"5 1: ACKNOWLEDGED by 5 at 2027-01-04 09:01:05 UTC [Resolve]",
+		"6 2: ACKNOWLEDGED by 5 at 2027-01-04 09:01:05 UTC [Resolve]")
+	s.wantEdits(t)
+
+	s.Tick(t, 30*time.Minute) // the acknowledgement expires, and 5 is paged again
+	s.Tick(t, time.Second)
+	s.wantEdits(t,
+		"5 1: FIRING AGAIN since 2027-01-04 09:31:07 UTC, see the new message []",
+		"6 2: FIRING AGAIN since 2027-01-04 09:31:07 UTC, see the new message []")
+	s.press(t, 5, "Snooze")
+	s.press(t, 5, "1 hour")
+	s.wantEdits(t, "5 3: SNOOZED by 5 until 2027-01-04 10:31:09 UTC [Resolve]")
+	s.press(t, 5, "Resolve")
+	s.wantEdits(t, "5 3: RESOLVED by 5 at 2027-01-04 09:31:10 UTC []")
+}
+
+func TestAnUnlinkedAccountLearnsNothingMore(t *testing.T) {
+	t.Parallel()
+	s := newScene(t)
+	s.Tick(t, time.Minute)
+	s.Tick(t, time.Second)
+	if err := s.Store.UnlinkChatAccount(t.Context(), org, "telegram", "5", s.Clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	s.press(t, 6, "Resolve")
+	s.wantEdits(t, "6 2: RESOLVED by 6 at 2027-01-04 09:01:04 UTC []")
 }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/sonphfs/excubitorhq/internal/auth"
@@ -35,6 +36,33 @@ func Keyboard(status string, buttons []store.Button) [][]notify.Button {
 	default:
 		return nil
 	}
+}
+
+// Updated returns a message as it is after a change of its alert group: a new
+// first line, and the buttons that fit. An alert that fires again has a new
+// message, so the old one has no buttons.
+func Updated(message string, state store.GroupDescription, buttons []store.Button) (string, [][]notify.Button) {
+	const timeFormat = "2006-01-02 15:04:05 UTC"
+	person, since := state.Person, state.Since.UTC().Format(timeFormat)
+	switch {
+	case state.BySource:
+		person = "the alert source"
+	case person == "":
+		person = "somebody"
+	}
+	line, keyboard := "", Keyboard(state.Status, buttons)
+	switch state.Status {
+	case "acknowledged":
+		line = "ACKNOWLEDGED by " + person + " at " + since
+	case "snoozed":
+		line = "SNOOZED by " + person + " until " + state.Until.UTC().Format(timeFormat)
+	case "resolved":
+		line = "RESOLVED by " + person + " at " + since
+	default:
+		line, keyboard = "FIRING AGAIN since "+since+", see the new message", nil
+	}
+	_, rest, _ := strings.Cut(message, "\n")
+	return line + "\n" + rest, keyboard
 }
 
 // row picks the buttons with these actions, in this order.
@@ -146,6 +174,7 @@ func (b *Bot) act(ctx context.Context, tx *store.Store, p telegram.Press, button
 		choosing = state.Status == "firing"
 		done = choosing
 	}
+	changed := done && button.Action != store.DoChooseSnooze && button.Action != store.DoGoBack
 	if !done {
 		text = whyNot(button.Action, state, user)
 	}
@@ -159,8 +188,8 @@ func (b *Bot) act(ctx context.Context, tx *store.Store, p telegram.Press, button
 	}
 	return func(ctx context.Context) error {
 		err := b.Telegram.Answer(ctx, p.ID, text, false)
-		if p.MessageID == 0 {
-			return err // too old to be changed
+		if p.MessageID == 0 || changed {
+			return err // too old to be changed, or the notifier changes it
 		}
 		return errors.Join(err, b.Telegram.SetButtons(ctx, p.ChatID, p.MessageID, keyboard))
 	}, nil

@@ -308,16 +308,17 @@ func (s *Server) answer(method string, body []byte, now time.Time, fault Fault) 
 			return failure(http.StatusBadRequest, "Bad Request: query is too old and response timeout expired or query ID is invalid", 0)
 		}
 		return success(true)
-	case "editMessageReplyMarkup":
+	case "editMessageReplyMarkup", "editMessageText":
 		var m struct {
-			ChatID    int64  `json:"chat_id"`
-			MessageID int    `json:"message_id"`
-			Markup    markup `json:"reply_markup"`
+			ChatID    any     `json:"chat_id"`
+			MessageID int     `json:"message_id"`
+			Text      *string `json:"text"`
+			Markup    markup  `json:"reply_markup"`
 		}
 		s.mu.Lock()
 		last := s.lastID
 		s.mu.Unlock()
-		if json.Unmarshal(body, &m) != nil || m.ChatID == 0 || m.MessageID < 1 || m.MessageID > last || !m.Markup.valid() {
+		if json.Unmarshal(body, &m) != nil || m.ChatID == nil || method == "editMessageText" && (m.Text == nil || *m.Text == "") || m.MessageID < 1 || m.MessageID > last || !m.Markup.valid() {
 			return failure(http.StatusBadRequest, "Bad Request: message to edit not found", 0)
 		}
 		return success(map[string]any{"message_id": m.MessageID})

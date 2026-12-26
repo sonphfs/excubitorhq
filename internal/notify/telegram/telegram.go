@@ -77,6 +77,14 @@ func (c *Channel) Send(ctx context.Context, m notify.Message) (string, error) {
 	if len(m.Buttons) > 0 {
 		parameters["reply_markup"] = keyboard(m.Buttons)
 	}
+	if m.Replaces != "" {
+		id, err := strconv.ParseInt(m.Replaces, 10, 64)
+		if err != nil {
+			return "", &notify.SendError{Reason: "telegram: the identifier of the message is malformed", Permanent: true}
+		}
+		parameters["message_id"] = id
+		return m.Replaces, unchanged(c.call(ctx, c.client, "editMessageText", parameters, new(any)))
+	}
 	err := c.call(ctx, c.client, "sendMessage", parameters, &sent)
 	if err != nil {
 		return "", err

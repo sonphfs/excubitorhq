@@ -150,10 +150,24 @@ func startTelegram(t *testing.T) (*faketelegram.Server, string) {
 	return fake, server.URL
 }
 
-func waitForMessages(t *testing.T, fake *faketelegram.Server, count int) []faketelegram.Request {
+// waitForMessages returns the tries to send a message. Changes of messages
+// and answers to buttons are not among them.
+func waitForMessages(t *testing.T, fake *faketelegram.Server, count int) (messages []faketelegram.Request) {
 	t.Helper()
-	waitUntil(t, "messages arrive", func() bool { return len(fake.Requests()) >= count })
-	return fake.Requests()
+	waitUntil(t, "messages arrive", func() bool {
+		messages = requestsOf(fake, "sendMessage")
+		return len(messages) >= count
+	})
+	return messages
+}
+
+func requestsOf(fake *faketelegram.Server, method string) (some []faketelegram.Request) {
+	for _, r := range fake.Requests() {
+		if r.Method == method {
+			some = append(some, r)
+		}
+	}
+	return some
 }
 
 func waitUntil(t *testing.T, what string, done func() bool) {
@@ -396,8 +410,9 @@ func TestAnAckThroughTelegram(t *testing.T) {
 	if took := system.Now().Sub(pressed); took > 5*time.Second || by != "Ann" {
 		t.Errorf("acknowledged by %q after %s", by, took)
 	}
-	answers := waitForMessages(t, fake, 4)[2:]
-	if answers[0].Method != "answerCallbackQuery" || !strings.Contains(string(answers[0].Body), "Acknowledged.") || answers[1].Method != "editMessageReplyMarkup" || answers[1].Status != http.StatusOK {
-		t.Errorf("answers %+v", answers)
+	waitUntil(t, "the message says so", func() bool { return len(requestsOf(fake, "editMessageText")) > 0 })
+	answer, edit := requestsOf(fake, "answerCallbackQuery"), requestsOf(fake, "editMessageText")[0]
+	if len(answer) != 1 || !strings.Contains(string(answer[0].Body), "Acknowledged.") || edit.Status != http.StatusOK || !strings.Contains(string(edit.Body), "ACKNOWLEDGED by Ann at ") {
+		t.Errorf("answers %+v, edit %+v", answer, edit)
 	}
 }

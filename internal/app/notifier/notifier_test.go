@@ -5,6 +5,7 @@ package notifier
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"testing"
@@ -30,6 +31,8 @@ type fakeOutbox struct {
 	lost    bool
 	// unwanted is the ID of a page that nobody needs.
 	unwanted string
+	// closed holds the recipients of messages without buttons.
+	closed []string
 }
 
 func (o *fakeOutbox) ClaimNotifications(_ context.Context, _ string, _ time.Time, _ time.Duration, limit int32) ([]store.Notification, error) {
@@ -62,14 +65,25 @@ func (o *fakeOutbox) DescribeGroup(_ context.Context, _, id string) (store.Group
 	if id == "broken" {
 		return store.GroupDescription{}, errors.New("no database")
 	}
-	return store.GroupDescription{Status: "firing"}, nil
+	return store.GroupDescription{Status: id}, nil
 }
 
 func (o *fakeOutbox) Buttons(context.Context, string, string) ([]store.Button, error) {
 	return []store.Button{{Token: make([]byte, 16), Action: store.DoAcknowledge}}, nil
 }
 
+func (o *fakeOutbox) ClaimEdits(context.Context, string, time.Time, time.Duration, int32) ([]store.Edit, error) {
+	return nil, nil
+}
+
+func (o *fakeOutbox) FinishEdit(ctx context.Context, _ string, e store.Edit, closed bool) error {
+	return o.record(ctx, e.ID, result{detail: fmt.Sprint("closed ", closed)})
+}
+
 func (o *fakeOutbox) MarkSent(ctx context.Context, _ string, n store.Notification, now time.Time, id string) error {
+	if n.Closed {
+		o.closed = append(o.closed, n.Recipient)
+	}
 	return o.record(ctx, n.ID, result{"sent", now, id})
 }
 
@@ -168,16 +182,37 @@ func TestAnUnwantedPageIsNotSent(t *testing.T) {
 // Buttons help, but a page must not wait for them.
 func TestButtonsFitTheAlertGroup(t *testing.T) {
 	buttons := map[string]int{}
-	n := newNotifier(&fakeOutbox{}, clock.NewFake(start), func(_ context.Context, m notify.Message) (string, error) {
+	o := &fakeOutbox{}
+	n := newNotifier(o, clock.NewFake(start), func(_ context.Context, m notify.Message) (string, error) {
 		buttons[m.Recipient] = len(m.Buttons)
 		return "id", nil
 	})
-	for _, group := range []string{"", "broken", "firing"} {
+	for _, group := range []string{"", "broken", "firing", "resolved"} {
 		if err := n.send(t.Context(), store.Notification{ID: "a", Channel: "telegram", Recipient: group, GroupID: group}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if len(buttons) != 3 || buttons[""] != 0 || buttons["broken"] != 0 || buttons["firing"] != 1 {
+	if len(buttons) != 4 || buttons["resolved"] != 0 || buttons[""] != 0 || buttons["broken"] != 0 || buttons["firing"] != 1 {
 		t.Errorf("rows of buttons: %v", buttons)
+	}
+	// The news that an alert is resolved stays true, so it is never changed.
+	if len(o.closed) != 1 || o.closed[0] != "resolved" {
+		t.Errorf("closed messages: %q, want only that of the resolved group", o.closed)
+	}
+}
+
+func TestAnEditThatFails(t *testing.T) {
+	answers := map[string]error{"down": errors.New("no connection"), "gone": &notify.SendError{Reason: "no such message", Permanent: true}}
+	o := &fakeOutbox{}
+	n := newNotifier(o, clock.NewFake(start), func(_ context.Context, m notify.Message) (string, error) {
+		return m.Replaces, answers[m.Replaces]
+	})
+	for id := range answers {
+		if err := n.edit(t.Context(), store.Edit{ID: id, Channel: "telegram", ProviderMessageID: id, GroupID: "a"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, finished := o.results["down"]; finished || o.results["gone"].detail != "closed true" {
+		t.Errorf("results: %v; want one more try for down, and none for gone", o.results)
 	}
 }

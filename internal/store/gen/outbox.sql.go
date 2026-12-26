@@ -222,7 +222,7 @@ func (q *Queries) MarkNotificationPending(ctx context.Context, arg MarkNotificat
 
 const markNotificationSent = `-- name: MarkNotificationSent :one
 UPDATE notification
-SET status = 'sent', sent_at = $4, provider_message_id = $5, last_error = NULL, lease_owner = NULL, lease_expires_at = NULL
+SET status = 'sent', sent_at = $4, provider_message_id = $5, closed = $6, last_error = NULL, lease_owner = NULL, lease_expires_at = NULL
 WHERE organization_id = $1 AND id = $2 AND lease_owner = $3 AND status = 'sending'
 RETURNING alert_group_id
 `
@@ -233,6 +233,7 @@ type MarkNotificationSentParams struct {
 	LeaseOwner        *string
 	SentAt            *time.Time
 	ProviderMessageID *string
+	Closed            bool
 }
 
 // The caller must hold the lease. This is true for the next two as well.
@@ -243,6 +244,7 @@ func (q *Queries) MarkNotificationSent(ctx context.Context, arg MarkNotification
 		arg.LeaseOwner,
 		arg.SentAt,
 		arg.ProviderMessageID,
+		arg.Closed,
 	)
 	var alert_group_id *string
 	err := row.Scan(&alert_group_id)
