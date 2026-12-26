@@ -74,6 +74,8 @@ check:
 	python3 tools/check/decisions.py
 	python3 tools/check/ddl_test.py
 	python3 tools/check/ddl.py
+	python3 tools/check/quarantine_test.py
+	python3 tools/check/quarantine.py
 	python3 tools/criticality/report_test.py
 	python3 tools/release/trains_test.py
 	python3 tools/release/trains.py --check

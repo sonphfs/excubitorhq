@@ -1,8 +1,8 @@
 # Test strategy
 
-This page is the short test strategy of Excubitor (working name): which kinds of test exist, how they are run, what the test infrastructure provides, what happens to a flaky test and what a change must bring with it. It is the document of backlog task EXC-125. The full strategy, with the detail of the 13 quality gates, is task EXC-380 in milestone M1b and extends this page.
+This page is the test strategy of Excubitor (working name): which kinds of test exist, how they are run, what the test infrastructure provides, what happens to a flaky test, what a change must bring with it, and the 13 quality gates of a release. It began as the short strategy of backlog task EXC-125; EXC-380 defined the gates and confirmed the flaky test policy.
 
-> **Status: Proposed, 2026-12-24. Design phase.** The Go code is a build skeleton: `go.mod`, a Makefile and a CI workflow exist, and the only tests are those of the skeleton. None of the test infrastructure described below exists yet, and no PostgreSQL runs in CI. Numbers such as "under 60 seconds" are acceptance criteria from the backlog, not measurements.
+> **Status: Proposed, 2026-12-26.** The test infrastructure of layers 1 to 4 exists and runs in CI on every pull request. Of the 13 gates, some have no test yet; the column "State" of [their table](#the-13-quality-gates) says which. A number is a measurement only where the text says so.
 
 Related documents: the QA decisions and the 13 gates come from [implementation-analysis.md](implementation-analysis.md) section 6.4. Task codes such as EXC-117 refer to the [backlog](backlog.md). Metric and log conventions are in [observability.md](observability.md).
 
@@ -44,19 +44,19 @@ The layers are listed from the bottom, where most tests live, to the top. The sp
 Rules that follow from the pyramid:
 
 - A behavior is tested at the lowest layer that can prove it. Escalation timing is proven in layer 1 with the fake clock, not by a slow end-to-end test.
-- Layers 1 to 3 are the required `test` check of every pull request. The whole pull request run stays under 10 minutes on PostgreSQL 16 and 19 (EXC-063, M0 exit criteria).
+- Layers 1 to 3 run on every pull request: the check `Test` without a database, and the checks `Test (PostgreSQL 16)` and `Test (PostgreSQL 19)` with one. GitHub enforces only the first; a red PostgreSQL check blocks a merge by the rules of this project (see [open points](#open-points)). The whole pull request run stays under 10 minutes (EXC-063, M0 exit criteria).
 - Layer 5 never blocks a pull request. A red scheduled run opens an issue (EXC-392, EXC-397).
 - Tests that need secrets run only on `main`, never on a pull request from a fork.
 
 ## How to run the tests
 
-The commands exist in the build skeleton (EXC-060) and the CI workflow [ci.yml](../.github/workflows/ci.yml) (EXC-063) calls the same Makefile targets. Both are a first version: today they run only the skeleton's own tests.
+The CI workflow [ci.yml](../.github/workflows/ci.yml) (EXC-063) calls the same Makefile targets as a local run.
 
 | Command | What it does | Set up by |
 | --- | --- | --- |
-| `make test` | Runs the test suite the way CI runs it. Today: `go test -race -shuffle=on` over every package, then a coverage summary | EXC-060 |
+| `make test` | Runs the test suite the way CI runs it: `go test -race -shuffle=on` over every package, then a coverage summary | EXC-060 |
 | `make lint test build` | The three required checks of a pull request, in order. On a clean machine this produces a binary that prints its version. `make lint` needs golangci-lint; `make lint-test` proves that its rules catch wrong samples | EXC-060, EXC-063, EXC-064 |
-| `make check` | Part of the `lint` check. Every source file in git has the line `SPDX-License-Identifier: Apache-2.0` near its top, and every link between Markdown files leads to a file and a heading in git. Links to other sites are not opened. No SQL reads the clock of the database, and every query stays inside one organization ([store.md](store.md)). Every row of the [escalation decision table](specs/escalation-decision-table.md) links to a test that names the row. Needs Python 3. `python3 tools/check/links.py --local` also checks files that are not in git | EXC-069, EXC-076, EXC-114, EXC-116, EXC-266 |
+| `make check` | Part of the `lint` check. Every source file in git has the line `SPDX-License-Identifier: Apache-2.0` near its top, and every link between Markdown files leads to a file and a heading in git. Links to other sites are not opened. No SQL reads the clock of the database, and every query stays inside one organization ([store.md](store.md)). Every row of the [escalation decision table](specs/escalation-decision-table.md) links to a test that names the row. It lists the quarantined tests and enforces their limits ([flaky test policy](#flaky-test-policy)). Needs Python 3. `python3 tools/check/links.py --local` also checks files that are not in git | EXC-069, EXC-076, EXC-114, EXC-116, EXC-266, EXC-380 |
 | `make smoke` | The [end-to-end smoke test](#end-to-end-smoke-test-exc-268). Needs Go and Docker, and takes about three minutes | EXC-268 |
 | `go test -race -shuffle=on ./...` | What the `test` check runs: the race detector on, test order randomized, with a coverage report per package | EXC-063 |
 | `EXCUBITOR_TEST_MEASURE=1 go test -count=1 -v -run MeasureIngest ./cmd/excubitor` | Prints how long an alert waits for its 202. Proves nothing, so CI does not run it. Needs `EXCUBITOR_TEST_DATABASE_URL` with a database on a disk, not in memory. Without `-count=1`, Go repeats the last answer | EXC-152 |
@@ -73,7 +73,7 @@ Rules:
 
 ## Test infrastructure
 
-All of the following is built in M0, epic E0.10 and E0.9, before the paging core is written.
+All of the following exists. Most of it was built in M0, before the paging core.
 
 ### PostgreSQL harness: one database per test (EXC-117)
 
@@ -176,16 +176,19 @@ The property is: for a generated schedule and any instant, the calculator and th
 
 ## Flaky test policy
 
-The sources fix one point: quality gate 1 allows no quarantined test in a core package. The rest of this section is proposed; EXC-380 confirms or changes it in M1b.
+The sources fix one point: quality gate 1 allows no quarantined test in a core package. EXC-380 confirmed the rest of this section.
 
 A flaky test is a test that passes and fails on the same commit. It is treated as a bug in the test or in the product, not as noise.
 
+The **core packages** are `internal/schedule`, `internal/escalation`, `internal/app/ingest` and `internal/notify`, without their subpackages. Gates 1 and 3 use the same list.
+
 1. **No automatic retry.** CI does not rerun a failed test to get a green result. A manual rerun is allowed once, and the person who reruns opens an issue with the seed and the log.
 2. **Find the cause first.** A flaky test in a paging system often points at a real race. The first step is to reproduce it with the printed seed.
-3. **Core packages: fix or revert.** In the core packages (`schedule`, `escalation`, `ingest` and `notify`, the list of EXC-396) a flaky test is never quarantined. Either the cause is fixed or the change that introduced it is reverted.
-4. **Other packages: quarantine with a deadline.** Outside the core packages a flaky test may be skipped, with a link to its issue in the skip message. Proposed limit: 14 calendar days, one release train. After that the test is fixed or deleted with a written reason.
-5. **Quarantined tests are visible.** The list of skipped tests is printed by CI. A quarantined test in a core package fails quality gate 1.
-6. **No sleeps.** A test that waits for real time is rejected in review; the fake clock or an explicit signal is used instead.
+3. **Core packages: fix or revert.** In a core package a flaky test is never quarantined. Either the cause is fixed or the change that introduced it is reverted.
+4. **Other packages: quarantine with a deadline.** Outside the core packages a flaky test may be skipped for at most 14 calendar days, one release train. The first statement of the test says until when, and links to the issue: `t.Skip("quarantined until 2027-01-15: https://github.com/sonphfs/excubitorhq/issues/123")`. After that day the test is fixed or deleted with a written reason.
+5. **Quarantined tests are visible.** CI prints the list. It fails if a quarantine is over, or if the test is in a core package.
+6. **No sleeps.** A test that waits for real time is rejected in review; the fake clock or an explicit signal is used instead. The exceptions are tests of the running program: the [end-to-end smoke test](#end-to-end-smoke-test-exc-268) and the scheduled tests of layer 5.
+7. **Scheduled runs are not exempt.** A red nightly run is looked at the next working day. "It passed the night after" closes nothing: a repeated test such as gate 4 exists to find what fails once in a hundred runs.
 
 ## New features come with tests
 
@@ -211,32 +214,60 @@ Further rules:
 
 ## The 13 quality gates
 
-QA defined 13 gates (implementation-analysis.md, section 6.4). Beta (v0.3.0) must pass gates 1 to 6; v0.4.0 must pass all 13. Gates 8 to 10 are design targets until measured.
+QA defined 13 gates (implementation-analysis.md, section 6.4). A release passes a gate or it does not ship:
 
-This page gives the gates by name only. The source table lists all 13 with their full conditions but gives them no short names, so the names below are this page's shortening. The detailed definition, the measuring method and the report format are tasks EXC-380 and EXC-395 in M1b.
+- **Beta (v0.3.0, milestone M1b)** must pass gates 1 to 6.
+- **v0.4.0 (milestone M1c)** must pass all 13.
 
-| # | Gate | Needed for |
-| --- | --- | --- |
-| 1 | Tests green on PostgreSQL 16 and 19 with the race detector; no quarantined core test | Beta, v0.4.0 |
-| 2 | Fuzz regression | Beta, v0.4.0 |
-| 3 | Core package coverage | Beta, v0.4.0 |
-| 4 | Two replicas: no duplicate, no loss | Beta, v0.4.0 |
-| 5 | Migration fixtures | Beta, v0.4.0 |
-| 6 | Upgrade from the previous release | Beta, v0.4.0 |
-| 7 | PostgreSQL and PgBouncer matrix | v0.4.0 |
-| 8 | Load | v0.4.0 |
-| 9 | Chaos | v0.4.0 |
-| 10 | Soak | v0.4.0 |
-| 11 | Chat parity and real-provider smoke test | v0.4.0 |
-| 12 | No known high-severity vulnerability | v0.4.0 |
-| 13 | Published benchmark and gate report | v0.4.0 |
+| # | Gate | Passes when | Needed for |
+| --- | --- | --- | --- |
+| 1 | Tests | Every unit, property and integration test is green on PostgreSQL 16 and 19 with the race detector, and no test of a core package is quarantined | Beta, v0.4.0 |
+| 2 | Fuzz regression | The saved corpus is green, and none of the last 7 nightly fuzz runs found a new crash | Beta, v0.4.0 |
+| 3 | Core package coverage | Each core package has at least 90% of its statements covered, and no less than on `main` and in the previous release | Beta, v0.4.0 |
+| 4 | Two replicas | 100 consecutive runs of 1,000 alert groups with 0 duplicates and 0 losses, counted at the fake channel by the 7-part key of [ADR-0006](adr/0006-notification-delivery-semantics-and-idempotency-key.md) | Beta, v0.4.0 |
+| 5 | Migration fixtures | Every fixture of another product imports without error, and 30 days of its schedule match the source by 100% | Beta, v0.4.0 |
+| 6 | Upgrade | An upgrade from the previous release with sample data succeeds, and two replicas that start together do not corrupt the migration | Beta, v0.4.0 |
+| 7 | PostgreSQL and PgBouncer | The suite is green on PostgreSQL 16, 17, 18 and 19, and through PgBouncer in transaction mode | v0.4.0 |
+| 8 | Load | On the reference machine: 500 alerts per second for 10 minutes with an ingest p99 under 200 ms and 0 events lost; at 50 alerts per second a p99 from alert to notification under 10 seconds | v0.4.0 |
+| 9 | Chaos | 20 rounds of `kill -9` and 20 rounds of a lost database connection: 0 lost, and no more duplicates than requests in flight | v0.4.0 |
+| 10 | Soak | 72 hours without a monotonic growth of memory | v0.4.0 |
+| 11 | Chat | The parity suite of Slack and Telegram is green, and the smoke test against the real providers was green in the last 7 days | v0.4.0 |
+| 12 | Vulnerabilities | No known unresolved vulnerability of high severity or above | v0.4.0 |
+| 13 | Published results | The benchmark report and the results of all gates are published with the release notes | v0.4.0 |
 
-Parts of later gates are already exit criteria of beta in [ROADMAP.md](../ROADMAP.md): the chaos rounds with `kill -9`, the ChatOps parity suite, the weekly smoke test and "no known vulnerability of high severity or above". The gate numbering above follows the QA table, which requires only gates 1 to 6 as gates at beta.
+Gates 8 to 10 are design targets until measured. If the job with 1 vCPU and 512 MB fails at M1c, the published figure is corrected in the same pull request.
+
+### How each gate is measured
+
+| # | Measured by | Tasks | State on 2026-12-26 |
+| --- | --- | --- | --- |
+| 1 | [postgres.yml](../.github/workflows/postgres.yml), on every pull request and on `main` | EXC-063, EXC-380 | Runs |
+| 2 | Nightly fuzz job | EXC-392, EXC-393 | No test yet |
+| 3 | Coverage check in CI | EXC-396 | Coverage is printed, not enforced |
+| 4 | Nightly job | EXC-388 | No nightly job. A smaller test runs on every pull request (`alpha_test.go`) |
+| 5 | Importer tests | EXC-345 | No importer yet |
+| 6 | Upgrade test, on every pull request with a migration | EXC-271, EXC-411 | Waits for the first release |
+| 7 | [postgres.yml](../.github/workflows/postgres.yml), nightly | EXC-065, EXC-389 | The versions run. Through PgBouncer runs one test, not the suite |
+| 8 | Benchmark on the reference machine | EXC-432, EXC-521, EXC-526 | No test yet |
+| 9 | Nightly job | EXC-390, EXC-524 | No test yet |
+| 10 | Soak test per release candidate | EXC-523 | No test yet |
+| 11 | Parity suite in CI; weekly smoke test | EXC-321, EXC-397, EXC-488 | No test yet |
+| 12 | [security-scan.yml](../.github/workflows/security-scan.yml), on every pull request, on `main` and daily | EXC-067 | Runs |
+| 13 | Gate report attached to the release | EXC-395, EXC-526, EXC-564 | No report yet |
+
+### Rules for a gate result
+
+1. **A result belongs to a commit.** The gates of a release are read from runs on the commit of its release candidate. A green run of another commit is no evidence.
+2. **There are three results: passed, failed, not run.** "Not run" is never counted as passed. The report names it, with the reason.
+3. **No partial pass.** 99 good runs out of 100 fail gate 4. The run starts again at zero after the fix.
+4. **A gate is not lowered to make it pass.** A changed threshold is a pull request of its own with a reason, before the release candidate and not after it has failed.
+5. **Every result links to its evidence:** the CI run, or the command, the machine and the date.
+6. **One command writes the report** of gates 1 to 6 and of the smoke test with real providers (EXC-395). It goes into the release.
+
+Beta also has exit criteria in [ROADMAP.md](../ROADMAP.md) that are parts of later gates: the chaos rounds with `kill -9`, the ChatOps parity suite, the weekly smoke test and "no known vulnerability of high severity or above". They are checked at beta, but the full gates 9, 11 and 12 count from v0.4.0.
 
 ## Open points
 
-- **Where the test PostgreSQL comes from.** The sources do not say whether `make test` starts PostgreSQL itself (for example in a container) or expects a connection string. The container tooling QA named is an unverified point of the plan. EXC-117 decides.
-- **How the fake Telegram container is started in a local run.** EXC-126 says it runs as a separate container; whether `make test` starts it is not stated.
-- **Flaky test policy.** Everything except "no quarantined test in a core package" is a proposal, including the 14-day limit.
-- **Core package list.** EXC-396 names `schedule`, `escalation`, `ingest` and `notify` for the coverage gate. The architecture decision names `schedule`, `escalation` and `routing` as the pure packages. Whether `routing` joins the core list for gates 1 and 3 is not stated. [ADR-0015](adr/0015-package-structure-and-dependency-rules.md) proposes no `ingest` package outside `app/ingest`, which it limits to wiring; it lists the same point as open.
-- **Short names of the gates.** The names in the table are not from the sources; EXC-380 may rename them.
+- **Required checks.** The ruleset of `main` does not require the two PostgreSQL checks, although gate 1 rests on them. Proposed: add them. Only the project owner changes the ruleset.
+- **Core package list.** The list is the one of EXC-396, read as import paths. Proposed: `internal/routing` joins it when that package exists, because it also decides who is paged.
+- **Previous release in gate 3.** Nothing is released yet, so CI compares with `main` only. As `main` never goes down, it is never below the previous release.
