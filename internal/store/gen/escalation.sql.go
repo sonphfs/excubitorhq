@@ -12,7 +12,7 @@ import (
 
 const acknowledgeGroup = `-- name: AcknowledgeGroup :one
 UPDATE alert_group
-SET status = 'acknowledged', acknowledged_by_user_id = $3, acknowledged_at = $4, unclaimed_at = NULL, updated_at = $4
+SET status = 'acknowledged', acknowledged_by_user_id = $3, acknowledged_at = $4, held_until = NULL, unclaimed_at = NULL, updated_at = $4
 WHERE organization_id = $1 AND id = $2 AND status = 'firing'
 RETURNING id
 `
@@ -162,7 +162,7 @@ func (q *Queries) GetActiveRun(ctx context.Context, arg GetActiveRunParams) (Esc
 }
 
 const getGroupState = `-- name: GetGroupState :one
-SELECT g.status, g.acknowledged_by_user_id, g.acknowledged_at, g.snoozed_until, g.unclaimed_at
+SELECT g.status, g.acknowledged_by_user_id, g.acknowledged_at, g.snoozed_until, g.held_until, g.unclaimed_at
 FROM alert_group AS g
 WHERE g.organization_id = $1 AND g.id = $2
 `
@@ -177,6 +177,7 @@ type GetGroupStateRow struct {
 	AcknowledgedByUserID *string
 	AcknowledgedAt       *time.Time
 	SnoozedUntil         *time.Time
+	HeldUntil            *time.Time
 	UnclaimedAt          *time.Time
 }
 
@@ -188,6 +189,7 @@ func (q *Queries) GetGroupState(ctx context.Context, arg GetGroupStateParams) (G
 		&i.AcknowledgedByUserID,
 		&i.AcknowledgedAt,
 		&i.SnoozedUntil,
+		&i.HeldUntil,
 		&i.UnclaimedAt,
 	)
 	return i, err
@@ -241,6 +243,31 @@ func (q *Queries) GetGroupToTell(ctx context.Context, arg GetGroupToTellParams) 
 		&i.TeamName,
 	)
 	return i, err
+}
+
+const getHoursToWaitFor = `-- name: GetHoursToWaitFor :one
+SELECT t.working_hours
+FROM alert_group AS g
+JOIN integration AS i ON i.organization_id = g.organization_id AND i.id = g.integration_id
+LEFT JOIN service AS s ON s.organization_id = g.organization_id AND s.id = i.service_id
+LEFT JOIN escalation_policy AS p ON p.organization_id = g.organization_id AND p.id = i.escalation_policy_id
+JOIN team AS t ON t.organization_id = g.organization_id AND t.id = coalesce(s.team_id, p.team_id)
+WHERE g.organization_id = $1 AND g.id = $2 AND g.severity = 'info' AND t.working_hours IS NOT NULL
+`
+
+type GetHoursToWaitForParams struct {
+	OrganizationID string
+	ID             string
+}
+
+// The working hours that an alert group waits for: those of the team that owns
+// the service, or the policy if there is no service. No row means that it
+// does not wait.
+func (q *Queries) GetHoursToWaitFor(ctx context.Context, arg GetHoursToWaitForParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getHoursToWaitFor, arg.OrganizationID, arg.ID)
+	var working_hours []byte
+	err := row.Scan(&working_hours)
+	return working_hours, err
 }
 
 const getPolicy = `-- name: GetPolicy :one
@@ -320,6 +347,28 @@ func (q *Queries) HasPagedInLoop(ctx context.Context, arg HasPagedInLoopParams) 
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const holdGroup = `-- name: HoldGroup :exec
+UPDATE alert_group SET held_until = $3, updated_at = $4 WHERE organization_id = $1 AND id = $2
+`
+
+type HoldGroupParams struct {
+	OrganizationID string
+	ID             string
+	HeldUntil      *time.Time
+	UpdatedAt      time.Time
+}
+
+// Without a time the group does not wait any more.
+func (q *Queries) HoldGroup(ctx context.Context, arg HoldGroupParams) error {
+	_, err := q.db.Exec(ctx, holdGroup,
+		arg.OrganizationID,
+		arg.ID,
+		arg.HeldUntil,
+		arg.UpdatedAt,
+	)
+	return err
 }
 
 const insertPage = `-- name: InsertPage :execrows
@@ -800,6 +849,30 @@ func (q *Queries) MarkGroupUnclaimed(ctx context.Context, arg MarkGroupUnclaimed
 	return err
 }
 
+const releaseGroup = `-- name: ReleaseGroup :one
+UPDATE alert_group AS g
+SET held_until = NULL, updated_at = $3
+FROM integration AS i
+WHERE g.organization_id = $1 AND g.id = $2 AND g.status = 'firing' AND g.held_until <= $3
+  AND i.organization_id = g.organization_id AND i.id = g.integration_id
+RETURNING i.escalation_policy_id
+`
+
+type ReleaseGroupParams struct {
+	OrganizationID string
+	ID             string
+	UpdatedAt      time.Time
+}
+
+// Ends a wait for the working hours. No row means that it is over already,
+// or not over yet. It returns the policy that pages now.
+func (q *Queries) ReleaseGroup(ctx context.Context, arg ReleaseGroupParams) (*string, error) {
+	row := q.db.QueryRow(ctx, releaseGroup, arg.OrganizationID, arg.ID, arg.UpdatedAt)
+	var escalation_policy_id *string
+	err := row.Scan(&escalation_policy_id)
+	return escalation_policy_id, err
+}
+
 const resolveGroup = `-- name: ResolveGroup :one
 WITH open AS (
     SELECT o.id, o.status
@@ -808,7 +881,7 @@ WITH open AS (
     FOR NO KEY UPDATE
 )
 UPDATE alert_group AS g
-SET status = 'resolved', resolved_at = $3, snoozed_until = NULL, unclaimed_at = NULL, updated_at = $3
+SET status = 'resolved', resolved_at = $3, snoozed_until = NULL, held_until = NULL, unclaimed_at = NULL, updated_at = $3
 FROM open
 WHERE g.organization_id = $1 AND g.id = open.id
 RETURNING open.status
@@ -859,7 +932,7 @@ func (q *Queries) ReturnGroupToFiring(ctx context.Context, arg ReturnGroupToFiri
 
 const snoozeGroup = `-- name: SnoozeGroup :one
 UPDATE alert_group
-SET status = 'snoozed', snoozed_until = $3, unclaimed_at = NULL, updated_at = $4
+SET status = 'snoozed', snoozed_until = $3, held_until = NULL, unclaimed_at = NULL, updated_at = $4
 WHERE organization_id = $1 AND id = $2 AND status = 'firing'
 RETURNING id
 `

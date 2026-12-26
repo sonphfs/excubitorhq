@@ -26,6 +26,7 @@ const (
 	TimerEscalationStep        TimerKind = "escalation_step"
 	TimerSnoozeExpiry          TimerKind = "snooze_expiry"
 	TimerAcknowledgementExpiry TimerKind = "acknowledgement_expiry"
+	TimerHoldEnd               TimerKind = "hold_end"
 )
 
 // EngineMetrics counts what the role engine does. A nil one counts nothing.
@@ -77,7 +78,7 @@ func (m *Metrics) Engine() *EngineMetrics {
 		for _, result := range []EventResult{EventApplied, EventUnmappable} {
 			m.engine.events.WithLabelValues(string(result))
 		}
-		for _, kind := range []TimerKind{TimerEscalationStep, TimerSnoozeExpiry, TimerAcknowledgementExpiry} {
+		for _, kind := range []TimerKind{TimerEscalationStep, TimerSnoozeExpiry, TimerAcknowledgementExpiry, TimerHoldEnd} {
 			m.engine.fired.WithLabelValues(string(kind))
 			m.engine.lateness.WithLabelValues(string(kind))
 		}

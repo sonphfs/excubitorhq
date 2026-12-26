@@ -20,7 +20,7 @@ LIMIT @max_rows;
 SELECT * FROM team WHERE organization_id = @organization_id AND id = @id FOR UPDATE;
 
 -- name: UpdateTeam :one
-UPDATE team SET name = $3, shared_chat_channel_id = $4, updated_at = $5
+UPDATE team SET name = $3, shared_chat_channel_id = $4, working_hours = $5, updated_at = $6
 WHERE organization_id = $1 AND id = $2
 RETURNING *;
 

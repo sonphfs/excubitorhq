@@ -10,13 +10,23 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/sonphfs/excubitorhq/internal/httpapi/gen"
+	"github.com/sonphfs/excubitorhq/internal/schedule"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
 const maxTeamName = 100
 
 func toTeam(t store.Team) gen.Team {
-	return gen.Team{Id: uuid.MustParse(t.ID), Name: t.Name, SharedChatChannelId: optionalID(t.SharedChannel), CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt}
+	team := gen.Team{Id: uuid.MustParse(t.ID), Name: t.Name, SharedChatChannelId: optionalID(t.SharedChannel), CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt}
+	if t.Hours != nil {
+		team.WorkingHours = &gen.WorkingHours{TimeZone: t.Hours.TimeZone, TimeWindows: toWindows(t.Hours.Windows)}
+	}
+	return team
+}
+
+func (f *fields) workingHours(pointer string, h gen.WorkingHours) *schedule.Hours {
+	f.zone(pointer+"/time_zone", h.TimeZone)
+	return &schedule.Hours{TimeZone: h.TimeZone, Windows: f.windows(pointer+"/time_windows", h.TimeWindows)}
 }
 
 func teamError(ctx context.Context, err error) error {
@@ -79,6 +89,10 @@ func (a *api) UpdateTeam(ctx context.Context, r gen.UpdateTeamRequestObject) (ge
 		}
 		r.Body.SharedChatChannelId = new(channel.String())
 	}
+	var hours *schedule.Hours // nil also to remove them
+	if h := r.Body.WorkingHours; h != nil && len(h.TimeWindows) > 0 {
+		hours = f.workingHours("/working_hours", *h)
+	}
 	if err := f.problem(ctx); err != nil {
 		return nil, err
 	}
@@ -87,6 +101,9 @@ func (a *api) UpdateTeam(ctx context.Context, r gen.UpdateTeamRequestObject) (ge
 		return result(ctx, toTeam, teamError)(s.UpdateTeam(ctx, callerOf(ctx).OrganizationID, id, a.Clock.Now(), func(v *store.Team) {
 			set(&v.Name, r.Body.Name)
 			set(&v.SharedChannel, r.Body.SharedChatChannelId)
+			if r.Body.WorkingHours != nil {
+				v.Hours = hours
+			}
 		}))
 	})
 	if err != nil {

@@ -39,7 +39,7 @@ VALUES
 ON CONFLICT (organization_id, integration_id, fingerprint) WHERE status <> 'resolved'
 DO UPDATE SET title = EXCLUDED.title, severity = EXCLUDED.severity, labels = EXCLUDED.labels,
     event_count = g.event_count + 1, last_event_at = EXCLUDED.last_event_at, updated_at = EXCLUDED.updated_at
-RETURNING g.id, g.suppressed, g.event_count;
+RETURNING g.id, g.suppressed, g.event_count, g.held_until;
 
 -- Closes the open group of a fingerprint, whether or not somebody has
 -- acknowledged it.
@@ -52,7 +52,7 @@ WITH open AS (
     FOR NO KEY UPDATE
 )
 UPDATE alert_group AS g
-SET status = 'resolved', snoozed_until = NULL, unclaimed_at = NULL, resolved_at = @received_at::timestamptz, last_event_at = @received_at::timestamptz, updated_at = @now
+SET status = 'resolved', snoozed_until = NULL, held_until = NULL, unclaimed_at = NULL, resolved_at = @received_at::timestamptz, last_event_at = @received_at::timestamptz, updated_at = @now
 FROM open
 WHERE g.organization_id = @organization_id AND g.id = open.id
 RETURNING g.id, g.suppressed, open.status AS old_status;

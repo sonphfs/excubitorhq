@@ -33,6 +33,13 @@ teams:
         role: member
       - user: user-4@example.com
         role: member
+    # An alert of the severity info waits until somebody is at work.
+    working_hours:
+      time_zone: Europe/Berlin
+      time_windows:
+        - weekdays: [monday, tuesday, wednesday, thursday, friday]
+          start_time: "03:00"
+          end_time: "18:00"
 
 schedules:
   - name: Around the clock

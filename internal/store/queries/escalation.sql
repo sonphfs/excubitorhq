@@ -129,7 +129,7 @@ SELECT pg_notify('excubitor_outbox', '')::text AS hint FROM added;
 -- Takes a group that is firing. No row means that it is not.
 -- name: AcknowledgeGroup :one
 UPDATE alert_group
-SET status = 'acknowledged', acknowledged_by_user_id = $3, acknowledged_at = $4, unclaimed_at = NULL, updated_at = $4
+SET status = 'acknowledged', acknowledged_by_user_id = $3, acknowledged_at = $4, held_until = NULL, unclaimed_at = NULL, updated_at = $4
 WHERE organization_id = $1 AND id = $2 AND status = 'firing'
 RETURNING id;
 
@@ -175,7 +175,7 @@ WHERE n.organization_id = $1 AND n.id = $2 AND n.alert_group_id IS NOT NULL
 
 -- name: SnoozeGroup :one
 UPDATE alert_group
-SET status = 'snoozed', snoozed_until = $3, unclaimed_at = NULL, updated_at = $4
+SET status = 'snoozed', snoozed_until = $3, held_until = NULL, unclaimed_at = NULL, updated_at = $4
 WHERE organization_id = $1 AND id = $2 AND status = 'firing'
 RETURNING id;
 
@@ -187,7 +187,7 @@ WITH open AS (
     FOR NO KEY UPDATE
 )
 UPDATE alert_group AS g
-SET status = 'resolved', resolved_at = $3, snoozed_until = NULL, unclaimed_at = NULL, updated_at = $3
+SET status = 'resolved', resolved_at = $3, snoozed_until = NULL, held_until = NULL, unclaimed_at = NULL, updated_at = $3
 FROM open
 WHERE g.organization_id = $1 AND g.id = open.id
 RETURNING open.status;
@@ -202,11 +202,37 @@ WHERE g.organization_id = $1 AND g.id = $2 AND g.status = $3
   AND i.organization_id = g.organization_id AND i.id = g.integration_id
 RETURNING i.escalation_policy_id;
 
+-- The working hours that an alert group waits for: those of the team that owns
+-- the service, or the policy if there is no service. No row means that it
+-- does not wait.
+-- name: GetHoursToWaitFor :one
+SELECT t.working_hours
+FROM alert_group AS g
+JOIN integration AS i ON i.organization_id = g.organization_id AND i.id = g.integration_id
+LEFT JOIN service AS s ON s.organization_id = g.organization_id AND s.id = i.service_id
+LEFT JOIN escalation_policy AS p ON p.organization_id = g.organization_id AND p.id = i.escalation_policy_id
+JOIN team AS t ON t.organization_id = g.organization_id AND t.id = coalesce(s.team_id, p.team_id)
+WHERE g.organization_id = @organization_id AND g.id = @id AND g.severity = 'info' AND t.working_hours IS NOT NULL;
+
+-- Without a time the group does not wait any more.
+-- name: HoldGroup :exec
+UPDATE alert_group SET held_until = $3, updated_at = $4 WHERE organization_id = $1 AND id = $2;
+
+-- Ends a wait for the working hours. No row means that it is over already,
+-- or not over yet. It returns the policy that pages now.
+-- name: ReleaseGroup :one
+UPDATE alert_group AS g
+SET held_until = NULL, updated_at = $3
+FROM integration AS i
+WHERE g.organization_id = $1 AND g.id = $2 AND g.status = 'firing' AND g.held_until <= $3
+  AND i.organization_id = g.organization_id AND i.id = g.integration_id
+RETURNING i.escalation_policy_id;
+
 -- name: MarkGroupUnclaimed :exec
 UPDATE alert_group SET unclaimed_at = $3, updated_at = $3 WHERE organization_id = $1 AND id = $2;
 
 -- name: GetGroupState :one
-SELECT g.status, g.acknowledged_by_user_id, g.acknowledged_at, g.snoozed_until, g.unclaimed_at
+SELECT g.status, g.acknowledged_by_user_id, g.acknowledged_at, g.snoozed_until, g.held_until, g.unclaimed_at
 FROM alert_group AS g
 WHERE g.organization_id = @organization_id AND g.id = @id;
 

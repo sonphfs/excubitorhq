@@ -67,7 +67,7 @@ type Engine struct {
 // Run works until ctx ends.
 func (e *Engine) Run(ctx context.Context) error {
 	if e.TimerHandlers == nil {
-		e.TimerHandlers = map[string]TimerHandler{store.EscalationStep: e.fire, store.SnoozeExpiry: e.fire, store.AcknowledgementExpiry: e.fire}
+		e.TimerHandlers = map[string]TimerHandler{store.EscalationStep: e.fire, store.SnoozeExpiry: e.fire, store.AcknowledgementExpiry: e.fire, store.HoldEnd: e.fire}
 	}
 	// Two loops, so that a long inbox does not make an escalation late.
 	statuses := e.Status.Split(2)

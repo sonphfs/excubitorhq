@@ -23,6 +23,7 @@ type GroupState struct {
 	Status         string // firing, acknowledged, snoozed or resolved
 	AcknowledgedBy string // a user, if Status is acknowledged
 	SnoozedUntil   *time.Time
+	HeldUntil      *time.Time // the working hours for which an alert of low severity waits
 	UnclaimedAt    *time.Time // an escalation has ended, and nobody has taken the group since
 }
 
@@ -32,7 +33,7 @@ func (s *Store) GroupState(ctx context.Context, organizationID, groupID string) 
 	if err != nil {
 		return GroupState{}, translate(err)
 	}
-	state := GroupState{Status: row.Status, SnoozedUntil: utc(row.SnoozedUntil), UnclaimedAt: utc(row.UnclaimedAt)}
+	state := GroupState{Status: row.Status, SnoozedUntil: utc(row.SnoozedUntil), HeldUntil: utc(row.HeldUntil), UnclaimedAt: utc(row.UnclaimedAt)}
 	if row.Status == acknowledged {
 		state.AcknowledgedBy = orEmpty(row.AcknowledgedByUserID)
 	}
@@ -145,7 +146,7 @@ func (s *Store) returnToFiring(ctx context.Context, organizationID, groupID, fro
 	if err := markForEdit(ctx, s.queries, organizationID, groupID, now); err != nil {
 		return err
 	}
-	return s.startRun(ctx, organizationID, groupID, policyID, now, v, nil, &Return{From: from, Person: before.Person, At: now})
+	return s.page(ctx, organizationID, groupID, policyID, now, v, nil, &Return{From: from, Person: before.Person, At: now})
 }
 
 // markForEdit has the messages of a group changed to its new state.

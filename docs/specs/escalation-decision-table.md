@@ -48,6 +48,7 @@ Every cell has a result. The codes point to the rows of the decision table below
 | Wait of a step elapses | Next step, next loop or end of run (E10 to E13) | Stale timer (E26) | Stale timer (E26) | Stale timer (E26) |
 | Snooze expiry timer due | Stale timer (E26) | Stale timer (E26) | To firing (E24) | Stale timer (E26) |
 | Acknowledgement expiry timer due | Stale timer (E26) | To firing (E25) | Stale timer (E26) | Stale timer (E26) |
+| Hold expiry timer due | Run starts (E37) | Stale timer (E26) | Stale timer (E26) | Stale timer (E26) |
 
 The matrix keeps the edges of the state diagram in the system analysis. It adds no edge between acknowledged and snoozed.
 
@@ -122,6 +123,12 @@ Editable source: [escalation-flow.drawio](../diagrams/escalation-flow.drawio).
 | E34 | The policy is edited during a run | Each step is read from the policy as it is when the step comes due. If that step number no longer exists, the engine acts as if the wait of the last step had elapsed (E11 or E12) | firing | Proposed | EXC-191: [`TestAPolicyThatBecameShorter`](../../internal/escalation/escalation_test.go), [`TestAPolicyThatChangesDuringAWait`](../../internal/store/escalation_test.go) |
 | E35 | The replica dies in the middle of a step | Nothing was committed. Another replica claims the timer on its next scan. The unique key prevents a second notification row | firing | Decided: ADR-0005, ADR-0006, EXC-190 | EXC-191, with the replica part in EXC-190: [`TestAStepRunsOnceEvenIfItRunsTwice`](../../internal/store/escalation_test.go), [`TestAnotherReplicaTakesTheTimerOfADeadOne`](../../internal/app/engine/timers_test.go) |
 | E36 | The same button press is delivered twice | The second press finds the new state and is handled as E16, E20 or E22 | unchanged | Proposed | EXC-192: [`TestAPressThatArrivesTwice`](../../internal/chat/buttons_test.go) |
+
+### G. Working hours
+
+| ID | Condition | What the engine does | Group state after | Status | Test |
+| --- | --- | --- | --- | --- | --- |
+| E37 | The next escalation is about to begin (E01, E24, E25, E31), the severity is `info`, and the team that owns the service is outside of its working hours | Starts no run and pages nobody. Records until when the group is held and creates the timer `hold_end`. When that is due and the group is still firing, a new run starts at step 1 of loop 1. The same alert with a higher severity starts it at once | firing | Decided: B5, ADR-0005. The details are Proposed ([routing](routing.md)) | EXC-301: [`TestLowSeverityWaitsForWorkingHours`](../../internal/store/hold_test.go) |
 
 ## What happens to notifications
 

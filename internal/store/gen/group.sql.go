@@ -191,7 +191,7 @@ WITH open AS (
     FOR NO KEY UPDATE
 )
 UPDATE alert_group AS g
-SET status = 'resolved', snoozed_until = NULL, unclaimed_at = NULL, resolved_at = $1::timestamptz, last_event_at = $1::timestamptz, updated_at = $2
+SET status = 'resolved', snoozed_until = NULL, held_until = NULL, unclaimed_at = NULL, resolved_at = $1::timestamptz, last_event_at = $1::timestamptz, updated_at = $2
 FROM open
 WHERE g.organization_id = $3 AND g.id = open.id
 RETURNING g.id, g.suppressed, open.status AS old_status
@@ -236,7 +236,7 @@ VALUES
 ON CONFLICT (organization_id, integration_id, fingerprint) WHERE status <> 'resolved'
 DO UPDATE SET title = EXCLUDED.title, severity = EXCLUDED.severity, labels = EXCLUDED.labels,
     event_count = g.event_count + 1, last_event_at = EXCLUDED.last_event_at, updated_at = EXCLUDED.updated_at
-RETURNING g.id, g.suppressed, g.event_count
+RETURNING g.id, g.suppressed, g.event_count, g.held_until
 `
 
 type UpsertAlertGroupParams struct {
@@ -255,6 +255,7 @@ type UpsertAlertGroupRow struct {
 	ID         string
 	Suppressed bool
 	EventCount int64
+	HeldUntil  *time.Time
 }
 
 // Creates a group, or counts the event in the open one. The count is 1 only
@@ -272,6 +273,11 @@ func (q *Queries) UpsertAlertGroup(ctx context.Context, arg UpsertAlertGroupPara
 		arg.Now,
 	)
 	var i UpsertAlertGroupRow
-	err := row.Scan(&i.ID, &i.Suppressed, &i.EventCount)
+	err := row.Scan(
+		&i.ID,
+		&i.Suppressed,
+		&i.EventCount,
+		&i.HeldUntil,
+	)
 	return i, err
 }

@@ -4,8 +4,11 @@ package store
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"time"
 
+	"github.com/sonphfs/excubitorhq/internal/schedule"
 	"github.com/sonphfs/excubitorhq/internal/store/gen"
 )
 
@@ -14,15 +17,33 @@ type Team struct {
 	ID            string
 	Name          string
 	SharedChannel string // a chat channel; may be empty
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	// Hours are the working hours, which alerts of low severity wait for.
+	// They may be nil: then nothing waits.
+	Hours     *schedule.Hours
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 func toTeam(row gen.Team, err error) (Team, error) {
 	if err != nil {
 		return Team{}, translate(err)
 	}
-	return Team{ID: row.ID, Name: row.Name, SharedChannel: orEmpty(row.SharedChatChannelID), CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC()}, nil
+	hours, err := toHours(row.WorkingHours)
+	if err != nil {
+		return Team{}, err
+	}
+	return Team{ID: row.ID, Name: row.Name, SharedChannel: orEmpty(row.SharedChatChannelID), Hours: hours, CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC()}, nil
+}
+
+func toHours(stored []byte) (*schedule.Hours, error) {
+	if stored == nil {
+		return nil, nil
+	}
+	var hours schedule.Hours
+	if err := json.Unmarshal(stored, &hours); err != nil {
+		return nil, fmt.Errorf("read the working hours of a team: %w", err)
+	}
+	return &hours, nil
 }
 
 // CreateTeam stores a new team.
@@ -44,13 +65,21 @@ func (s *Store) Teams(ctx context.Context, organizationID, after string, limit i
 	return all(rows, err, toTeam)
 }
 
-// UpdateTeam lets change edit the name and the shared channel of a team.
+// UpdateTeam lets change edit the name, the shared channel and the working
+// hours of a team. It may replace Hours, but not change what is in them.
 func (s *Store) UpdateTeam(ctx context.Context, organizationID, id string, now time.Time, change func(*Team)) (Team, error) {
 	return update(ctx, s, change, func(q *gen.Queries) (Team, error) {
 		return toTeam(q.LockTeam(ctx, gen.LockTeamParams{OrganizationID: organizationID, ID: id}))
 	}, func(q *gen.Queries, v Team) (Team, error) {
+		var hours []byte
+		if v.Hours != nil {
+			var err error
+			if hours, err = json.Marshal(v.Hours); err != nil {
+				return Team{}, err
+			}
+		}
 		return toTeam(q.UpdateTeam(ctx, gen.UpdateTeamParams{
-			OrganizationID: organizationID, ID: id, Name: v.Name, SharedChatChannelID: orNull(v.SharedChannel), UpdatedAt: now,
+			OrganizationID: organizationID, ID: id, Name: v.Name, SharedChatChannelID: orNull(v.SharedChannel), WorkingHours: hours, UpdatedAt: now,
 		}))
 	})
 }
