@@ -26,12 +26,19 @@ type Store struct {
 	}
 	queries *gen.Queries
 	bodies  *bodies
+
+	created       map[string]int                  // by channel, the notifications of this transaction; nil outside of one
+	reportCreated func(channel string, count int) // nil if nobody wants to know
 }
 
 // New returns a store on pool.
 func New(pool *pgxpool.Pool) *Store {
 	return &Store{db: pool, queries: gen.New(pool), bodies: &bodies{}}
 }
+
+// ReportCreated has report called after each transaction that has created
+// notifications. Call it before the store is in use.
+func (s *Store) ReportCreated(report func(channel string, count int)) { s.reportCreated = report }
 
 // inTx runs do in one transaction. It commits when do returns nil, and rolls
 // back when do returns an error or panics. Do must use only the queries it
@@ -43,7 +50,29 @@ func (s *Store) inTx(ctx context.Context, do func(*gen.Queries) error) error {
 // within is inTx for a function that calls methods of the store. Those of tx
 // run inside the transaction.
 func (s *Store) within(ctx context.Context, do func(tx *Store) error) error {
-	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error { return do(&Store{db: tx, queries: s.queries.WithTx(tx), bodies: s.bodies}) })
+	created := map[string]int{}
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		return do(&Store{db: tx, queries: s.queries.WithTx(tx), bodies: s.bodies, created: created})
+	})
+	if err != nil {
+		return err
+	}
+	for channel, count := range created {
+		_ = s.countCreated(channel, int64(count), nil) // a transaction around this one can still fail
+	}
+	return nil
+}
+
+// countCreated is for a query that has created notifications.
+func (s *Store) countCreated(channel string, rows int64, err error) error {
+	switch {
+	case rows == 0:
+	case s.created != nil: // the transaction reports them
+		s.created[channel] += int(rows)
+	case s.reportCreated != nil:
+		s.reportCreated(channel, int(rows))
+	}
+	return err
 }
 
 // update reads and locks a row, lets change edit it, and writes it. A row

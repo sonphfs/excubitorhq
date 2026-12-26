@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const cancelUnwantedPage = `-- name: CancelUnwantedPage :execrows
+const cancelUnwantedPage = `-- name: CancelUnwantedPage :one
 UPDATE notification AS n
 SET status = 'cancelled', lease_owner = NULL, lease_expires_at = NULL
 WHERE n.organization_id = $1 AND n.id = $2 AND n.lease_owner = $3 AND n.status = 'sending'
@@ -23,6 +23,14 @@ WHERE n.organization_id = $1 AND n.id = $2 AND n.lease_owner = $3 AND n.status =
       SELECT FROM chat_identity AS c
       WHERE c.organization_id = n.organization_id AND c.user_id = n.user_id AND c.provider = n.channel
         AND c.external_user_id = n.recipient AND c.unlinked_at IS NULL))
+RETURNING (SELECT CASE
+        WHEN h.status <> 'firing' THEN 'not_firing'
+        WHEN h.suppressed THEN 'suppressed'
+        WHEN e.ended_at IS NOT NULL AND e.end_reason <> 'exhausted' THEN 'superseded'
+        ELSE 'unlinked' END
+    FROM escalation_run AS e
+    JOIN alert_group AS h ON h.organization_id = e.organization_id AND h.id = e.alert_group_id
+    WHERE e.organization_id = n.organization_id AND e.id = n.escalation_run_id)::text AS reason
 `
 
 type CancelUnwantedPageParams struct {
@@ -34,19 +42,18 @@ type CancelUnwantedPageParams struct {
 // Drops a page if its group does not fire any more, if a new run pages for
 // it, or if the person has unlinked the account that it goes to. The end of a run by itself is no reason: the last step still
 // counts. The caller must hold the lease.
-func (q *Queries) CancelUnwantedPage(ctx context.Context, arg CancelUnwantedPageParams) (int64, error) {
-	result, err := q.db.Exec(ctx, cancelUnwantedPage, arg.OrganizationID, arg.ID, arg.LeaseOwner)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) CancelUnwantedPage(ctx context.Context, arg CancelUnwantedPageParams) (string, error) {
+	row := q.db.QueryRow(ctx, cancelUnwantedPage, arg.OrganizationID, arg.ID, arg.LeaseOwner)
+	var reason string
+	err := row.Scan(&reason)
+	return reason, err
 }
 
 const claimNotifications = `-- name: ClaimNotifications :many
 WITH slot AS (
     SELECT unnest($5::text[]) AS channel, unnest($6::text[]) AS recipient
 ), due AS (
-    SELECT DISTINCT ON (p.channel, p.recipient) p.id
+    SELECT DISTINCT ON (p.channel, p.recipient) p.id, p.status
     FROM slot
     JOIN notification AS p ON p.channel = slot.channel AND p.recipient = slot.recipient
     WHERE p.organization_id = $1
@@ -59,7 +66,7 @@ SET status = 'sending', attempt_count = n.attempt_count + 1,
 FROM due
 WHERE n.organization_id = $1 AND n.id = due.id
   AND (n.status = 'pending' AND n.next_attempt_at <= $2 OR n.status = 'sending' AND n.lease_expires_at <= $2)
-RETURNING n.id, n.channel, n.recipient, n.message, n.attempt_count,
+RETURNING n.id, n.channel, n.recipient, n.message, n.attempt_count, n.alert_event_received_at, (due.status = 'sending')::boolean AS taken_over,
     (n.escalation_run_id IS NOT NULL AND n.alert_group_id IS NOT NULL)::boolean AS is_page,
     coalesce(n.alert_group_id::text, (
         SELECT r.alert_group_id::text FROM escalation_run AS r
@@ -77,13 +84,15 @@ type ClaimNotificationsParams struct {
 }
 
 type ClaimNotificationsRow struct {
-	ID           string
-	Channel      string
-	Recipient    string
-	Message      string
-	AttemptCount int32
-	IsPage       bool
-	GroupID      string
+	ID                   string
+	Channel              string
+	Recipient            string
+	Message              string
+	AttemptCount         int32
+	AlertEventReceivedAt *time.Time
+	TakenOver            bool
+	IsPage               bool
+	GroupID              string
 }
 
 // Takes the first message that is due for each chat whose slot the caller has
@@ -111,6 +120,8 @@ func (q *Queries) ClaimNotifications(ctx context.Context, arg ClaimNotifications
 			&i.Recipient,
 			&i.Message,
 			&i.AttemptCount,
+			&i.AlertEventReceivedAt,
+			&i.TakenOver,
 			&i.IsPage,
 			&i.GroupID,
 		); err != nil {
@@ -124,7 +135,7 @@ func (q *Queries) ClaimNotifications(ctx context.Context, arg ClaimNotifications
 	return items, nil
 }
 
-const insertNotification = `-- name: InsertNotification :exec
+const insertNotification = `-- name: InsertNotification :execrows
 
 WITH added AS (
     INSERT INTO notification
@@ -153,8 +164,8 @@ type InsertNotificationParams struct {
 // SPDX-License-Identifier: Apache-2.0
 // Wakes the notifiers when the transaction commits. Many notifications of one
 // transaction wake them once.
-func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotificationParams) error {
-	_, err := q.db.Exec(ctx, insertNotification,
+func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotificationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertNotification,
 		arg.OrganizationID,
 		arg.ID,
 		arg.AlertEventID,
@@ -166,7 +177,10 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 		arg.Message,
 		arg.CreatedAt,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const markNotificationFailed = `-- name: MarkNotificationFailed :execrows
@@ -199,7 +213,7 @@ func (q *Queries) MarkNotificationFailed(ctx context.Context, arg MarkNotificati
 
 const markNotificationPending = `-- name: MarkNotificationPending :execrows
 UPDATE notification
-SET status = 'pending', next_attempt_at = $4, last_error = $5, lease_owner = NULL, lease_expires_at = NULL
+SET status = 'pending', next_attempt_at = $4, last_error = $5, attempt_count = $6, lease_owner = NULL, lease_expires_at = NULL
 WHERE organization_id = $1 AND id = $2 AND lease_owner = $3 AND status = 'sending'
 `
 
@@ -209,6 +223,7 @@ type MarkNotificationPendingParams struct {
 	LeaseOwner     *string
 	NextAttemptAt  time.Time
 	LastError      *string
+	AttemptCount   int32
 }
 
 func (q *Queries) MarkNotificationPending(ctx context.Context, arg MarkNotificationPendingParams) (int64, error) {
@@ -218,6 +233,7 @@ func (q *Queries) MarkNotificationPending(ctx context.Context, arg MarkNotificat
 		arg.LeaseOwner,
 		arg.NextAttemptAt,
 		arg.LastError,
+		arg.AttemptCount,
 	)
 	if err != nil {
 		return 0, err
@@ -226,10 +242,14 @@ func (q *Queries) MarkNotificationPending(ctx context.Context, arg MarkNotificat
 }
 
 const markNotificationSent = `-- name: MarkNotificationSent :one
-UPDATE notification
+UPDATE notification AS n
 SET status = 'sent', sent_at = $4, provider_message_id = $5, closed = $6, last_error = NULL, lease_owner = NULL, lease_expires_at = NULL
-WHERE organization_id = $1 AND id = $2 AND lease_owner = $3 AND status = 'sending'
-RETURNING alert_group_id
+WHERE n.organization_id = $1 AND n.id = $2 AND n.lease_owner = $3 AND n.status = 'sending'
+RETURNING n.alert_group_id, (NOT EXISTS (
+    SELECT FROM notification AS o
+    WHERE o.organization_id = n.organization_id AND o.alert_group_id = n.alert_group_id AND o.escalation_run_id = n.escalation_run_id
+      AND o.loop_number = n.loop_number AND o.step_position = n.step_position
+      AND o.user_id IS NOT DISTINCT FROM n.user_id AND o.id <> n.id AND o.status = 'sent'))::boolean AS first_accepted
 `
 
 type MarkNotificationSentParams struct {
@@ -241,8 +261,14 @@ type MarkNotificationSentParams struct {
 	Closed            bool
 }
 
-// The caller must hold the lease. This is true for the next two as well.
-func (q *Queries) MarkNotificationSent(ctx context.Context, arg MarkNotificationSentParams) (*string, error) {
+type MarkNotificationSentRow struct {
+	AlertGroupID  *string
+	FirstAccepted bool
+}
+
+// The caller must hold the lease. This is true for the next two as well. One
+// page can be several messages: one for each account of the person.
+func (q *Queries) MarkNotificationSent(ctx context.Context, arg MarkNotificationSentParams) (MarkNotificationSentRow, error) {
 	row := q.db.QueryRow(ctx, markNotificationSent,
 		arg.OrganizationID,
 		arg.ID,
@@ -251,7 +277,37 @@ func (q *Queries) MarkNotificationSent(ctx context.Context, arg MarkNotification
 		arg.ProviderMessageID,
 		arg.Closed,
 	)
-	var alert_group_id *string
-	err := row.Scan(&alert_group_id)
-	return alert_group_id, err
+	var i MarkNotificationSentRow
+	err := row.Scan(&i.AlertGroupID, &i.FirstAccepted)
+	return i, err
+}
+
+const outboxBacklog = `-- name: OutboxBacklog :one
+SELECT p.count AS pending, p.oldest, l.count AS sending
+FROM (
+    SELECT count(*) AS count, coalesce(min(n.created_at), $2)::timestamptz AS oldest
+    FROM notification AS n WHERE n.organization_id = $1 AND n.status = 'pending'
+) AS p, (
+    SELECT count(*) AS count FROM notification AS m WHERE m.organization_id = $1 AND m.status = 'sending'
+) AS l
+`
+
+type OutboxBacklogParams struct {
+	OrganizationID string
+	Column2        time.Time
+}
+
+type OutboxBacklogRow struct {
+	Pending int64
+	Oldest  time.Time
+	Sending int64
+}
+
+// What waits for a notifier, and what is being sent. $2 is the present time.
+// Two queries in one, because each status has an index of its own.
+func (q *Queries) OutboxBacklog(ctx context.Context, arg OutboxBacklogParams) (OutboxBacklogRow, error) {
+	row := q.db.QueryRow(ctx, outboxBacklog, arg.OrganizationID, arg.Column2)
+	var i OutboxBacklogRow
+	err := row.Scan(&i.Pending, &i.Oldest, &i.Sending)
+	return i, err
 }

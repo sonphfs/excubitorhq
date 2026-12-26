@@ -3,6 +3,9 @@
 package store_test
 
 import (
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +26,13 @@ func TestBacklogs(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := at.Add(time.Minute)
+	outbox := func(want store.Backlog) {
+		t.Helper()
+		if got, err := s.OutboxBacklog(t.Context(), org, now); err != nil || got != want {
+			t.Errorf("outbox %+v, %v; want %+v", got, err, want)
+		}
+	}
+	outbox(store.Backlog{})
 	check := func(inbox, timers store.Backlog) {
 		t.Helper()
 		got, err := s.InboxBacklog(t.Context(), org, now)
@@ -54,6 +64,16 @@ func TestBacklogs(t *testing.T) {
 	}
 	check(store.Backlog{}, store.Backlog{})
 
+	// Both messages go to one chat, so only one is being sent.
+	now = now.Add(time.Minute)
+	outbox(store.Backlog{Rows: 2, Oldest: time.Minute})
+	claimed := claim(t, s, now)
+	outbox(store.Backlog{Rows: 1, Taken: 1, Oldest: time.Minute})
+	if _, err := s.MarkSent(t.Context(), org, claimed[0], now, "1"); err != nil {
+		t.Fatal(err)
+	}
+	outbox(store.Backlog{Rows: 1, Oldest: time.Minute})
+
 	// One timer is late, one is not due yet, and one is executed.
 	if _, err := pool.Exec(t.Context(), `
 		INSERT INTO alert_group_timer (organization_id, id, alert_group_id, kind, due_at, executed_at, created_at)
@@ -64,4 +84,77 @@ func TestBacklogs(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(store.Backlog{}, store.Backlog{Rows: 1, Oldest: 3 * time.Second})
+}
+
+// CausedAt starts the clock of two service level indicators, so it must be
+// there for a page that an alert causes, and only for that.
+func TestPagesRememberTheAlert(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t, 0, "eve", "ann", "bob") // eve cannot be paged, so ann is paged at once
+	o.link(t, "ann", "ann2")
+	created := 0
+	o.ReportCreated(func(channel string, count int) {
+		if channel != "telegram" {
+			t.Errorf("created for %s", channel)
+		}
+		created += count
+	})
+	// caused returns the recipients that are due, with the minute of the alert.
+	caused := func(at float64) (all []string) {
+		t.Helper()
+		for _, n := range claim(t, o.Store, minute(at)) {
+			text := n.Recipient
+			if !n.CausedAt.IsZero() {
+				text += fmt.Sprint(" ", n.CausedAt.Sub(start).Minutes())
+			}
+			first, err := o.MarkSent(t.Context(), org, n, minute(at), "1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first {
+				text += " first"
+			}
+			all = append(all, text)
+			release(t, o.Store, minute(at), store.Release{}, n)
+		}
+		slices.Sort(all)
+		return all
+	}
+	expect := func(got []string, want ...string) {
+		t.Helper()
+		if !slices.Equal(got, want) {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+
+	o.receive(t, 0.5, "a firing")
+	got := caused(1)
+	if len(got) == 3 && got[0] == "ann 0.5" { // either account can be the first
+		got[0], got[1] = "ann 0.5 first", "ann2 0.5"
+	}
+	expect(got, "ann 0.5 first", "ann2 0.5", "shared first")
+	if created != 3 {
+		t.Errorf("%d notifications were reported, want 3", created)
+	}
+	o.pass(t, 1, 3)
+	expect(caused(3), "bob first") // a later step
+	o.receive(t, 3.25, "a resolved")
+	expect(caused(3.5), "shared first") // good news
+	o.receive(t, 4, "a firing")
+	if got = caused(4); len(got) != 3 || !strings.HasPrefix(got[0], "ann 4") || !strings.HasPrefix(got[1], "ann2 4") {
+		t.Errorf("after the group was opened again: %q", got)
+	}
+
+	// Without a policy the page goes to the chat of the server.
+	exec(t, o.pool, "UPDATE integration SET escalation_policy_id = NULL")
+	o.receive(t, 5, "b firing")
+	expect(caused(5), "server 5 first")
+
+	// What is rolled back is not reported.
+	before := created
+	insertAt(t, o.Store, minute(6), "c firing")
+	exec(t, o.pool, "ALTER TABLE alert_event ADD CONSTRAINT broken CHECK (processed_at IS NULL) NOT VALID")
+	if _, err := o.ProcessInbox(t.Context(), org, minute(6), 10, toPolicy); err == nil || created != before {
+		t.Errorf("error %v, and %d notifications reported that do not exist", err, created-before)
+	}
 }

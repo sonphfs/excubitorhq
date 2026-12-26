@@ -23,11 +23,13 @@ type Metrics struct {
 	partitionMissing, partitionsOverdue prometheus.Gauge
 	chatRefused                         *prometheus.CounterVec
 
-	queues     *queueCollector
-	ingestOnce sync.Once
-	ingest     *IngestMetrics
-	engineOnce sync.Once
-	engine     *EngineMetrics
+	queues       *queueCollector
+	ingestOnce   sync.Once
+	ingest       *IngestMetrics
+	engineOnce   sync.Once
+	engine       *EngineMetrics
+	notifierOnce sync.Once
+	notifier     *NotifierMetrics
 }
 
 // The bucket sets of docs/observability.md that are in use.

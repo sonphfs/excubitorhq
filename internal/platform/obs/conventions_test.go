@@ -32,9 +32,6 @@ var (
 // Metrics of the page that the server does not have yet (EXC-267). The list
 // only gets shorter.
 var planned = []string{
-	"excubitor_outbox_notifications_created_total", "excubitor_outbox_rows", "excubitor_outbox_oldest_pending_age_seconds",
-	"excubitor_notification_first_attempt_delay_seconds", "excubitor_notification_accepted_delay_seconds",
-	"excubitor_notifier_lease_expired_total", "excubitor_notifier_skipped_total",
 	"excubitor_channel_send_attempts_total", "excubitor_channel_send_duration_seconds", "excubitor_channel_fallback_total",
 	"excubitor_db_pool_acquire_duration_seconds",
 }
@@ -50,12 +47,17 @@ func allRoles(t *testing.T) *Metrics {
 	m.Ingest().Answered(SourceGeneric, 202, time.Millisecond)
 	m.Ingest().Rejected(RejectedTooLarge)
 	m.Ingest().Committed(1)
-	for _, q := range []Queue{Inbox, Timers} {
+	for _, q := range []Queue{Inbox, Timers, Outbox} {
 		t.Cleanup(m.WatchQueue(q, func(context.Context) (Backlog, error) { return Backlog{Rows: 3, Oldest: time.Minute}, nil }))
 	}
 	m.Engine().EventProcessed(EventApplied, time.Second)
 	m.Engine().TimersScanned(time.Second)
 	m.Engine().TimerExecuted(TimerEscalationStep, time.Second)
+	m.Engine().NotificationsCreated(ChannelTelegram, 1)
+	m.Notifier().FirstAttempt(ChannelTelegram, time.Second)
+	m.Notifier().Accepted(time.Second)
+	m.Notifier().LeaseExpired()
+	m.Notifier().Skipped(SkippedNotFiring)
 	return m
 }
 
@@ -264,6 +266,10 @@ func TestQueues(t *testing.T) {
 	if strings.Contains(body, "excubitor_inbox_pending_events ") || !strings.Contains(body, "excubitor_build_info{") {
 		t.Errorf("a queue that nobody can read is reported, or the rest is missing:\n%s", body)
 	}
+	m.WatchQueue(Outbox, func(context.Context) (Backlog, error) { return Backlog{Rows: 4, Taken: 2}, nil })
+	if body := scrape(m); !strings.Contains(body, `excubitor_outbox_rows{state="pending"} 4`+"\n") || !strings.Contains(body, `excubitor_outbox_rows{state="sending"} 2`+"\n") {
+		t.Errorf("no outbox in\n%s", body)
+	}
 	stop()
 	if strings.Contains(scrape(m), "excubitor_timer_overdue_rows ") {
 		t.Error("the queue of a role that has stopped is still reported")
@@ -275,6 +281,7 @@ func TestEngineMetrics(t *testing.T) {
 	m.Engine().EventProcessed(EventUnmappable, 1500*time.Millisecond)
 	m.Engine().TimersScanned(200 * time.Millisecond)
 	m.Engine().TimerExecuted(TimerSnoozeExpiry, 700*time.Millisecond)
+	m.Engine().NotificationsCreated(ChannelTelegram, 3)
 	body := scrape(m)
 	for _, want := range []string{
 		`excubitor_inbox_events_processed_total{result="applied"} 0`,
@@ -284,6 +291,7 @@ func TestEngineMetrics(t *testing.T) {
 		`excubitor_timer_fired_total{kind="snooze_expiry"} 1`,
 		`excubitor_timer_fired_total{kind="escalation_step"} 0`,
 		`excubitor_timer_lateness_seconds_sum{kind="snooze_expiry"} 0.7`,
+		`excubitor_outbox_notifications_created_total{channel="telegram"} 3`,
 	} {
 		if !strings.Contains(body, want+"\n") {
 			t.Errorf("no line %s in\n%s", want, body)
@@ -293,6 +301,32 @@ func TestEngineMetrics(t *testing.T) {
 	none.EventProcessed(EventApplied, 0)
 	none.TimersScanned(0)
 	none.TimerExecuted(TimerEscalationStep, 0)
+	none.NotificationsCreated(ChannelTelegram, 1)
+}
+
+func TestNotifierMetrics(t *testing.T) {
+	m := NewMetrics()
+	m.Notifier().FirstAttempt(ChannelTelegram, 1500*time.Millisecond)
+	m.Notifier().Accepted(2500 * time.Millisecond)
+	m.Notifier().LeaseExpired()
+	m.Notifier().Skipped(SkippedUnlinked)
+	body := scrape(m)
+	for _, want := range []string{
+		`excubitor_notification_first_attempt_delay_seconds_sum{channel="telegram"} 1.5`,
+		`excubitor_notification_accepted_delay_seconds_sum 2.5`,
+		`excubitor_notifier_lease_expired_total 1`,
+		`excubitor_notifier_skipped_total{reason="unlinked"} 1`,
+		`excubitor_notifier_skipped_total{reason="suppressed"} 0`,
+	} {
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("no line %s in\n%s", want, body)
+		}
+	}
+	var none *NotifierMetrics
+	none.FirstAttempt(ChannelTelegram, 0)
+	none.Accepted(0)
+	none.LeaseExpired()
+	none.Skipped(SkippedUnlinked)
 }
 
 func scrape(m *Metrics) string {

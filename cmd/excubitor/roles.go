@@ -90,6 +90,7 @@ func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metri
 		case app.Engine:
 			defer watchQueue(metrics, obs.Inbox, s.InboxBacklog, dbClock, logger.With("component", "inbox"))()
 			defer watchQueue(metrics, obs.Timers, s.TimerBacklog, dbClock, logger.With("component", "timer"))()
+			s.ReportCreated(func(channel string, count int) { metrics.Engine().NotificationsCreated(obs.Channel(channel), count) })
 			return (&engine.Engine{
 				Metrics: metrics.Engine(),
 				Inbox:   s, Timers: s, Clock: dbClock, Logger: logger.With("component", "inbox"), Status: status, OrganizationID: store.Default.OrganizationID,
@@ -101,8 +102,10 @@ func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metri
 				},
 			}).Run(ctx)
 		case app.Notifier:
+			defer watchQueue(metrics, obs.Outbox, s.OutboxBacklog, dbClock, logger.With("component", "outbox"))()
 			return (&notifier.Notifier{
-				Outbox: s, Clock: dbClock, Logger: logger.With("component", "notifier"), Status: status, OrganizationID: store.Default.OrganizationID,
+				Metrics: metrics.Notifier(),
+				Outbox:  s, Clock: dbClock, Logger: logger.With("component", "notifier"), Status: status, OrganizationID: store.Default.OrganizationID,
 				Channels: map[string]notify.Channel{"telegram": notify.Limited(telegram.New(c.TelegramAPI, c.TelegramBotToken), dbClock, telegram.Limit)},
 				Paces:    map[string]func(string) notify.Pace{"telegram": telegram.Pace},
 				Hints:    hints(db.OutboxChannel),

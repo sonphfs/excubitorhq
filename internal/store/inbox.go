@@ -219,7 +219,7 @@ func (s *Store) saveDecision(ctx context.Context, organizationID, integrationID 
 	switch {
 	case !tell:
 	case isPage && policyID != nil:
-		if err := s.startRun(ctx, organizationID, *groupID, policyID, now, d.Voice, nil); err != nil {
+		if err := s.startRun(ctx, organizationID, *groupID, policyID, now, d.Voice, &e.ReceivedAt, nil); err != nil {
 			return err
 		}
 	default:
@@ -233,11 +233,11 @@ func (s *Store) saveDecision(ctx context.Context, organizationID, integrationID 
 				return err
 			}
 		}
-		err := q.InsertNotification(ctx, gen.InsertNotificationParams{
+		rows, err := q.InsertNotification(ctx, gen.InsertNotificationParams{
 			OrganizationID: organizationID, ID: newID(), AlertEventID: &e.ID, AlertEventReceivedAt: &e.ReceivedAt, AlertGroupID: pagesFor, ChatChannelID: chatID,
 			Channel: d.Channel, Recipient: d.Recipient, Message: d.Message, CreatedAt: now,
 		})
-		if err != nil {
+		if err = s.countCreated(d.Channel, rows, err); err != nil {
 			return err
 		}
 	}

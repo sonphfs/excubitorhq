@@ -83,7 +83,7 @@ func TestThePaceOfAChat(t *testing.T) {
 		for second := from; second < to; second++ {
 			at := start.Add(time.Duration(second) * time.Second)
 			for got := claim(t, s, at); len(got) > 0; got = claim(t, s, at) {
-				if err := s.MarkSent(t.Context(), org, got[0], at, "1"); err != nil {
+				if _, err := s.MarkSent(t.Context(), org, got[0], at, "1"); err != nil {
 					t.Fatal(err)
 				}
 				release(t, s, at, store.Release{Cost: cost, Slack: 8 * time.Second}, got...)
@@ -131,7 +131,7 @@ func TestConcurrentNotifiersShareTheQueueOfAChat(t *testing.T) {
 				if n := sending.Add(1); n != 1 || len(got) != 1 {
 					t.Errorf("%d processes send to the chat, %d messages", n, len(got))
 				}
-				if err := s.MarkSent(t.Context(), org, got[0], start, "1"); err != nil {
+				if _, err := s.MarkSent(t.Context(), org, got[0], start, "1"); err != nil {
 					t.Error(err)
 				}
 				sent.Add(1)
@@ -153,7 +153,7 @@ func TestAnEditWaitsForAPage(t *testing.T) {
 	s, pool := setup(t)
 	queue(t, s, "a 1", "a 2", "b 1")
 	for _, n := range claim(t, s, start) {
-		if err := s.MarkSent(t.Context(), org, n, start, "1"); err != nil {
+		if _, err := s.MarkSent(t.Context(), org, n, start, "1"); err != nil {
 			t.Fatal(err)
 		}
 		release(t, s, start, store.Release{}, n)
@@ -179,7 +179,7 @@ func TestAnEditWaitsForAPage(t *testing.T) {
 	if got := edit(start); got != store.ErrNotFound.Error() {
 		t.Errorf("an edit while a page is being sent: %s", got)
 	}
-	if err := s.MarkSent(t.Context(), org, page[0], start, "2"); err != nil {
+	if _, err := s.MarkSent(t.Context(), org, page[0], start, "2"); err != nil {
 		t.Fatal(err)
 	}
 	release(t, s, start, store.Release{}, page...)
@@ -206,7 +206,7 @@ func TestTheSecondForASlot(t *testing.T) {
 			s, pool := setup(t)
 			queue(t, s, "a 1", "a 2")
 			one := claim(t, s, start)
-			if err := s.MarkSent(t.Context(), org, one[0], start, "1"); err != nil {
+			if _, err := s.MarkSent(t.Context(), org, one[0], start, "1"); err != nil {
 				t.Fatal(err)
 			}
 			release(t, s, start, store.Release{}, one...)
