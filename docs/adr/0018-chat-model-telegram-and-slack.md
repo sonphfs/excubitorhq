@@ -41,7 +41,13 @@ The stack review compared four Go libraries on 2026-12-24:
 - A process that stops gives the lease back. After a crash, updates wait up to 30 seconds; Telegram keeps them for a day.
 - After 5 days without an update the position is forgotten, because Telegram may continue with a lower number after a week.
 - The adapter calls the Bot API with `net/http`, not with `go-telegram/bot`: the library keeps the position in memory, and the lease needs it in the database. Sending does not use it either (EXC-212): it needs four methods, and the notifier, not the adapter, decides about retries.
-- Webhook mode is not built yet.
+
+**Webhook mode, as built with EXC-213.** Proposed until EXC-210.
+
+- `EXCUBITOR_TELEGRAM_WEBHOOK_URL` turns it on, and the server then never calls `getUpdates`. Each process with the role `api` registers the webhook when it starts, and takes updates at `/telegram/webhook` on the listener of the REST API.
+- The secret has at least 32 characters. The server compares it before it reads the body, and in a time that does not depend on it.
+- Telegram can deliver an update twice, to two replicas, and in any order. The table `chat_update_done` keeps the number of each one that is done, written in the transaction that makes its changes. Numbers older than 5 days are deleted.
+- If the database fails, the answer is 503 and Telegram delivers the update again.
 
 **Account linking, as built with EXC-214.** The details are proposed.
 

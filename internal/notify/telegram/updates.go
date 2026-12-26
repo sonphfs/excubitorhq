@@ -17,6 +17,11 @@ const (
 	MaxPoll = pollWait + 5*time.Second
 )
 
+var allowedUpdates = []string{"message", "callback_query"}
+
+// maxDeliveries is how many updates Telegram may deliver at the same time.
+const maxDeliveries = 4
+
 // Update is something that a person sent to the bot.
 type Update struct {
 	ID int64
@@ -74,23 +79,31 @@ func (c *Channel) Username(ctx context.Context) (string, error) {
 func (c *Channel) Updates(ctx context.Context, next int64) ([]Update, error) {
 	var raw []json.RawMessage
 	err := c.call(ctx, c.poller, "getUpdates", map[string]any{
-		"offset": next, "limit": maxUpdates, "timeout": int(pollWait.Seconds()), "allowed_updates": []string{"message", "callback_query"},
+		"offset": next, "limit": maxUpdates, "timeout": int(pollWait.Seconds()), "allowed_updates": allowedUpdates,
 	}, &raw)
 	if err != nil {
 		return nil, err
 	}
 	updates := make([]Update, len(raw))
 	for i, text := range raw {
-		if updates[i], err = readUpdate(text); err != nil {
+		if updates[i], err = ReadUpdate(text); err != nil {
 			return nil, err
 		}
 	}
 	return updates, nil
 }
 
-// readUpdate fails only if it cannot tell the number of the update. One that
+// SetWebhook asks Telegram to deliver updates to an address, with the secret
+// in the header X-Telegram-Bot-Api-Secret-Token. From then on Updates fails.
+func (c *Channel) SetWebhook(ctx context.Context, address, secret string) error {
+	return c.call(ctx, c.client, "setWebhook", map[string]any{
+		"url": address, "secret_token": secret, "allowed_updates": allowedUpdates, "max_connections": maxDeliveries,
+	}, new(any))
+}
+
+// ReadUpdate fails only if it cannot tell the number of the update. One that
 // is strange in another way must not stop those behind it.
-func readUpdate(text []byte) (Update, error) {
+func ReadUpdate(text []byte) (Update, error) {
 	var number struct {
 		ID int64 `json:"update_id"`
 	}

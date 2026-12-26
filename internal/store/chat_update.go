@@ -74,3 +74,30 @@ func (s *Store) ReleaseChatUpdates(ctx context.Context, r ChatReader, now time.T
 	}
 	return nil
 }
+
+// AcceptDeliveredUpdate is AcceptChatUpdate for an update that the provider
+// has delivered by itself, to any process and maybe twice. Holder and the
+// lease do not matter. It returns false if the update is done already.
+func (s *Store) AcceptDeliveredUpdate(ctx context.Context, r ChatReader, updateID int64, now time.Time, do func(tx *Store) error) (bool, error) {
+	accepted := false
+	err := s.InTx(ctx, func(tx *Store) error {
+		rows, err := tx.queries.InsertChatUpdate(ctx, gen.InsertChatUpdateParams{
+			OrganizationID: r.OrganizationID, Provider: r.Provider, BotID: r.BotID, UpdateID: updateID, ReceivedAt: now, ForgetBefore: now.Add(-forgetPosition),
+		})
+		if err != nil || rows == 0 {
+			return err
+		}
+		accepted = true
+		err = tx.queries.ForgetChatUpdates(ctx, gen.ForgetChatUpdatesParams{
+			OrganizationID: r.OrganizationID, Provider: r.Provider, BotID: r.BotID, ForgetBefore: now.Add(-forgetPosition),
+		})
+		if err != nil {
+			return err
+		}
+		return do(tx)
+	})
+	if err != nil {
+		return false, fmt.Errorf("handle a chat update: %w", err)
+	}
+	return accepted, nil
+}

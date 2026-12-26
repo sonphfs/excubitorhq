@@ -24,6 +24,8 @@ The server reads environment variables. `excubitor serve -h` lists them too.
 | `EXCUBITOR_LISTEN_ADDRESS` | role `ingest` | Default `:8080` |
 | `EXCUBITOR_API_ADDRESS` | role `api` | Listener of the REST API. Default `127.0.0.1:8082`, so only the machine itself reaches it |
 | `EXCUBITOR_TELEGRAM_API_URL` | roles `notifier`, `api` | Default `https://api.telegram.org`. Tests point it at the fake Telegram ([testing.md](testing.md)) |
+| `EXCUBITOR_TELEGRAM_WEBHOOK_URL` | role `api` | Turns on [webhook mode](#let-telegram-call-the-server) |
+| `EXCUBITOR_TELEGRAM_WEBHOOK_SECRET` | role `api` | The secret of the webhook |
 | `EXCUBITOR_SMTP_ADDRESS` | roles `engine`, `notifier` | Host and port of a mail server. Without it there is no email. See [below](#copies-by-email) for this and the next six |
 | `EXCUBITOR_SMTP_SECURITY` | role `notifier` | `starttls` (default), `tls` or `none` |
 | `EXCUBITOR_SMTP_USERNAME` | role `notifier` | Empty if the mail server asks for no sign-in |
@@ -113,6 +115,20 @@ A step of an escalation policy that names a person pages their Telegram account.
 To end the link, send `/unlink` to the bot, or delete the contact method through the API. It counts at once, also for pages that are waiting to be sent.
 
 A bot belongs to one installation. If a second one uses the same token, or the bot has a webhook, Telegram refuses and the log says `Conflict`.
+
+### Let Telegram call the server
+
+By default the server asks Telegram for what people send and press. That works behind NAT, and nothing has to reach the server. If Telegram can reach it, it can deliver instead. Set both on every process with the role `api`:
+
+```sh
+EXCUBITOR_TELEGRAM_WEBHOOK_URL=https://pager.example.com/telegram/webhook
+EXCUBITOR_TELEGRAM_WEBHOOK_SECRET=<output of: openssl rand -hex 32>
+```
+
+- The address must be `https` and end in `/telegram/webhook`. The proxy sends that path to `EXCUBITOR_API_ADDRESS`. Telegram takes only the ports 443, 80, 88 and 8443, and a certificate that is not self-signed.
+- Without a secret of 32 to 256 letters, digits, `_` and `-` the server does not start. Telegram sends it with each delivery, and a request without it gets `401`.
+- The server registers the webhook when it starts. If Telegram refuses, the server logs an error and tries again.
+- To go back, unset both, and delete the webhook once: `curl https://api.telegram.org/bot<token>/deleteWebhook`. Until then the log says `Conflict`.
 
 ## Copies by email
 

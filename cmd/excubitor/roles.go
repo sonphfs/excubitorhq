@@ -105,12 +105,25 @@ func role(name app.Role, c config.Config, upgrade *autoMigrate, status *app.Stat
 			channel := telegram.New(c.TelegramAPI, c.TelegramBotToken)
 			api.Telegram = channel
 			bot := &chat.Bot{OrganizationID: store.Default.OrganizationID, Clock: dbClock, Logger: logger.With("component", "chat"), Telegram: channel, Refused: metrics.ChatRefusals()}
-			poller := &chat.Poller{
-				Source: channel, Store: s, Clock: dbClock, Logger: logger.With("component", "chat"),
-				OrganizationID: store.Default.OrganizationID, BotID: telegram.BotID(c.TelegramBotToken), Handle: bot.Handle,
+			handler, updates := httpapi.New(api), app.RunFunc(nil)
+			if c.WebhookURL == "" {
+				updates = (&chat.Poller{
+					Source: channel, Store: s, Clock: dbClock, Logger: bot.Logger,
+					OrganizationID: store.Default.OrganizationID, BotID: telegram.BotID(c.TelegramBotToken), Handle: bot.Handle,
+				}).Run
+			} else {
+				webhook := &chat.Webhook{
+					Bot: channel, Address: c.WebhookURL, Secret: c.WebhookSecret, Store: s, Clock: dbClock, Logger: bot.Logger,
+					OrganizationID: store.Default.OrganizationID, BotID: telegram.BotID(c.TelegramBotToken), Handle: bot.Handle,
+				}
+				updates = webhook.Run
+				mux := http.NewServeMux()
+				mux.Handle("POST "+chat.WebhookPath, webhook)
+				mux.Handle("/", handler)
+				handler = mux
 			}
-			return app.Together(ctx, poller.Run, func(ctx context.Context) error {
-				return serveAPI(ctx, c.APIAddress, httpapi.New(api), dbClock, status, api.Logger)
+			return app.Together(ctx, updates, func(ctx context.Context) error {
+				return serveAPI(ctx, c.APIAddress, handler, dbClock, status, api.Logger)
 			})
 		case app.Engine:
 			defer watchQueue(metrics, obs.Inbox, s.InboxBacklog, dbClock, logger.With("component", "inbox"))()

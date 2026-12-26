@@ -38,12 +38,14 @@ func TestMain(m *testing.M) {
 		main()
 		return
 	}
-	dbtest.Secrets = []string{ingestToken, botToken, masterKey, strings.Repeat("\x5a", 32)} // the key as text and as bytes
+	dbtest.Secrets = []string{ingestToken, botToken, masterKey, strings.Repeat("\x5a", 32), webhookSecret} // the key as text and as bytes
 	os.Exit(m.Run())
 }
 
 // botToken is the one that startServer sets.
 const botToken = "1:made-up"
+
+var webhookSecret = strings.Repeat("s_-9", 8)
 
 // masterKey belongs to every test database.
 var masterKey = strings.Repeat("5a", 32)
@@ -572,5 +574,56 @@ func TestAPageByEmail(t *testing.T) {
 	})
 	if got := len(mails.Mails()); got != 1 {
 		t.Errorf("%d mails, want 1", got)
+	}
+}
+
+// EXC-213 on the real program: in webhook mode Telegram delivers, and nobody
+// else.
+func TestTelegramReachesTheWebhook(t *testing.T) {
+	t.Parallel()
+	fake, telegramURL := startTelegram(t)
+	databaseURL := dbtest.New(t)
+	pool := dbtest.Open(t, databaseURL)
+	s, org, now := store.New(pool), store.Default.OrganizationID, clock.NewSystem().Now()
+	if err := s.EnsureDefault(t.Context(), "generic", now); err != nil {
+		t.Fatal(err)
+	}
+	user, err := s.CreateUser(t.Context(), org, store.User{Email: "ann@example.com", Name: "Ann", Role: "user", TimeZone: "UTC"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := s.CreateLinkCode(t.Context(), org, user.ID, "telegram", now, now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	server := startServer(t, databaseURL, telegramURL, "api",
+		config.WebhookURL+"=https://pager.example/telegram/webhook", config.WebhookSecret+"="+webhookSecret)
+	waitUntil(t, "the webhook is registered", func() bool { return len(requestsOf(fake, "setWebhook")) > 0 })
+	fake.Write(5, "ann", code)
+	if status, err := fake.Deliver(t.Context(), "http://"+server.api); err != nil || status != http.StatusOK {
+		t.Fatalf("status %d, %v", status, err)
+	}
+	if answer := waitForMessages(t, fake, 1)[0]; !strings.Contains(string(answer.Body), "Linked to Ann.") {
+		t.Errorf("answer %s", answer.Body)
+	}
+	for path, want := range map[string]int{"/telegram/webhook": http.StatusUnauthorized, "/v1/users": http.StatusUnauthorized} {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+server.api+path, strings.NewReader(`{"update_id":7}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		if response.StatusCode != want {
+			t.Errorf("%s without a secret: status %d, want %d", path, response.StatusCode, want)
+		}
+	}
+	for _, r := range fake.Requests() {
+		if r.Method == "getUpdates" {
+			t.Error("the server asks Telegram although there is a webhook")
+		}
 	}
 }

@@ -81,6 +81,35 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+// EXC-213: without a secret the process refuses to start.
+func TestLoadWebhook(t *testing.T) {
+	secret := strings.Repeat("s_-9", 8)
+	const address = "https://pager.example/x/telegram/webhook"
+	for name, tt := range map[string]struct {
+		address, secret string
+		names           []string // of the variables in the error
+	}{
+		"long polling":     {"", "", nil},
+		"complete":         {address, secret, nil},
+		"no secret":        {address, "", []string{WebhookSecret}},
+		"a short secret":   {address, secret[1:], []string{WebhookSecret}},
+		"a strange secret": {address, secret + "!", []string{WebhookSecret}},
+		"no address":       {"", secret, []string{WebhookURL}},
+		"no TLS":           {"http://pager.example/telegram/webhook", secret, []string{WebhookURL}},
+		"another path":     {"https://pager.example/", secret, []string{WebhookURL}},
+	} {
+		c, err := Load(from(map[string]string{DatabaseURL: "postgres://x", MasterKey: strings.Repeat("ab", 32), WebhookURL: tt.address, WebhookSecret: tt.secret}), []app.Role{app.API})
+		if (err != nil) != (tt.names != nil) || c.WebhookURL != tt.address || c.WebhookSecret != tt.secret {
+			t.Errorf("%s: %+v, %v", name, c, err)
+		}
+		for _, variable := range tt.names {
+			if !strings.Contains(err.Error(), variable) || tt.secret != "" && strings.Contains(err.Error(), tt.secret) {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+	}
+}
+
 func TestLoadSMTP(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "password")
 	if err := os.WriteFile(file, []byte("from-a-file\n"), 0o600); err != nil {
@@ -125,7 +154,7 @@ func TestLoadSMTP(t *testing.T) {
 }
 
 func TestHelpNamesEveryVariable(t *testing.T) {
-	for _, name := range []string{DatabaseURL, AutoMigrate, MasterKey, OtherMasterKeys, ListenAddress, APIAddress, IngestToken, TelegramBotToken, TelegramChatID, TelegramAPI, InternalAddress, LogLevel, LogFormat, DatabasePollOnly, IngestMaxBody, IngestSourceType, EventRetention, SMTPAddress, SMTPSecurity, SMTPUsername, SMTPPassword, SMTPPasswordFile, SMTPFrom, InstallationName} {
+	for _, name := range []string{DatabaseURL, AutoMigrate, MasterKey, OtherMasterKeys, ListenAddress, APIAddress, IngestToken, TelegramBotToken, TelegramChatID, TelegramAPI, InternalAddress, LogLevel, LogFormat, DatabasePollOnly, IngestMaxBody, IngestSourceType, EventRetention, SMTPAddress, SMTPSecurity, SMTPUsername, SMTPPassword, SMTPPasswordFile, SMTPFrom, InstallationName, WebhookURL, WebhookSecret} {
 		if !strings.Contains(Help, name) {
 			t.Errorf("the help text lacks %s", name)
 		}
