@@ -195,10 +195,12 @@ func (q *Queries) GetGroupState(ctx context.Context, arg GetGroupStateParams) (G
 
 const getGroupToTell = `-- name: GetGroupToTell :one
 SELECT g.id, g.integration_id, g.status, g.suppressed, g.title, g.severity, g.labels, g.event_count, g.first_event_at,
-    coalesce(s.name, '')::text AS service_name
+    coalesce(s.name, '')::text AS service_name, coalesce(t.name, '')::text AS team_name
 FROM alert_group AS g
 JOIN integration AS i ON i.organization_id = g.organization_id AND i.id = g.integration_id
 LEFT JOIN service AS s ON s.organization_id = g.organization_id AND s.id = i.service_id
+LEFT JOIN escalation_policy AS p ON p.organization_id = g.organization_id AND p.id = i.escalation_policy_id
+LEFT JOIN team AS t ON t.organization_id = g.organization_id AND t.id = coalesce(s.team_id, p.team_id)
 WHERE g.organization_id = $1 AND g.id = $2
 `
 
@@ -218,6 +220,7 @@ type GetGroupToTellRow struct {
 	EventCount    int64
 	FirstEventAt  time.Time
 	ServiceName   string
+	TeamName      string
 }
 
 // What a message about a group says.
@@ -235,6 +238,7 @@ func (q *Queries) GetGroupToTell(ctx context.Context, arg GetGroupToTellParams) 
 		&i.EventCount,
 		&i.FirstEventAt,
 		&i.ServiceName,
+		&i.TeamName,
 	)
 	return i, err
 }
@@ -548,7 +552,7 @@ func (q *Queries) ListMemberIDs(ctx context.Context, arg ListMemberIDsParams) ([
 }
 
 const listPagingMethods = `-- name: ListPagingMethods :many
-SELECT u.id, u.name, coalesce(c.external_user_id, '')::text AS account
+SELECT u.id, u.name, u.time_zone, coalesce(c.external_user_id, '')::text AS account
 FROM users AS u
 LEFT JOIN (
     contact_method AS m
@@ -564,12 +568,13 @@ type ListPagingMethodsParams struct {
 }
 
 type ListPagingMethodsRow struct {
-	ID      string
-	Name    string
-	Account string
+	ID       string
+	Name     string
+	TimeZone string
+	Account  string
 }
 
-// The names of people, and where to page them. A page goes through a
+// The names and time zones of people, and where to page them. A page goes through a
 // verified Telegram account that is still linked; the account is empty for a
 // person without one.
 func (q *Queries) ListPagingMethods(ctx context.Context, arg ListPagingMethodsParams) ([]ListPagingMethodsRow, error) {
@@ -581,7 +586,12 @@ func (q *Queries) ListPagingMethods(ctx context.Context, arg ListPagingMethodsPa
 	var items []ListPagingMethodsRow
 	for rows.Next() {
 		var i ListPagingMethodsRow
-		if err := rows.Scan(&i.ID, &i.Name, &i.Account); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.TimeZone,
+			&i.Account,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

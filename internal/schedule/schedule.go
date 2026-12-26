@@ -118,6 +118,17 @@ func Zone(name string) (*time.Location, error) {
 	return location, nil
 }
 
+// Local writes a time for a reader in a zone, with the offset from UTC. An
+// empty or unknown zone stands for UTC.
+func Local(at time.Time, zone string) string {
+	at = at.UTC()
+	if location, err := Zone(zone); err == nil {
+		at = at.In(location)
+	}
+	text := at.Format("2006-01-02 15:04:05 UTC-07:00")
+	return strings.TrimSuffix(text, "+00:00")
+}
+
 // Validate returns what is wrong with the schedule, or nil.
 func (s Schedule) Validate() error {
 	var problems []error

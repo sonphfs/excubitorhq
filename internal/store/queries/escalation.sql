@@ -51,10 +51,12 @@ ORDER BY t.escalation_policy_id, t.position;
 -- What a message about a group says.
 -- name: GetGroupToTell :one
 SELECT g.id, g.integration_id, g.status, g.suppressed, g.title, g.severity, g.labels, g.event_count, g.first_event_at,
-    coalesce(s.name, '')::text AS service_name
+    coalesce(s.name, '')::text AS service_name, coalesce(t.name, '')::text AS team_name
 FROM alert_group AS g
 JOIN integration AS i ON i.organization_id = g.organization_id AND i.id = g.integration_id
 LEFT JOIN service AS s ON s.organization_id = g.organization_id AND s.id = i.service_id
+LEFT JOIN escalation_policy AS p ON p.organization_id = g.organization_id AND p.id = i.escalation_policy_id
+LEFT JOIN team AS t ON t.organization_id = g.organization_id AND t.id = coalesce(s.team_id, p.team_id)
 WHERE g.organization_id = @organization_id AND g.id = @id;
 
 -- The shared channel of the team that owns the service of an integration,
@@ -88,11 +90,11 @@ SELECT EXISTS (
       AND alert_group_id IS NOT NULL AND status <> 'failed'
 );
 
--- The names of people, and where to page them. A page goes through a
+-- The names and time zones of people, and where to page them. A page goes through a
 -- verified Telegram account that is still linked; the account is empty for a
 -- person without one.
 -- name: ListPagingMethods :many
-SELECT u.id, u.name, coalesce(c.external_user_id, '')::text AS account
+SELECT u.id, u.name, u.time_zone, coalesce(c.external_user_id, '')::text AS account
 FROM users AS u
 LEFT JOIN (
     contact_method AS m

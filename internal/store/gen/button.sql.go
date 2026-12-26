@@ -11,10 +11,12 @@ import (
 )
 
 const describeGroup = `-- name: DescribeGroup :one
-SELECT g.status, g.snoozed_until, e.actor_kind, e.occurred_at, coalesce(u.name, '')::text AS person
+SELECT g.status, g.snoozed_until, g.event_count, g.first_event_at, t.due_at AS returns_at, e.actor_kind, e.occurred_at, coalesce(u.name, '')::text AS person
 FROM alert_group AS g
 JOIN alert_group_event AS e ON e.organization_id = g.organization_id AND e.alert_group_id = g.id AND e.to_status = g.status
 LEFT JOIN users AS u ON u.organization_id = e.organization_id AND u.id = e.actor_user_id
+LEFT JOIN alert_group_timer AS t ON t.organization_id = g.organization_id AND t.alert_group_id = g.id
+    AND t.kind = 'acknowledgement_expiry' AND t.executed_at IS NULL
 WHERE g.organization_id = $1 AND g.id = $2
 ORDER BY e.id DESC
 LIMIT 1
@@ -28,19 +30,25 @@ type DescribeGroupParams struct {
 type DescribeGroupRow struct {
 	Status       string
 	SnoozedUntil *time.Time
+	EventCount   int64
+	FirstEventAt time.Time
+	ReturnsAt    *time.Time
 	ActorKind    string
 	OccurredAt   time.Time
 	Person       string
 }
 
 // The state of a group in the words of a message: who or what brought it
-// there, and when.
+// there, and when. An acknowledgement ends at returns_at.
 func (q *Queries) DescribeGroup(ctx context.Context, arg DescribeGroupParams) (DescribeGroupRow, error) {
 	row := q.db.QueryRow(ctx, describeGroup, arg.OrganizationID, arg.ID)
 	var i DescribeGroupRow
 	err := row.Scan(
 		&i.Status,
 		&i.SnoozedUntil,
+		&i.EventCount,
+		&i.FirstEventAt,
+		&i.ReturnsAt,
 		&i.ActorKind,
 		&i.OccurredAt,
 		&i.Person,

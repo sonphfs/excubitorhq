@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/sonphfs/excubitorhq/internal/auth"
@@ -37,30 +38,45 @@ func Keyboard(status string, buttons []store.Button) [][]notify.Button {
 	}
 }
 
-// Updated returns a message as it is after a change of its alert group: a new
-// first line, and the buttons that fit. An alert that fires again has a new
-// message, so the old one has no buttons.
-func Updated(message notify.Content, state store.GroupDescription, buttons []store.Button) (notify.Content, [][]notify.Button) {
-	const timeFormat = "2006-01-02 15:04:05 UTC"
-	person, since := notify.Cut(state.Person, notify.MaxName), state.Since.UTC().Format(timeFormat)
+// Updated returns a message as it is after a change of its alert group, and
+// the buttons that fit. An alert that fires again has a new message, so the
+// old one has no buttons. The times are those of a zone.
+func Updated(message notify.Content, state store.GroupDescription, buttons []store.Button, zone string) (notify.Content, [][]notify.Button) {
+	person, since := notify.Cut(state.Person, notify.MaxName), schedule.Local(state.Since, zone)
 	switch {
 	case state.BySource:
 		person = "the alert source"
 	case person == "":
 		person = "somebody"
 	}
-	line, keyboard := "", Keyboard(state.Status, buttons)
+	message.Notes = nil // why somebody was paged matters no more
+	message.More = slices.DeleteFunc(slices.Clone(message.More), func(f notify.Field) bool { return f.Name == "Escalation" })
+	message.About = slices.Clone(message.About)
+	for i := range message.About {
+		switch message.About[i].Name {
+		case "Started": // the reader may have moved to another time zone
+			message.About[i].Value = schedule.Local(state.StartedAt, zone)
+		case "Events":
+			message.About[i].Value = strconv.FormatInt(state.Events, 10)
+		}
+	}
+
+	keyboard := Keyboard(state.Status, buttons)
 	switch state.Status {
 	case "acknowledged":
-		line = "ACKNOWLEDGED by " + person + " at " + since
+		message.Head = "ACKNOWLEDGED by " + person + " at " + since
+		if !state.Until.IsZero() {
+			message.More = append(message.More, notify.Field{Value: "Returns to firing at " + schedule.Local(state.Until, zone) + " unless it is resolved."})
+		}
 	case "snoozed":
-		line = "SNOOZED by " + person + " until " + state.Until.UTC().Format(timeFormat)
+		message.Head = "SNOOZED by " + person + " until " + schedule.Local(state.Until, zone)
 	case "resolved":
-		line = "RESOLVED by " + person + " at " + since
+		message.Head = "RESOLVED by " + person + " at " + since
+		message.About = append(message.About, notify.Field{Name: "Duration", Value: notify.Duration(state.Since.Sub(state.StartedAt))})
+		message.Labels = nil
 	default:
-		line, keyboard = "FIRING AGAIN since "+since+", see the new message", nil
+		message.Head, keyboard = "FIRING AGAIN since "+since+", see the new message", nil
 	}
-	message.Head = line
 	return message, keyboard
 }
 

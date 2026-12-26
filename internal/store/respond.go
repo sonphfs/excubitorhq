@@ -125,6 +125,10 @@ func (s *Store) respond(ctx context.Context, organizationID, groupID, userID, to
 // returnToFiring ends a state that lasts for a time, and pages again from
 // the first step (E24, E25).
 func (s *Store) returnToFiring(ctx context.Context, organizationID, groupID, from, kind string, now time.Time, v Voice) error {
+	before, err := s.DescribeGroup(ctx, organizationID, groupID)
+	if err != nil {
+		return err
+	}
 	policyID, err := s.queries.ReturnGroupToFiring(ctx, gen.ReturnGroupToFiringParams{OrganizationID: organizationID, ID: groupID, Status: from, UpdatedAt: now})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // E26
@@ -141,7 +145,7 @@ func (s *Store) returnToFiring(ctx context.Context, organizationID, groupID, fro
 	if err := markForEdit(ctx, s.queries, organizationID, groupID, now); err != nil {
 		return err
 	}
-	return s.startRun(ctx, organizationID, groupID, policyID, now, v)
+	return s.startRun(ctx, organizationID, groupID, policyID, now, v, &Return{From: from, Person: before.Person, At: now})
 }
 
 // markForEdit has the messages of a group changed to its new state.

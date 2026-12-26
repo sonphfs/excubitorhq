@@ -93,9 +93,12 @@ func (s *Store) Involved(ctx context.Context, organizationID, groupID, userID st
 type GroupDescription struct {
 	Status   string // firing, acknowledged, snoozed or resolved
 	Since    time.Time
-	Until    time.Time // the end of a snooze
+	Until    time.Time // the end of a snooze or of an acknowledgement
 	Person   string    // the name of who brought it there; empty if nobody did, or if the user was deleted
 	BySource bool      // the source of the alert did
+
+	StartedAt time.Time
+	Events    int64
 }
 
 // DescribeGroup returns the state of an alert group.
@@ -104,9 +107,12 @@ func (s *Store) DescribeGroup(ctx context.Context, organizationID, groupID strin
 	if err != nil {
 		return GroupDescription{}, translate(err)
 	}
-	d := GroupDescription{Status: row.Status, Since: row.OccurredAt.UTC(), Person: row.Person, BySource: row.ActorKind == "source"}
-	if row.Status == snoozed && row.SnoozedUntil != nil {
+	d := GroupDescription{Status: row.Status, Since: row.OccurredAt.UTC(), Person: row.Person, BySource: row.ActorKind == "source", StartedAt: row.FirstEventAt.UTC(), Events: row.EventCount}
+	switch {
+	case row.Status == snoozed && row.SnoozedUntil != nil:
 		d.Until = row.SnoozedUntil.UTC()
+	case row.Status == acknowledged && row.ReturnsAt != nil:
+		d.Until = row.ReturnsAt.UTC()
 	}
 	return d, nil
 }

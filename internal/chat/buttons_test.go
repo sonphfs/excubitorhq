@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -68,7 +69,8 @@ type scene struct {
 	refused []string
 	buttons map[string]string // data by label
 	users   []string
-	seen    int // edits
+	seen    int    // edits
+	rest    string // of the last edit, below its first line
 }
 
 func newScene(t *testing.T) *scene {
@@ -275,6 +277,7 @@ func (s *scene) edits(t *testing.T) string {
 	var got []string
 	for _, e := range all[s.seen:] {
 		line, rest, _ := strings.Cut(e.Content.Text(), "\n")
+		s.rest = rest
 		if !strings.HasPrefix(rest, "Disk is full\n\n") {
 			t.Errorf("the rest of the message has changed: %s", rest)
 		}
@@ -315,6 +318,71 @@ func TestMessagesFollowTheirAlert(t *testing.T) {
 	s.wantEdits(t, "5 3: SNOOZED by 5 until 2027-01-04 10:31:09 UTC [Resolve]")
 	s.press(t, 5, "Resolve")
 	s.wantEdits(t, "5 3: RESOLVED by 5 at 2027-01-04 09:31:10 UTC []")
+}
+
+// The lines of docs/specs/messages.md for each state, in the time zone of
+// the reader.
+func TestTheLayoutFollowsTheState(t *testing.T) {
+	t.Parallel()
+	s := newScene(t)
+	if _, err := s.Store.UpdateUser(t.Context(), org, s.users[0], s.Clock.Now(), func(u *store.User) { u.TimeZone = "Asia/Ho_Chi_Minh" }); err != nil {
+		t.Fatal(err)
+	}
+	group := func(text string) string { return regexp.MustCompile(`[0-9a-f-]{36}`).ReplaceAllString(text, "ID") }
+	want := func(what, got, want string) {
+		t.Helper()
+		if got = group(got); got != want {
+			t.Errorf("%s:\n%s\nwant\n%s", what, got, want)
+		}
+	}
+	const about = "Team: Core\nStarted: 2027-01-04 16:00:00 UTC+07:00\nEvents: "
+
+	s.Alert(t, "Disk is full") // the same again, before the acknowledgement at 9:00:04
+	s.Tick(t, time.Second)
+	s.press(t, 5, "Ack")
+	s.edits(t)
+	want("acknowledged", s.rest, "Disk is full\n\n"+about+"2\nAlert group: ID\nReturns to firing at 2027-01-04 16:30:04 UTC+07:00 unless it is resolved.")
+
+	s.Tick(t, 30*time.Minute)
+	s.Tick(t, time.Second)
+	s.edits(t)
+	want("firing again", s.rest, "Disk is full\n\n"+about+"2\nAlert group: ID")
+	last := func() string {
+		sent := s.Replicas[0].Channel.Sent()
+		return sent[len(sent)-1].Content.Text()
+	}
+	const escalation = "\nEscalation: step 1 of 2, loop 1 of 1\nAlert group: ID"
+	want("a page after an acknowledgement", last(), "FIRING critical\nDisk is full\n\nAcknowledgement by 5 expired at 2027-01-04 16:30:05 UTC+07:00.\n\n"+about+"2"+escalation)
+
+	s.press(t, 5, "Snooze")
+	s.press(t, 5, "30 min")
+	s.edits(t)
+	want("snoozed", s.rest, "Disk is full\n\n"+about+"2\nAlert group: ID")
+	s.Tick(t, 30*time.Minute)
+	s.Tick(t, time.Second)
+	want("a page after a snooze", last(), "FIRING critical\nDisk is full\n\nSnooze by 5 ended at 2027-01-04 17:00:08 UTC+07:00.\n\n"+about+"2"+escalation)
+
+	s.press(t, 5, "Ack") // the timer of the first acknowledgement is over
+	s.edits(t)
+	want("acknowledged again", s.rest, "Disk is full\n\n"+about+"2\nAlert group: ID\nReturns to firing at 2027-01-04 17:30:09 UTC+07:00 unless it is resolved.")
+
+	s.press(t, 5, "Resolve")
+	s.edits(t)
+	want("resolved", s.rest, "Disk is full\n\n"+about+"2\nDuration: 1 h\nAlert group: ID")
+}
+
+func TestUpdatedLeavesOutTheLabelsOfAResolvedAlert(t *testing.T) {
+	t.Parallel()
+	message := notify.Content{Head: "FIRING critical", Title: "x", Labels: []notify.Field{{Name: "a", Value: "1"}}}
+	for status, want := range map[string]string{
+		"resolved":     "RESOLVED by the alert source at 2027-01-04 09:00:00 UTC\nx\n\nDuration: 1 min",
+		"acknowledged": "ACKNOWLEDGED by the alert source at 2027-01-04 09:00:00 UTC\nx\n\nLabels: a=1",
+	} {
+		got, _ := chat.Updated(message, store.GroupDescription{Status: status, BySource: true, Since: apptest.Start, StartedAt: apptest.Start.Add(-time.Minute)}, nil, "")
+		if got.Text() != want {
+			t.Errorf("%s: %q, want %q", status, got.Text(), want)
+		}
+	}
 }
 
 func TestAnUnlinkedAccountLearnsNothingMore(t *testing.T) {
