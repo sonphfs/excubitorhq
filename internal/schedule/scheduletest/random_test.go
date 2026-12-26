@@ -54,6 +54,18 @@ func TestRandomCoversTheDifficultCases(t *testing.T) {
 			if len(l.ByDay) > 1 {
 				seen["several weekdays"]++
 			}
+			for _, w := range l.Windows {
+				seen["window"]++
+				if len(w.ByDay) == 0 {
+					seen["window on every day"]++
+				}
+				if w.Start == w.End {
+					seen["window of a whole day"]++
+				}
+				if !at(day(l.StartsOn), w.End).After(at(day(l.StartsOn), w.Start)) {
+					seen["window over midnight"]++
+				}
+			}
 			if first := time.Date(l.StartsOn.Year, l.StartsOn.Month, l.StartsOn.Day, 23, 59, 0, 0, time.UTC); first.After(wall(c.From, zone).Add(24 * time.Hour)) {
 				seen["starts inside the window"]++
 			}
@@ -74,7 +86,7 @@ func TestRandomCoversTheDifficultCases(t *testing.T) {
 	}
 	want := append([]string{
 		"daily", "weekly", "several layers", "interval", "several weekdays", "override", "overrides that touch",
-		"starts inside the window", "handover in a skipped hour", "handover in a repeated hour",
+		"window", "window on every day", "window of a whole day", "window over midnight", "starts inside the window", "handover in a skipped hour", "handover in a repeated hour",
 	}, zones...)
 	for _, kind := range want {
 		if seen[kind] < count/100 {
@@ -104,7 +116,7 @@ func TestShrinkFindsASmallCase(t *testing.T) {
 		before := Random(seed)
 		small := Shrink(c, fails)
 		s := small.Schedule
-		if len(s.Overrides) != 1 || len(s.Layers) != 1 || len(s.Layers[0].Participants) != 1 || len(s.Layers[0].ByDay) != 0 ||
+		if len(s.Overrides) != 1 || len(s.Layers) != 1 || len(s.Layers[0].Participants) != 1 || len(s.Layers[0].ByDay) != 0 || len(s.Layers[0].Windows) != 0 ||
 			s.Layers[0].Interval != 1 || small.To.Sub(small.From) > time.Minute || !fails(small) {
 			t.Errorf("seed %d: shrunk to %+v", seed, small)
 		}

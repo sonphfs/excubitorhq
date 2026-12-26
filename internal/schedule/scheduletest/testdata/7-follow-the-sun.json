@@ -1,0 +1,25 @@
+{
+  "about": "In Berlin a daily layer in office hours above a weekly one, and on Saturday night a third one until 02:30, which 28 March does not have",
+  "schedule": {
+    "time_zone": "Europe/Berlin",
+    "layers": [
+      {"frequency": "weekly", "interval": 1, "starts_on": "2027-03-22", "handover_time": "09:00", "participants": ["ann", "bob"]},
+      {"frequency": "daily", "interval": 1, "starts_on": "2027-03-26", "handover_time": "09:00", "participants": ["cho", "dee"],
+        "windows": [{"by_day": [1, 2, 3, 4, 5], "start": "09:00", "end": "17:00"}]},
+      {"frequency": "daily", "interval": 1, "starts_on": "2027-03-27", "handover_time": "12:00", "participants": ["eve"],
+        "windows": [{"by_day": [6], "start": "22:00", "end": "02:30"}]}
+    ]
+  },
+  "from": "2027-03-26T00:00:00+01:00",
+  "to": "2027-03-30T12:00:00+02:00",
+  "want": [
+    "2027-03-26T00:00:00+01:00 ann",
+    "2027-03-26T09:00:00+01:00 cho",
+    "2027-03-26T17:00:00+01:00 ann",
+    "2027-03-27T22:00:00+01:00 eve",
+    "2027-03-28T03:00:00+02:00 ann",
+    "2027-03-29T09:00:00+02:00 dee",
+    "2027-03-29T17:00:00+02:00 bob",
+    "2027-03-30T09:00:00+02:00 cho"
+  ]
+}

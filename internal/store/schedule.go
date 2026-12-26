@@ -4,7 +4,9 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"time"
 
@@ -17,17 +19,30 @@ import (
 // ErrOverlap means that the schedule has another override at that time.
 var ErrOverlap = errors.New("another override covers a part of this time")
 
+// LayerError is an error in one layer of a schedule. Number 0 is the
+// rotation.
+type LayerError struct {
+	Layer int
+	err   error
+}
+
+func (e LayerError) Error() string { return fmt.Sprintf("layer %d: %v", e.Layer, e.err) }
+
+func (e LayerError) Unwrap() error { return e.err }
+
 // Schedule is an on-call schedule of a team.
 type Schedule struct {
 	ID       string
 	TeamID   string
 	Name     string
 	TimeZone string
-	// Rotation has the interval 1 and no weekdays: those of its first
-	// handover count. The participants are IDs of users.
-	Rotation  schedule.Layer
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	// Rotation is the lowest layer. Those above it come before it, the last
+	// one first. All of them have no weekdays: those of their first handover
+	// count. The participants are IDs of users.
+	Rotation    schedule.Layer
+	UpperLayers []schedule.Layer
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 	// recordedUntil divides the past, which the shift log knows, from the
 	// time in which the rules count.
 	recordedUntil time.Time
@@ -42,21 +57,56 @@ type Override struct {
 	CreatedAt time.Time
 }
 
-func toSchedule(row gen.GetScheduleRow, err error) (Schedule, error) {
+// toSchedules puts the layers of schedules together, which come in order with
+// one in each row.
+func toSchedules(rows []gen.GetScheduleRow, err error) ([]Schedule, error) {
 	if err != nil {
-		return Schedule{}, translate(err)
+		return nil, translate(err)
 	}
+	var schedules []Schedule
+	for _, row := range rows {
+		l, err := toLayer(row)
+		if err != nil {
+			return nil, err
+		}
+		if n := len(schedules); n > 0 && schedules[n-1].ID == row.Schedule.ID {
+			schedules[n-1].UpperLayers = append(schedules[n-1].UpperLayers, l)
+			continue
+		}
+		schedules = append(schedules, Schedule{
+			ID: row.Schedule.ID, TeamID: row.Schedule.TeamID, Name: row.Schedule.Name, TimeZone: row.Schedule.TimeZone, Rotation: l,
+			CreatedAt: row.Schedule.CreatedAt.UTC(), UpdatedAt: row.Schedule.UpdatedAt.UTC(), recordedUntil: row.Schedule.RecordedUntil.UTC(),
+		})
+	}
+	return schedules, nil
+}
+
+func toLayer(row gen.GetScheduleRow) (schedule.Layer, error) {
 	day, minutes := row.ScheduleLayer.StartDate.Time, int(row.ScheduleLayer.HandoverTime.Microseconds/time.Minute.Microseconds())
-	return Schedule{
-		ID: row.Schedule.ID, TeamID: row.Schedule.TeamID, Name: row.Schedule.Name, TimeZone: row.Schedule.TimeZone,
-		Rotation: schedule.Layer{
-			Frequency: schedule.Frequency(row.ScheduleLayer.Frequency), Interval: 1,
-			StartsOn:     schedule.Date{Year: day.Year(), Month: day.Month(), Day: day.Day()},
-			HandoverTime: schedule.TimeOfDay{Hour: minutes / 60, Minute: minutes % 60},
-			Participants: row.Participants,
-		},
-		CreatedAt: row.Schedule.CreatedAt.UTC(), UpdatedAt: row.Schedule.UpdatedAt.UTC(), recordedUntil: row.Schedule.RecordedUntil.UTC(),
-	}, nil
+	l := schedule.Layer{
+		Frequency: schedule.Frequency(row.ScheduleLayer.Frequency), Interval: int(row.ScheduleLayer.IntervalCount),
+		StartsOn:     schedule.Date{Year: day.Year(), Month: day.Month(), Day: day.Day()},
+		HandoverTime: schedule.TimeOfDay{Hour: minutes / 60, Minute: minutes % 60},
+		Participants: row.Participants,
+	}
+	if err := json.Unmarshal(row.ScheduleLayer.Windows, &l.Windows); err != nil {
+		return l, fmt.Errorf("read the windows of the schedule %s: %w", row.Schedule.ID, err)
+	}
+	if len(l.Windows) == 0 {
+		l.Windows = nil
+	}
+	return l, nil
+}
+
+func getSchedule(ctx context.Context, q *gen.Queries, organizationID, id string) (Schedule, error) {
+	found, err := toSchedules(q.GetSchedule(ctx, gen.GetScheduleParams{OrganizationID: organizationID, ID: id}))
+	if err != nil {
+		return Schedule{}, err
+	}
+	if len(found) == 0 {
+		return Schedule{}, ErrNotFound
+	}
+	return found[0], nil
 }
 
 func toOverride(row gen.ScheduleOverride, err error) (Override, error) {
@@ -66,22 +116,39 @@ func toOverride(row gen.ScheduleOverride, err error) (Override, error) {
 	return Override{ID: row.ID, UserID: row.UserID, Start: row.StartsAt.UTC(), End: row.EndsAt.UTC(), CreatedAt: row.CreatedAt.UTC()}, nil
 }
 
-func insertRotation(ctx context.Context, q *gen.Queries, organizationID, scheduleID string, l schedule.Layer) error {
-	at := time.Duration(l.HandoverTime.Hour)*time.Hour + time.Duration(l.HandoverTime.Minute)*time.Minute
-	err := q.InsertScheduleLayer(ctx, gen.InsertScheduleLayerParams{
-		OrganizationID: organizationID, ScheduleID: scheduleID, Frequency: string(l.Frequency),
-		StartDate:    pgtype.Date{Time: time.Date(l.StartsOn.Year, l.StartsOn.Month, l.StartsOn.Day, 0, 0, 0, 0, time.UTC), Valid: true},
-		HandoverTime: pgtype.Time{Microseconds: at.Microseconds(), Valid: true},
-	})
-	for i, id := range l.Participants {
+// insertLayers stores the rotation and the layers above it.
+func insertLayers(ctx context.Context, q *gen.Queries, organizationID, scheduleID string, v Schedule) error {
+	for i, l := range v.layers() {
+		windows, err := json.Marshal(append([]schedule.Window{}, l.Windows...))
 		if err != nil {
-			break
+			return err
 		}
-		err = q.InsertScheduleParticipant(ctx, gen.InsertScheduleParticipantParams{
-			OrganizationID: organizationID, ScheduleID: scheduleID, Position: int32(i), UserID: id,
+		at := time.Duration(l.HandoverTime.Hour)*time.Hour + time.Duration(l.HandoverTime.Minute)*time.Minute
+		err = q.InsertScheduleLayer(ctx, gen.InsertScheduleLayerParams{
+			OrganizationID: organizationID, ScheduleID: scheduleID, Position: int32(i), Frequency: string(l.Frequency),
+			IntervalCount: int32(max(l.Interval, 1)), //nolint:gosec // the API allows no large ones
+			StartDate:     pgtype.Date{Time: time.Date(l.StartsOn.Year, l.StartsOn.Month, l.StartsOn.Day, 0, 0, 0, 0, time.UTC), Valid: true},
+			HandoverTime:  pgtype.Time{Microseconds: at.Microseconds(), Valid: true},
+			Windows:       windows,
 		})
+		if err != nil {
+			return err
+		}
+		for j, id := range l.Participants {
+			err = q.InsertScheduleParticipant(ctx, gen.InsertScheduleParticipantParams{
+				OrganizationID: organizationID, ScheduleID: scheduleID, LayerPosition: int32(i), Position: int32(j), UserID: id,
+			})
+			if err != nil {
+				return LayerError{i, translate(err)}
+			}
+		}
 	}
-	return err
+	return nil
+}
+
+// layers returns all layers, the lowest one first.
+func (v Schedule) layers() []schedule.Layer {
+	return append([]schedule.Layer{v.Rotation}, v.UpperLayers...)
 }
 
 // CreateSchedule stores a new schedule. The ID and the times of v are not
@@ -93,10 +160,10 @@ func (s *Store) CreateSchedule(ctx context.Context, organizationID string, v Sch
 			OrganizationID: organizationID, ID: id, TeamID: v.TeamID, Name: v.Name, TimeZone: v.TimeZone, CreatedAt: now,
 		})
 		if err == nil {
-			err = insertRotation(ctx, q, organizationID, id, v.Rotation)
+			err = insertLayers(ctx, q, organizationID, id, v)
 		}
 		if err == nil {
-			v, err = toSchedule(q.GetSchedule(ctx, gen.GetScheduleParams{OrganizationID: organizationID, ID: id}))
+			v, err = getSchedule(ctx, q, organizationID, id)
 		}
 		return err
 	})
@@ -108,16 +175,18 @@ func (s *Store) CreateSchedule(ctx context.Context, organizationID string, v Sch
 
 // Schedule returns one schedule.
 func (s *Store) Schedule(ctx context.Context, organizationID, id string) (Schedule, error) {
-	return toSchedule(s.queries.GetSchedule(ctx, gen.GetScheduleParams{OrganizationID: organizationID, ID: id}))
+	return getSchedule(ctx, s.queries, organizationID, id)
 }
 
 // Schedules returns up to limit schedules in the order of their IDs, starting
 // after the given one.
 func (s *Store) Schedules(ctx context.Context, organizationID, after string, limit int32) ([]Schedule, error) {
 	rows, err := s.queries.ListSchedules(ctx, gen.ListSchedulesParams{OrganizationID: organizationID, AfterID: after, MaxRows: limit})
-	return all(rows, err, func(row gen.ListSchedulesRow, err error) (Schedule, error) {
-		return toSchedule(gen.GetScheduleRow(row), err)
-	})
+	same := make([]gen.GetScheduleRow, len(rows))
+	for i, row := range rows {
+		same[i] = gen.GetScheduleRow(row)
+	}
+	return toSchedules(same, err)
 }
 
 // UpdateSchedule lets change edit a schedule and stores the result.
@@ -128,7 +197,7 @@ func (s *Store) UpdateSchedule(ctx context.Context, organizationID, id string, n
 		before, err = lockSchedule(ctx, q, organizationID, id)
 		return before, err
 	}, func(q *gen.Queries, v Schedule) (Schedule, error) {
-		if v.TimeZone != before.TimeZone || !reflect.DeepEqual(v.Rotation, before.Rotation) {
+		if v.TimeZone != before.TimeZone || !reflect.DeepEqual(v.layers(), before.layers()) {
 			if err := closeShifts(ctx, q, organizationID, before, now); err != nil {
 				return Schedule{}, err
 			}
@@ -140,12 +209,12 @@ func (s *Store) UpdateSchedule(ctx context.Context, organizationID, id string, n
 			err = q.DeleteScheduleLayers(ctx, gen.DeleteScheduleLayersParams{OrganizationID: organizationID, ScheduleID: id})
 		}
 		if err == nil {
-			err = insertRotation(ctx, q, organizationID, id, v.Rotation)
+			err = insertLayers(ctx, q, organizationID, id, v)
 		}
 		if err != nil {
 			return Schedule{}, translate(err)
 		}
-		return toSchedule(q.GetSchedule(ctx, gen.GetScheduleParams{OrganizationID: organizationID, ID: id}))
+		return getSchedule(ctx, q, organizationID, id)
 	})
 }
 
@@ -155,7 +224,7 @@ func lockSchedule(ctx context.Context, q *gen.Queries, organizationID, id string
 	if _, err := q.LockSchedule(ctx, gen.LockScheduleParams{OrganizationID: organizationID, ID: id}); err != nil {
 		return Schedule{}, translate(err)
 	}
-	return toSchedule(q.GetSchedule(ctx, gen.GetScheduleParams{OrganizationID: organizationID, ID: id}))
+	return getSchedule(ctx, q, organizationID, id)
 }
 
 // DeleteSchedule removes a schedule with its overrides. Its shifts stay in

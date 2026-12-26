@@ -5,7 +5,9 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,57 +21,156 @@ import (
 const (
 	maxScheduleName = 100
 	maxParticipants = 100
+	maxInterval     = 100
+	maxWindows      = 50
+	maxUpperLayers  = 9
 )
 
 func weekday(d schedule.Date) gen.RotationHandoverWeekday {
-	return gen.RotationHandoverWeekday(strings.ToLower(d.Weekday().String()))
+	return gen.RotationHandoverWeekday(dayName(d.Weekday()))
 }
 
+func dayName(day time.Weekday) string { return strings.ToLower(day.String()) }
+
 // rotation checks a rotation and returns it in the form of the calculator.
-func (f *fields) rotation(r gen.Rotation) schedule.Layer {
+func (f *fields) rotation(pointer string, r gen.Rotation) schedule.Layer {
 	l := schedule.Layer{Frequency: schedule.Frequency(r.Type), Interval: 1}
 	if !r.Type.Valid() {
-		f.add("/rotation/type", "must be daily or weekly")
+		f.add(pointer+"/type", "must be daily or weekly")
 	}
-	if err := l.HandoverTime.UnmarshalText([]byte(r.HandoverTime)); err != nil {
-		f.add("/rotation/handover_time", "must be a time like 09:30")
+	if r.Interval != nil {
+		if l.Interval = int(*r.Interval); l.Interval < 1 || l.Interval > maxInterval {
+			f.add(pointer+"/interval", "must be from 1 to 100")
+		}
 	}
+	f.timeOfDay(pointer+"/handover_time", r.HandoverTime, &l.HandoverTime)
 	dateErr := l.StartsOn.UnmarshalText([]byte(r.StartDate))
 	if dateErr != nil {
-		f.add("/rotation/start_date", "must be a date like 2027-03-14")
+		f.add(pointer+"/start_date", "must be a date like 2027-03-14")
 	}
 	switch {
 	case l.Frequency == schedule.Daily && r.HandoverWeekday != nil:
-		f.add("/rotation/handover_weekday", "is not allowed for a daily rotation")
+		f.add(pointer+"/handover_weekday", "is not allowed for a daily rotation")
 	case l.Frequency == schedule.Weekly && (r.HandoverWeekday == nil || !r.HandoverWeekday.Valid()):
-		f.add("/rotation/handover_weekday", "must be a day from monday to sunday")
+		f.add(pointer+"/handover_weekday", "must be a day from monday to sunday")
 	case l.Frequency == schedule.Weekly && dateErr == nil && *r.HandoverWeekday != weekday(l.StartsOn):
-		f.add("/rotation/start_date", "is a "+string(weekday(l.StartsOn))+", but must fall on handover_weekday")
+		f.add(pointer+"/start_date", "is a "+string(weekday(l.StartsOn))+", but must fall on handover_weekday")
 	}
 	if n := len(r.Participants); n < 1 || n > maxParticipants {
-		f.add("/rotation/participants", "must have 1 to 100 users")
+		f.add(pointer+"/participants", "must have 1 to 100 users")
 	}
 	for _, id := range r.Participants {
 		l.Participants = append(l.Participants, id.String())
 	}
+	if r.TimeWindows != nil {
+		l.Windows = f.windows(pointer+"/time_windows", *r.TimeWindows)
+	}
 	return l
 }
 
+func (f *fields) timeOfDay(pointer, text string, into *schedule.TimeOfDay) {
+	if err := into.UnmarshalText([]byte(text)); err != nil {
+		f.add(pointer, "must be a time like 09:30")
+	}
+}
+
+func (f *fields) windows(pointer string, list []gen.TimeWindow) []schedule.Window {
+	if len(list) < 1 || len(list) > maxWindows {
+		f.add(pointer, "must have 1 to 50 windows. Leave it out for all the time")
+	}
+	var windows []schedule.Window
+	for i, v := range list {
+		at := fmt.Sprintf("%s/%d", pointer, i)
+		var w schedule.Window
+		f.timeOfDay(at+"/start_time", v.StartTime, &w.Start)
+		f.timeOfDay(at+"/end_time", v.EndTime, &w.End)
+		w.ByDay = f.weekdays(at+"/weekdays", v.Weekdays)
+		windows = append(windows, w)
+	}
+	return windows
+}
+
+// weekdays reads names of days, each of which may come only once.
+func (f *fields) weekdays(pointer string, names *[]string) []time.Weekday {
+	if names == nil {
+		return nil
+	}
+	if len(*names) == 0 {
+		f.add(pointer, "must have a day. Leave it out for every day")
+	}
+	var days []time.Weekday
+	for i, name := range *names {
+		day := time.Sunday
+		for day <= time.Saturday && dayName(day) != name {
+			day++
+		}
+		if day > time.Saturday || slices.Contains(days, day) {
+			f.add(fmt.Sprintf("%s/%d", pointer, i), "must be a day from monday to sunday, each at most once")
+			continue
+		}
+		days = append(days, day)
+	}
+	return days
+}
+
+// upperLayers checks the rotations above the first one.
+func (f *fields) upperLayers(list *[]gen.Rotation) []schedule.Layer {
+	if list == nil {
+		return nil
+	}
+	if len(*list) > maxUpperLayers {
+		f.add("/upper_layers", "must have at most 9 rotations")
+	}
+	var layers []schedule.Layer
+	for i, r := range *list {
+		layers = append(layers, f.rotation(fmt.Sprintf("/upper_layers/%d", i), r))
+	}
+	return layers
+}
+
 func toSchedule(s store.Schedule) gen.Schedule {
-	r := gen.Rotation{
-		Type: gen.RotationType(s.Rotation.Frequency), HandoverTime: s.Rotation.HandoverTime.String(), StartDate: s.Rotation.StartsOn.String(),
-	}
-	if s.Rotation.Frequency == schedule.Weekly {
-		day := weekday(s.Rotation.StartsOn)
-		r.HandoverWeekday = &day
-	}
-	for _, id := range s.Rotation.Participants {
-		r.Participants = append(r.Participants, uuid.MustParse(id))
-	}
-	return gen.Schedule{
-		Id: uuid.MustParse(s.ID), TeamId: uuid.MustParse(s.TeamID), Name: s.Name, TimeZone: s.TimeZone, Rotation: r,
+	v := gen.Schedule{
+		Id: uuid.MustParse(s.ID), TeamId: uuid.MustParse(s.TeamID), Name: s.Name, TimeZone: s.TimeZone, Rotation: toRotation(s.Rotation),
 		CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt,
 	}
+	if len(s.UpperLayers) > 0 {
+		layers := make([]gen.Rotation, len(s.UpperLayers))
+		for i, l := range s.UpperLayers {
+			layers[i] = toRotation(l)
+		}
+		v.UpperLayers = &layers
+	}
+	return v
+}
+
+func toRotation(l schedule.Layer) gen.Rotation {
+	r := gen.Rotation{Type: gen.RotationType(l.Frequency), HandoverTime: l.HandoverTime.String(), StartDate: l.StartsOn.String()}
+	if l.Frequency == schedule.Weekly {
+		day := weekday(l.StartsOn)
+		r.HandoverWeekday = &day
+	}
+	if l.Interval > 1 {
+		interval := int32(l.Interval) //nolint:gosec // at most maxInterval
+		r.Interval = &interval
+	}
+	for _, id := range l.Participants {
+		r.Participants = append(r.Participants, uuid.MustParse(id))
+	}
+	if len(l.Windows) > 0 {
+		windows := make([]gen.TimeWindow, len(l.Windows))
+		for i, w := range l.Windows {
+			windows[i] = gen.TimeWindow{StartTime: w.Start.String(), EndTime: w.End.String()}
+			if len(w.ByDay) > 0 {
+				days := make([]string, len(w.ByDay))
+				for j, day := range w.ByDay {
+					days[j] = dayName(day)
+				}
+				windows[i].Weekdays = &days
+			}
+		}
+		r.TimeWindows = &windows
+	}
+	return r
 }
 
 func toOverride(o store.Override) gen.Override {
@@ -85,7 +186,11 @@ func scheduleError(ctx context.Context, err error) error {
 	case errors.Is(err, store.ErrInUse):
 		return newProblem(ctx, http.StatusConflict, "in_use", "An escalation policy still pages by this schedule.")
 	case errors.Is(err, store.ErrNoUser):
-		return (&fields{{Pointer: "/rotation/participants", Detail: "names a user that is not in the organization"}}).problem(ctx)
+		pointer := "/rotation"
+		if above := (store.LayerError{}); errors.As(err, &above) && above.Layer > 0 {
+			pointer = fmt.Sprintf("/upper_layers/%d", above.Layer-1)
+		}
+		return (&fields{{Pointer: pointer + "/participants", Detail: "names a user that is not in the organization"}}).problem(ctx)
 	case errors.Is(err, store.ErrNoReference):
 		return (&fields{{Pointer: "/team_id", Detail: "is not a team of the organization"}}).problem(ctx)
 	}
@@ -118,7 +223,10 @@ func (a *api) CreateSchedule(ctx context.Context, r gen.CreateScheduleRequestObj
 	var f fields
 	f.text("/name", r.Body.Name, maxScheduleName)
 	f.zone("/time_zone", r.Body.TimeZone)
-	v := store.Schedule{TeamID: r.Body.TeamId.String(), Name: r.Body.Name, TimeZone: r.Body.TimeZone, Rotation: f.rotation(r.Body.Rotation)}
+	v := store.Schedule{
+		TeamID: r.Body.TeamId.String(), Name: r.Body.Name, TimeZone: r.Body.TimeZone,
+		Rotation: f.rotation("/rotation", r.Body.Rotation), UpperLayers: f.upperLayers(r.Body.UpperLayers),
+	}
 	if err := f.problem(ctx); err != nil {
 		return nil, err
 	}
@@ -150,9 +258,10 @@ func (a *api) UpdateSchedule(ctx context.Context, r gen.UpdateScheduleRequestObj
 		f.zone("/time_zone", *r.Body.TimeZone)
 	}
 	if r.Body.Rotation != nil {
-		l := f.rotation(*r.Body.Rotation)
+		l := f.rotation("/rotation", *r.Body.Rotation)
 		rotation = &l
 	}
+	upper := f.upperLayers(r.Body.UpperLayers)
 	if err := f.problem(ctx); err != nil {
 		return nil, err
 	}
@@ -165,6 +274,9 @@ func (a *api) UpdateSchedule(ctx context.Context, r gen.UpdateScheduleRequestObj
 			set(&v.Name, r.Body.Name)
 			set(&v.TimeZone, r.Body.TimeZone)
 			set(&v.Rotation, rotation)
+			if r.Body.UpperLayers != nil {
+				v.UpperLayers = upper
+			}
 		}))
 	})
 	if err != nil {

@@ -600,11 +600,17 @@ type ConfigurationRotation struct {
 	// HandoverWeekday A day from monday to sunday. Required for weekly, not allowed for daily.
 	HandoverWeekday *string `json:"handover_weekday,omitempty"`
 
+	// Interval A handover every so many days or weeks, from 1 to 100. The default is 1.
+	Interval *int32 `json:"interval,omitempty"`
+
 	// Participants Email addresses of 1 to 100 users, in order.
 	Participants []string `json:"participants"`
 
 	// StartDate Local date of the first handover in the form 2027-03-14.
 	StartDate string `json:"start_date"`
+
+	// TimeWindows The times in which the rotation is in force. All the time, if absent.
+	TimeWindows *[]TimeWindow `json:"time_windows,omitempty"`
 
 	// Type Daily or weekly, in lower case.
 	Type string `json:"type"`
@@ -622,6 +628,11 @@ type ConfigurationSchedule struct {
 
 	// TimeZone IANA name, such as Europe/Berlin, or UTC. The rotation is local to it.
 	TimeZone string `json:"time_zone"`
+
+	// UpperLayers Up to 9 rotations above the first. The last one whose first
+	// handover is over and which is inside its time windows decides who
+	// is on call.
+	UpperLayers *[]ConfigurationRotation `json:"upper_layers,omitempty"`
 }
 
 // ConfigurationService Recognized by the name.
@@ -1011,7 +1022,7 @@ type OnCall struct {
 	// At The instant of the answer.
 	At time.Time `json:"at"`
 
-	// OverrideId The override that puts the user on call. Absent for the rotation.
+	// OverrideId The override that puts the user on call. Absent for a rotation.
 	OverrideId *openapi_types.UUID `json:"override_id,omitempty"`
 
 	// UserId Who is on call. Absent when nobody is.
@@ -1116,13 +1127,22 @@ type Rotation struct {
 	// HandoverWeekday Required for weekly, not allowed for daily.
 	HandoverWeekday *RotationHandoverWeekday `json:"handover_weekday,omitempty"`
 
+	// Interval A handover every so many days or weeks, from 1 to 100. Weeks begin
+	// on Monday. The default is 1.
+	Interval *int32 `json:"interval,omitempty"`
+
 	// Participants Identifiers of 1 to 100 users, in order. A user may appear more than once.
 	Participants []openapi_types.UUID `json:"participants"`
 
 	// StartDate Local date of the first handover in the form 2027-03-14. Nobody
 	// is on call before it. For weekly it falls on handover_weekday.
-	StartDate string       `json:"start_date"`
-	Type      RotationType `json:"type"`
+	StartDate string `json:"start_date"`
+
+	// TimeWindows 1 to 50 windows. Outside of them the rotation has nobody on call,
+	// and the layer below it decides. Handovers happen outside of them
+	// too. Without windows, the rotation is in force all the time.
+	TimeWindows *[]TimeWindow `json:"time_windows,omitempty"`
+	Type        RotationType  `json:"type"`
 }
 
 // RotationHandoverWeekday Required for weekly, not allowed for daily.
@@ -1149,6 +1169,11 @@ type Schedule struct {
 	// TimeZone IANA name, such as Europe/Berlin, or UTC. The rotation is local to it.
 	TimeZone  string    `json:"time_zone"`
 	UpdatedAt time.Time `json:"updated_at"`
+
+	// UpperLayers Up to 9 rotations above the first. The last one whose first
+	// handover is over and which is inside its time windows decides who
+	// is on call.
+	UpperLayers *[]Rotation `json:"upper_layers,omitempty"`
 }
 
 // ScheduleCreate defines model for ScheduleCreate.
@@ -1165,6 +1190,11 @@ type ScheduleCreate struct {
 
 	// TimeZone IANA name, such as Europe/Berlin, or UTC. The rotation is local to it.
 	TimeZone string `json:"time_zone"`
+
+	// UpperLayers Up to 9 rotations above the first. The last one whose first
+	// handover is over and which is inside its time windows decides who
+	// is on call.
+	UpperLayers *[]Rotation `json:"upper_layers,omitempty"`
 }
 
 // ScheduleList defines model for ScheduleList.
@@ -1189,6 +1219,11 @@ type ScheduleUpdate struct {
 
 	// TimeZone IANA name, such as Europe/Berlin, or UTC. The rotation is local to it.
 	TimeZone *string `json:"time_zone,omitempty"`
+
+	// UpperLayers Up to 9 rotations above the first. The last one whose first
+	// handover is over and which is inside its time windows decides who
+	// is on call.
+	UpperLayers *[]Rotation `json:"upper_layers,omitempty"`
 }
 
 // Service defines model for Service.
@@ -1332,6 +1367,20 @@ type TelegramLinkCode struct {
 	// Url Opens the chat with the bot and sends the code. Absent if the
 	// server could not ask Telegram for the name of the bot.
 	Url *string `json:"url,omitempty"`
+}
+
+// TimeWindow A local time of the day. It ends at the next end_time, which is on the
+// day after unless end_time is later than start_time. Two equal times
+// stand for 24 hours.
+type TimeWindow struct {
+	// EndTime Local time in the form 17:00. The first minute after the window.
+	EndTime string `json:"end_time"`
+
+	// StartTime Local time in the form 09:30.
+	StartTime string `json:"start_time"`
+
+	// Weekdays The days on which the window begins, from monday to sunday. Every day, if absent.
+	Weekdays *[]string `json:"weekdays,omitempty"`
 }
 
 // UnmappableEvent defines model for UnmappableEvent.

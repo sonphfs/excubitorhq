@@ -17,14 +17,14 @@ const (
 	// instant is the shortest time that the database can tell apart.
 	instant = time.Microsecond
 	// recordAhead is how far the engine looks for the end of a shift before
-	// it goes away. A shift of a rotation is over by then.
+	// it goes away. If the shift goes on for longer, it looks again.
 	recordAhead = 8 * 24 * time.Hour
 )
 
 // Shift is a period in which one user is on call.
 type Shift struct {
 	UserID     string
-	OverrideID string // empty for a shift of the rotation
+	OverrideID string // empty for a shift of a layer
 	Start      time.Time
 	End        time.Time
 }
@@ -37,7 +37,7 @@ func shifts(ctx context.Context, q *gen.Queries, organizationID string, v Schedu
 	if err != nil {
 		return nil, translate(err)
 	}
-	rules := schedule.Schedule{TimeZone: v.TimeZone, Layers: []schedule.Layer{v.Rotation}}
+	rules := schedule.Schedule{TimeZone: v.TimeZone, Layers: v.layers()}
 	for _, row := range rows {
 		rules.Overrides = append(rules.Overrides, schedule.Override{Participant: row.UserID, Start: row.StartsAt, End: row.EndsAt})
 	}
@@ -97,7 +97,7 @@ func (s *Store) RecordShifts(ctx context.Context, organizationID string, now tim
 			return translate(err)
 		}
 		found = true
-		v, err := toSchedule(q.GetSchedule(ctx, gen.GetScheduleParams{OrganizationID: organizationID, ID: row.ID}))
+		v, err := getSchedule(ctx, q, organizationID, row.ID)
 		if err != nil {
 			return err
 		}

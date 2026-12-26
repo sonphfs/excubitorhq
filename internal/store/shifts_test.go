@@ -141,6 +141,33 @@ func TestShiftsAreRecordedWhenTheyEnd(t *testing.T) {
 	want("a user is deleted", past)
 }
 
+// A gap between two windows is not in the log, and a layer that takes over
+// ends the shift of the one below it.
+func TestShiftsOfLayersAreRecorded(t *testing.T) {
+	t.Parallel()
+	s, pool := setup(t)
+	v, ids := crew(t, s, "ann", "bob", "cho")
+	clock := func(hours int) schedule.TimeOfDay { return schedule.TimeOfDay{Hour: (start.Hour() + hours) % 24} }
+	_, err := s.UpdateSchedule(t.Context(), org, v.ID, start, func(v *store.Schedule) {
+		upper := v.Rotation
+		upper.Participants = []string{ids["cho"]}
+		upper.Windows = []schedule.Window{{Start: clock(4), End: clock(6)}}
+		v.UpperLayers = []schedule.Layer{upper}
+		v.Rotation.Participants = []string{ids["ann"], ids["bob"]}
+		v.Rotation.Windows = []schedule.Window{{Start: clock(0), End: clock(10)}}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for h := range 60 {
+		recordAll(t, s, start.Add(time.Duration(h)*time.Hour))
+	}
+	want := "0h-4h ann, 4h-6h cho, 6h-10h ann, 24h-28h bob, 28h-30h cho, 30h-34h bob, 48h-52h ann, 52h-54h cho, 54h-58h ann"
+	if got := history(t, pool, ids); got != want {
+		t.Errorf("the log:\n got %s\nwant %s", got, want)
+	}
+}
+
 // Whatever happens to a schedule, the answer for an instant stays the one
 // that was given at that instant.
 func TestHistoryNeverChanges(t *testing.T) {
@@ -196,6 +223,16 @@ func TestHistoryNeverChanges(t *testing.T) {
 						v.Rotation.StartsOn = schedule.Date{Year: day.Year(), Month: day.Month(), Day: day.Day()}
 						v.Rotation.HandoverTime.Hour = r.IntN(24)
 						v.Rotation.Participants = []string{anyone(), anyone()}
+						v.Rotation.Windows, v.UpperLayers = nil, nil
+						if r.IntN(2) == 0 {
+							v.Rotation.Windows = []schedule.Window{{Start: schedule.TimeOfDay{Hour: r.IntN(24)}, End: schedule.TimeOfDay{Hour: r.IntN(24)}}}
+						}
+						if r.IntN(2) == 0 {
+							upper := v.Rotation
+							upper.Participants = []string{anyone()}
+							upper.Windows = []schedule.Window{{Start: schedule.TimeOfDay{Hour: r.IntN(24)}, End: schedule.TimeOfDay{Hour: r.IntN(24), Minute: 30}}}
+							v.UpperLayers = []schedule.Layer{upper}
+						}
 					})
 				}
 				if err != nil {

@@ -1,6 +1,6 @@
-# Single-layer schedules, overrides and DST semantics
+# Schedules, layers, overrides and DST semantics
 
-This page specifies how a single-layer on-call schedule and its overrides are computed, and what happens when a clock change makes a local time nonexistent or repeated. It prepares backlog tasks EXC-175 (schedule and override specification, milestone M1a) and EXC-129 (DST semantics specification, milestone M0).
+This page specifies how an on-call schedule with its layers and overrides is computed, and what happens when a clock change makes a local time nonexistent or repeated. It prepares backlog tasks EXC-175 (schedule and override specification, milestone M1a) and EXC-129 (DST semantics specification, milestone M0).
 
 > **Status: approved by the project owner, 2026-12-25 (EXC-129).** `schedule.Shifts` in `internal/schedule` implements this page (EXC-177). The handlers of schedules, overrides and the question who is on call are in `internal/httpapi` (EXC-178), but the server does not offer them before sign-in exists. The three DST rules come from the sources (design correction D11 in the [implementation analysis](../implementation-analysis.md), and tasks EXC-129 and EXC-177 in the [backlog](../backlog.md)). "Proposed" in a table below marks what the sources did not give; the approval covers it.
 
@@ -8,10 +8,10 @@ The schedule algorithm and the shift log are the subject of [ADR-0013](../adr/00
 
 ## Scope
 
-| In scope for M1a | Not in scope for M1a |
+| In scope | Not in scope |
 | --- | --- |
-| One layer per schedule (requirement B2, "one layer") | Several layers and time-of-day restrictions (EXC-303, M1b) |
-| Daily or weekly rotation | Custom cycles exposed to users |
+| Several layers and time windows (requirement B2, EXC-303) since M1b; one layer in M1a | Rotations of hours, or with more than one handover per day |
+| Daily or weekly rotation, and since M1b every few days or weeks | |
 | Handover time in local time, with an IANA time zone | Shift swaps (requirement B3, M1c) |
 | Overrides (requirement B3, "override") | iCal export (requirement B9) |
 
@@ -20,7 +20,9 @@ The schedule algorithm and the shift log are the subject of [ADR-0013](../adr/00
 | Term | Meaning |
 | --- | --- |
 | Schedule | A named rule that answers "who is on call at instant T". It stores rules, not individual shifts |
-| Rotation | The single layer of the schedule: an ordered list of participants and a handover rule |
+| Rotation | An ordered list of participants and a handover rule. Also: the lowest layer of a schedule |
+| Layer | A rotation in a schedule. A layer comes before the ones below it |
+| Time window | A local time of the day in which a layer is in force |
 | Handover | The moment the shift passes from one participant to the next |
 | Shift | The half-open interval from one handover to the next: the start is included, the end is not |
 | Override | A one-off interval during which a named person is on call in place of the rotation |
@@ -39,12 +41,15 @@ A schedule has the fields below. The API uses the same names. The YAML form is i
 | `rotation.handover_weekday` | `monday` to `sunday`. Required for `weekly`, forbidden for `daily` | Proposed |
 | `rotation.start_date` | Local date of the first handover. For `weekly` it must fall on `handover_weekday` | Proposed |
 | `rotation.participants` | Ordered list of users, at least 1. A user may appear more than once | Proposed |
+| `rotation.interval` | Whole number from 1 to 100: a handover every so many days or weeks. The default is 1 | B2 ("custom cycle"); the limit is Proposed |
+| `rotation.time_windows` | 1 to 50 [windows](#layers-and-time-windows). Left out: the rotation is in force all the time | B2, EXC-303; the form is Proposed |
+| `upper_layers` | Up to 9 more rotations, each with the fields of `rotation`. The last one is the highest | B2, EXC-303; the form is Proposed |
 
-The calculator of EXC-177 implements DAILY, WEEKLY, INTERVAL and BYDAY. Proposed mapping: `daily` is DAILY with interval 1, and `weekly` is WEEKLY with interval 1 and BYDAY set to `handover_weekday`. Other intervals are not exposed in M1a. Proposed for WEEKLY with an interval above 1: weeks start on Monday, as in RFC 5545, and are counted from the week of `start_date`. With DAILY, BYDAY skips the other days, but they still count for the interval. `start_date` must itself be a handover. The calculator accepts intervals from 1 to 1000.
+The calculator of EXC-177 implements DAILY, WEEKLY, INTERVAL and BYDAY. Proposed mapping: `daily` is DAILY and `weekly` is WEEKLY with BYDAY set to `handover_weekday`, both with INTERVAL set to `interval`. Proposed for WEEKLY with an interval above 1: weeks start on Monday, as in RFC 5545, and are counted from the week of `start_date`. With DAILY, BYDAY skips the other days, but they still count for the interval. `start_date` must itself be a handover. The calculator accepts intervals from 1 to 1000.
 
 ## How shifts are computed
 
-1. Handover number `k` (starting at 0) has the nominal local date `start_date + k days` for `daily`, or `start_date + 7k days` for `weekly`. The date arithmetic is on the calendar, not on elapsed hours.
+1. Handover number `k` (starting at 0) has the nominal local date `start_date + k days` for `daily`, or `start_date + 7k days` for `weekly`. With an `interval` above 1, it is that many times as far away. The date arithmetic is on the calendar, not on elapsed hours.
 2. The nominal local time of handover `k` is that date at `handover_time`.
 3. The nominal local time is turned into an instant in `time_zone`, using the three rules below.
 4. Shift `k` runs from the instant of handover `k` (included) to the instant of handover `k + 1` (excluded).
@@ -52,6 +57,26 @@ The calculator of EXC-177 implements DAILY, WEEKLY, INTERVAL and BYDAY. Proposed
 6. Before the instant of handover 0, the rotation has nobody on call.
 
 Because step 1 works on calendar dates, a daily shift is 24 hours long on most days, shorter on a day that loses time and longer on a day that gains time. The calculator never keeps a shift at a fixed 24 hours by moving the local handover time.
+
+## Layers and time windows
+
+Requirement B2 asks for several layers, of which an upper one overrides the ones below, and for layers that are restricted to a time window. EXC-303 implements this. The details in this section are Proposed.
+
+A window has these fields:
+
+| Field | Rule |
+| --- | --- |
+| `start_time`, `end_time` | Local times `HH:MM`. The window ends at the next `end_time`: on the same day if that is later than `start_time`, otherwise on the day after. Two equal times stand for 24 hours |
+| `weekdays` | The days on which the window begins, `monday` to `sunday`. Every day, if left out |
+
+1. A layer is in force at instant T if handover 0 of its rotation is over and T is inside one of its windows, or it has none.
+2. The highest layer that is in force decides who is on call. If no layer is in force, nobody is on call: this is a gap.
+3. Windows change who is on call, not whose turn it is. The handovers of a layer happen outside of its windows too, so a daily rotation that is limited to weekdays also hands over on Saturday and Sunday.
+4. The two ends of a window are local times and become instants by the three rules below, each on its own date. A window that begins or ends in a skipped interval begins or ends at the clock change, and one that lies inside of it is empty on that day. A repeated interval does not open or close a window for a second time.
+5. Windows of one layer that touch or overlap count as one. A window from Friday 18:00 to Monday 08:00 is written as three: Friday from 18:00 to 00:00, Saturday and Sunday from 00:00 to 00:00, and Monday from 00:00 to 08:00.
+6. A shift ends where a window ends or a higher layer comes into force, and the shift log has a row for each part.
+
+The samples 4, 7, 8 and 9 in `internal/schedule/scheduletest/testdata` were worked out by hand: layers of which one begins later, layers for office hours, a window that ends in a skipped interval, two windows that meet in a repeated one, a gap, and an override above layers. The calculator, the minute-by-minute oracle and the API agree with them. The oracle also agrees on random schedules, a third of whose layers have windows.
 
 ## The three rules
 
@@ -77,7 +102,7 @@ Consequences of the rules:
 | Content | One schedule, one user, a start instant and an end instant | B3, EXC-178 |
 | Interval | Half-open: start included, end excluded. The end must be after the start | Proposed |
 | Time format | Start and end are instants: RFC 3339 with an offset, stored in UTC. A value with no offset is rejected. The three rules therefore never apply to an override | Proposed; "instants are stored in UTC" is D11 |
-| Effect | During the interval the override's user is on call for the schedule and the rotation's participant is not | B3 |
+| Effect | During the interval the override's user is on call for the schedule and nobody of any layer is | B3 |
 | When it takes effect | Immediately: the next "who is on call" computation uses it. No shift data is regenerated | EXC-178 |
 | Pages already sent | Not recalled. An escalation step computes who is on call when the step comes due, so the next step sees the override | [System analysis](../../system-analysis.md), alert to page flow, step 8 |
 | Overlap | An override that overlaps another override of the same schedule is rejected | Proposed |
@@ -90,7 +115,7 @@ Consequences of the rules:
 For a schedule and an instant T:
 
 1. If an override contains T, the answer is the override's user.
-2. Otherwise, if T is at or after handover 0, the answer is the participant of the shift that contains T.
+2. Otherwise, the answer is the participant whose shift contains T in the highest layer that is in force at T.
 3. Otherwise nobody is on call.
 
 The API answers for any instant in the next 90 days: `GET /v1/schedules/{schedule_id}/on_call` (EXC-178). The answer also warns about people with a shift in the next 24 hours who have no verified paging channel. For an instant in the past, back to the creation of the schedule, it reads the shift log (EXC-180). When an escalation step targets a schedule that has nobody on call, the step is skipped at once (requirement B2 in [requirements and differentiators](../../requirements-and-differentiators.md)); the full behaviour is in the [escalation decision table](escalation-decision-table.md).

@@ -3,6 +3,7 @@
 package httpapi_test
 
 import (
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -29,9 +30,13 @@ func (r roster) daily() apiclient.Rotation {
 	return apiclient.Rotation{Type: "daily", HandoverTime: "09:00", StartDate: "2027-01-04", Participants: []uuid.UUID{r.ann, r.bob}}
 }
 
-func (r roster) schedule(t *testing.T, name, zone string, rotation apiclient.Rotation) apiclient.Schedule {
+func (r roster) schedule(t *testing.T, name, zone string, rotation apiclient.Rotation, upper ...apiclient.Rotation) apiclient.Schedule {
 	t.Helper()
-	got := must(r.CreateScheduleWithResponse(t.Context(), nil, apiclient.ScheduleCreate{TeamId: r.team, Name: name, TimeZone: zone, Rotation: rotation}))
+	body := apiclient.ScheduleCreate{TeamId: r.team, Name: name, TimeZone: zone, Rotation: rotation}
+	if len(upper) > 0 {
+		body.UpperLayers = &upper
+	}
+	got := must(r.CreateScheduleWithResponse(t.Context(), nil, body))
 	if got.JSON201 == nil {
 		t.Fatalf("create the schedule %s: %d %s", name, got.StatusCode(), got.Body)
 	}
@@ -83,6 +88,53 @@ func TestScheduleFromCreationToDeletion(t *testing.T) {
 	wantCode(t, "second delete", must(r.DeleteScheduleWithResponse(ctx, s.Id)).ApplicationproblemJSON404, "not_found")
 }
 
+func TestScheduleWithLayers(t *testing.T) {
+	t.Parallel()
+	r := newRoster(t, newFixture(t))
+	ctx := t.Context()
+	office := apiclient.Rotation{
+		Type: "weekly", HandoverTime: "00:00", HandoverWeekday: ptr(apiclient.Monday), StartDate: "2027-01-04", Interval: ptr(int32(2)), Participants: []uuid.UUID{r.bob},
+		TimeWindows: &[]apiclient.TimeWindow{
+			{Weekdays: &[]string{"monday", "friday"}, StartTime: "08:00", EndTime: "18:30"}, {StartTime: "23:00", EndTime: "01:00"},
+		},
+	}
+	night := r.daily()
+	night.TimeWindows = &[]apiclient.TimeWindow{{StartTime: "00:00", EndTime: "00:00"}}
+	r.schedule(t, "Another", "UTC", r.daily(), night)
+	s := r.schedule(t, "Primary", "UTC", r.daily(), office, night)
+	same(t, "created", []any{s.Rotation, s.UpperLayers}, []any{r.daily(), &[]apiclient.Rotation{office, night}})
+	r.schedule(t, "Third", "UTC", r.daily())
+	same(t, "get", must(r.GetScheduleWithResponse(ctx, s.Id)).JSON200, &s)
+
+	var layers []int
+	params := apiclient.ListSchedulesParams{Limit: ptr(int32(1))}
+	for {
+		page := must(r.ListSchedulesWithResponse(ctx, &params)).JSON200
+		n := 0
+		if upper := page.Items[0].UpperLayers; upper != nil {
+			n = len(*upper)
+		}
+		layers = append(layers, n)
+		if params.Cursor = page.NextCursor; params.Cursor == nil {
+			break
+		}
+	}
+	slices.Sort(layers)
+	same(t, "layers of a list with one schedule on each page", layers, []int{0, 1, 2})
+
+	update := func(u apiclient.ScheduleUpdate) apiclient.Schedule {
+		t.Helper()
+		got := must(r.UpdateScheduleWithResponse(ctx, s.Id, nil, u))
+		if got.JSON200 == nil {
+			t.Fatalf("update: %d %s", got.StatusCode(), got.Body)
+		}
+		return *got.JSON200
+	}
+	same(t, "a new name keeps the layers", update(apiclient.ScheduleUpdate{Name: ptr("Main")}).UpperLayers, s.UpperLayers)
+	same(t, "one layer less", update(apiclient.ScheduleUpdate{UpperLayers: &[]apiclient.Rotation{night}}).UpperLayers, &[]apiclient.Rotation{night})
+	same(t, "no upper layers", update(apiclient.ScheduleUpdate{UpperLayers: &[]apiclient.Rotation{}}).UpperLayers, (*[]apiclient.Rotation)(nil))
+}
+
 func TestInvalidSchedules(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -112,6 +164,26 @@ func TestInvalidSchedules(t *testing.T) {
 		}, "/rotation/start_date"},
 		{"101 participants", func(s *apiclient.ScheduleCreate) { s.Rotation.Participants = many }, "/rotation/participants"},
 		{"a participant that does not exist", func(s *apiclient.ScheduleCreate) { s.Rotation.Participants[1] = uuid.New() }, "/rotation/participants"},
+		{"the interval 0", func(s *apiclient.ScheduleCreate) { s.Rotation.Interval = ptr(int32(0)) }, "/rotation/interval"},
+		{"the interval 101", func(s *apiclient.ScheduleCreate) { s.Rotation.Interval = ptr(int32(101)) }, "/rotation/interval"},
+		{"an empty list of windows", func(s *apiclient.ScheduleCreate) { s.Rotation.TimeWindows = &[]apiclient.TimeWindow{} }, "/rotation/time_windows"},
+		{"51 windows", func(s *apiclient.ScheduleCreate) {
+			s.Rotation.TimeWindows = ptr(slices.Repeat([]apiclient.TimeWindow{{StartTime: "09:00", EndTime: "17:00"}}, 51))
+		}, "/rotation/time_windows"},
+		{"windows with wrong times and days", func(s *apiclient.ScheduleCreate) {
+			s.Rotation.TimeWindows = &[]apiclient.TimeWindow{{StartTime: "9:00", EndTime: "24:00"}, {StartTime: "09:00", EndTime: "17:00", Weekdays: &[]string{"monday", "Tuesday", "monday"}}, {StartTime: "09:00", EndTime: "17:00", Weekdays: &[]string{}}}
+		}, "/rotation/time_windows/0/end_time /rotation/time_windows/0/start_time /rotation/time_windows/1/weekdays/1 /rotation/time_windows/1/weekdays/2 /rotation/time_windows/2/weekdays"},
+		{"10 upper layers", func(s *apiclient.ScheduleCreate) {
+			s.UpperLayers = ptr(slices.Repeat([]apiclient.Rotation{r.daily()}, 10))
+		}, "/upper_layers"},
+		{"a mistake in an upper layer", func(s *apiclient.ScheduleCreate) {
+			s.UpperLayers = &[]apiclient.Rotation{r.daily(), {Type: "daily", HandoverTime: "9", StartDate: "2027-01-04", Participants: []uuid.UUID{r.ann}}}
+		}, "/upper_layers/1/handover_time"},
+		{"a person of an upper layer who does not exist", func(s *apiclient.ScheduleCreate) {
+			unknown := r.daily()
+			unknown.Participants = []uuid.UUID{uuid.New()}
+			s.UpperLayers = &[]apiclient.Rotation{r.daily(), unknown}
+		}, "/upper_layers/1/participants"},
 	} {
 		body := apiclient.ScheduleCreate{TeamId: r.team, Name: "Primary", TimeZone: "UTC", Rotation: r.daily()}
 		tt.change(&body)

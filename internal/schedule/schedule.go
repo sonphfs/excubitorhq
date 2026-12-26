@@ -14,7 +14,8 @@ import (
 )
 
 // Schedule answers "who is on call at this instant". An override comes
-// first. Then the last layer whose rotation has begun decides.
+// first. Then the last layer decides whose rotation has begun and which is
+// not outside its windows.
 type Schedule struct {
 	TimeZone  string     `json:"time_zone"` // IANA name; all rules are local to it
 	Layers    []Layer    `json:"layers"`
@@ -48,6 +49,17 @@ type Layer struct {
 	StartsOn     Date           `json:"starts_on"`
 	HandoverTime TimeOfDay      `json:"handover_time"`
 	Participants []string       `json:"participants"`
+	Windows      []Window       `json:"windows,omitempty"` // none for all the time
+}
+
+// Window is a time of the day in which a layer is in force. It begins at
+// Start on the weekdays of ByDay, or on every day if that is empty. It ends
+// at the next End, which is on the day after unless End is later than Start.
+// Handovers happen outside of the windows too.
+type Window struct {
+	ByDay []time.Weekday `json:"by_day,omitempty"` // 0 is Sunday
+	Start TimeOfDay      `json:"start"`
+	End   TimeOfDay      `json:"end"`
 }
 
 // Override puts one person on call from Start up to, but not including, End.
@@ -166,22 +178,38 @@ func (l Layer) problems() (found []string) {
 	if l.Interval < 1 || l.Interval > maxInterval {
 		found = append(found, fmt.Sprintf("has the interval %d, want 1 to %d", l.Interval, maxInterval))
 	}
-	for _, day := range l.ByDay {
-		if day < time.Sunday || day > time.Saturday {
-			found = append(found, fmt.Sprintf("has the unknown weekday %d", day))
-		}
-	}
+	found = append(found, unknownDays(l.ByDay)...)
 	var date Date
 	if err := date.UnmarshalText([]byte(l.StartsOn.String())); err != nil {
 		found = append(found, "starts on a day that does not exist")
 	} else if len(l.ByDay) > 0 && !slices.Contains(l.ByDay, l.StartsOn.Weekday()) {
 		found = append(found, "starts on a weekday without a handover")
 	}
-	if t := l.HandoverTime; t.Hour < 0 || t.Hour > 23 || t.Minute < 0 || t.Minute > 59 {
+	if !l.HandoverTime.exists() {
 		found = append(found, "has a handover time that does not exist")
+	}
+	for _, w := range l.Windows {
+		found = append(found, unknownDays(w.ByDay)...)
+		if !w.Start.exists() || !w.End.exists() {
+			found = append(found, "has a window with a time that does not exist")
+		}
 	}
 	if len(l.Participants) == 0 || slices.Contains(l.Participants, "") {
 		found = append(found, "needs participants, and none without a name")
 	}
 	return found
+}
+
+func unknownDays(days []time.Weekday) []string {
+	var found []string
+	for _, day := range days {
+		if day < time.Sunday || day > time.Saturday {
+			found = append(found, fmt.Sprintf("has the unknown weekday %d", day))
+		}
+	}
+	return found
+}
+
+func (t TimeOfDay) exists() bool {
+	return t.Hour >= 0 && t.Hour <= 23 && t.Minute >= 0 && t.Minute <= 59
 }

@@ -42,23 +42,24 @@ DELETE FROM schedule WHERE organization_id = @organization_id AND id = @id;
 DELETE FROM schedule_layer WHERE organization_id = @organization_id AND schedule_id = @schedule_id;
 
 -- name: InsertScheduleLayer :exec
-INSERT INTO schedule_layer (organization_id, schedule_id, position, frequency, start_date, handover_time)
-VALUES (@organization_id, @schedule_id, 0, @frequency, @start_date, @handover_time);
+INSERT INTO schedule_layer (organization_id, schedule_id, position, frequency, interval_count, start_date, handover_time, windows)
+VALUES (@organization_id, @schedule_id, @position, @frequency, @interval_count, @start_date, @handover_time, @windows);
 
 -- name: InsertScheduleParticipant :exec
 INSERT INTO schedule_participant (organization_id, schedule_id, layer_position, position, user_id)
-VALUES (@organization_id, @schedule_id, 0, @position, @user_id);
+VALUES (@organization_id, @schedule_id, @layer_position, @position, @user_id);
 
--- One statement reads the schedule with its rotation, so it never sees half
--- of a change.
--- name: GetSchedule :one
+-- One statement reads the schedule with its layers, one in each row, so it
+-- never sees half of a change.
+-- name: GetSchedule :many
 SELECT sqlc.embed(s), sqlc.embed(l), array_agg(p.user_id::text ORDER BY p.position)::text[] AS participants
 FROM schedule AS s
 JOIN schedule_layer AS l ON l.organization_id = s.organization_id AND l.schedule_id = s.id
 JOIN schedule_participant AS p
     ON p.organization_id = l.organization_id AND p.schedule_id = l.schedule_id AND p.layer_position = l.position
 WHERE s.organization_id = @organization_id AND s.id = @id
-GROUP BY s.organization_id, s.id, l.organization_id, l.schedule_id, l.position;
+GROUP BY s.organization_id, s.id, l.organization_id, l.schedule_id, l.position
+ORDER BY l.position;
 
 -- name: ListSchedules :many
 SELECT sqlc.embed(s), sqlc.embed(l), array_agg(p.user_id::text ORDER BY p.position)::text[] AS participants
@@ -66,10 +67,14 @@ FROM schedule AS s
 JOIN schedule_layer AS l ON l.organization_id = s.organization_id AND l.schedule_id = s.id
 JOIN schedule_participant AS p
     ON p.organization_id = l.organization_id AND p.schedule_id = l.schedule_id AND p.layer_position = l.position
-WHERE s.organization_id = @organization_id AND s.id::text > @after_id::text
+WHERE s.organization_id = @organization_id AND s.id IN (
+    SELECT page.id FROM schedule AS page
+    WHERE page.organization_id = @organization_id AND page.id::text > @after_id::text
+    ORDER BY page.id::text
+    LIMIT @max_rows
+)
 GROUP BY s.organization_id, s.id, l.organization_id, l.schedule_id, l.position
-ORDER BY s.id::text
-LIMIT @max_rows;
+ORDER BY s.id::text, l.position;
 
 -- name: InsertOverride :one
 INSERT INTO schedule_override (organization_id, id, schedule_id, user_id, starts_at, ends_at, created_at)

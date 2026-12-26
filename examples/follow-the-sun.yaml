@@ -1,0 +1,98 @@
+# SPDX-License-Identifier: Apache-2.0
+# Example configuration: two offices that cover the working days of each
+# other, and a weekly rotation for the rest of the time. All values are
+# placeholders.
+version: 1
+
+users:
+  - email: user-1@example.com
+    name: User One
+    role: admin
+    time_zone: Asia/Ho_Chi_Minh
+  - email: user-2@example.com
+    name: User Two
+    role: user
+    time_zone: Asia/Ho_Chi_Minh
+  - email: user-3@example.com
+    name: User Three
+    role: user
+    time_zone: Europe/Berlin
+  - email: user-4@example.com
+    name: User Four
+    role: user
+    time_zone: Europe/Berlin
+
+teams:
+  - name: Platform
+    members:
+      - user: user-1@example.com
+        role: manager
+      - user: user-2@example.com
+        role: member
+      - user: user-3@example.com
+        role: member
+      - user: user-4@example.com
+        role: member
+
+schedules:
+  - name: Around the clock
+    team: Platform
+    time_zone: Europe/Berlin
+    # Nights and weekends: one week each, from Monday 08:00.
+    rotation:
+      type: weekly
+      handover_weekday: monday
+      handover_time: "08:00"
+      start_date: "2026-01-05"
+      participants:
+        - user-1@example.com
+        - user-3@example.com
+        - user-2@example.com
+        - user-4@example.com
+    upper_layers:
+      # The morning in Ho Chi Minh City, in turns of two weeks.
+      - type: weekly
+        interval: 2
+        handover_weekday: monday
+        handover_time: "00:00"
+        start_date: "2026-01-05"
+        participants:
+          - user-1@example.com
+          - user-2@example.com
+        time_windows:
+          - weekdays: [monday, tuesday, wednesday, thursday, friday]
+            start_time: "03:00"
+            end_time: "09:00"
+      # The working day in Berlin, a new person every day.
+      - type: daily
+        handover_time: "09:00"
+        start_date: "2026-01-05"
+        participants:
+          - user-3@example.com
+          - user-4@example.com
+        time_windows:
+          - weekdays: [monday, tuesday, wednesday, thursday, friday]
+            start_time: "09:00"
+            end_time: "18:00"
+
+escalation_policies:
+  - name: Platform policy
+    team: Platform
+    repeat_count: 2
+    steps:
+      - wait_minutes: 5
+        target:
+          schedule: Around the clock
+      - wait_minutes: 10
+        target:
+          team: Platform
+
+services:
+  - name: Cluster
+    team: Platform
+
+integrations:
+  - name: Prometheus
+    service: Cluster
+    escalation_policy: Platform policy
+    source_type: alertmanager

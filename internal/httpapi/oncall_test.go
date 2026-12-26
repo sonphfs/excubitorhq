@@ -112,6 +112,8 @@ func TestWarningsAboutPeopleWhoCannotBePaged(t *testing.T) {
 	same(t, "only people with a shift count, each once", warned(), []uuid.UUID{r.ann})
 }
 
+var weekdays = []string{"sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"}
+
 // The worked examples of the documents, asked through the API (EXC-179): it
 // must name the right person at the first and the last instant of every shift.
 func TestOnCallAgreesWithTheTables(t *testing.T) {
@@ -119,14 +121,14 @@ func TestOnCallAgreesWithTheTables(t *testing.T) {
 	f := newFixture(t)
 	r := newRoster(t, f)
 	asked := 0
+	const samples = 8 // several of them with layers and time windows (EXC-303)
 	scheduletest.CheckTables(t, func(s schedule.Schedule, from, to time.Time) []schedule.Shift {
 		shifts, err := schedule.Shifts(s, from, to)
 		if err != nil {
 			t.Fatal(err)
 		}
-		l := s.Layers[0]
-		if len(s.Layers) > 1 || l.Interval > 1 || len(l.ByDay) > 0 {
-			return shifts // the API cannot express it yet
+		if slices.ContainsFunc(s.Layers, func(l schedule.Layer) bool { return len(l.ByDay) > 0 }) {
+			return shifts // the API has no handovers on several weekdays
 		}
 		asked++
 
@@ -141,14 +143,35 @@ func TestOnCallAgreesWithTheTables(t *testing.T) {
 		past := *f
 		past.url = f.serve(clock.NewFake(from))
 		api := roster{ClientWithResponses: past.client(t, "ann"), team: r.team}
-		rotation := apiclient.Rotation{Type: apiclient.RotationType(l.Frequency), HandoverTime: l.HandoverTime.String(), StartDate: l.StartsOn.String()}
-		if l.Frequency == schedule.Weekly {
-			rotation.HandoverWeekday = ptr([]apiclient.RotationHandoverWeekday{"sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"}[l.StartsOn.Weekday()])
+		var layers []apiclient.Rotation
+		for _, l := range s.Layers {
+			rotation := apiclient.Rotation{
+				Type: apiclient.RotationType(l.Frequency), HandoverTime: l.HandoverTime.String(), StartDate: l.StartsOn.String(), Interval: ptr(int32(l.Interval)), //nolint:gosec // small
+			}
+			if l.Frequency == schedule.Weekly {
+				rotation.HandoverWeekday = ptr(apiclient.RotationHandoverWeekday(weekdays[l.StartsOn.Weekday()]))
+			}
+			for _, name := range l.Participants {
+				rotation.Participants = append(rotation.Participants, user(name))
+			}
+			var windows []apiclient.TimeWindow
+			for _, w := range l.Windows {
+				window := apiclient.TimeWindow{StartTime: w.Start.String(), EndTime: w.End.String()}
+				var days []string
+				for _, day := range w.ByDay {
+					days = append(days, weekdays[day])
+				}
+				if len(days) > 0 {
+					window.Weekdays = &days
+				}
+				windows = append(windows, window)
+			}
+			if len(windows) > 0 {
+				rotation.TimeWindows = &windows
+			}
+			layers = append(layers, rotation)
 		}
-		for _, name := range l.Participants {
-			rotation.Participants = append(rotation.Participants, user(name))
-		}
-		id := api.schedule(t, uuid.NewString(), s.TimeZone, rotation).Id
+		id := api.schedule(t, uuid.NewString(), s.TimeZone, layers[0], layers[1:]...).Id
 		for _, o := range s.Overrides {
 			if got := api.override(t, id, user(o.Participant), o.Start, o.End); got.JSON201 == nil {
 				t.Fatalf("create an override: %d %s", got.StatusCode(), got.Body)
@@ -166,7 +189,8 @@ func TestOnCallAgreesWithTheTables(t *testing.T) {
 		}
 		return shifts
 	})
-	if asked < 47 {
-		t.Errorf("the API answered for %d examples, want at least 47", asked)
+	// Rows 1 to 20 but 19, D01 to D47 but D34 and D35, and the samples.
+	if asked != 19+45+samples {
+		t.Errorf("the API answered for %d examples, want %d", asked, 19+45+samples)
 	}
 }

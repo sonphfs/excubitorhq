@@ -99,7 +99,35 @@ func layer(r *rand.Rand, center, from time.Time) schedule.Layer {
 	for range 1 + r.IntN(4) {
 		l.Participants = append(l.Participants, name(r))
 	}
+	if r.IntN(3) == 0 {
+		for range 1 + r.IntN(3) {
+			l.Windows = append(l.Windows, window(r, l.HandoverTime))
+		}
+	}
 	return l
+}
+
+// window returns a window that often begins or ends close to the handover,
+// and so close to the clock change that this is close to. One in eight has no
+// end, which stands for 24 hours.
+func window(r *rand.Rand, handover schedule.TimeOfDay) schedule.Window {
+	near := func() schedule.TimeOfDay {
+		if r.IntN(2) == 0 {
+			return schedule.TimeOfDay{Hour: r.IntN(24), Minute: pick(r, []int{0, 0, 30, r.IntN(60)})}
+		}
+		minute := (handover.Hour*60 + handover.Minute + (r.IntN(9)-4)*15 + 24*60) % (24 * 60)
+		return schedule.TimeOfDay{Hour: minute / 60, Minute: minute % 60}
+	}
+	w := schedule.Window{Start: near(), End: near()}
+	if r.IntN(8) == 0 {
+		w.End = w.Start
+	}
+	for day := time.Sunday; day <= time.Saturday; day++ {
+		if r.IntN(3) == 0 {
+			w.ByDay = append(w.ByDay, day)
+		}
+	}
+	return w
 }
 
 // wall returns what a clock in the zone shows, as if that were UTC. Adding to
@@ -149,6 +177,15 @@ func smaller(c Case, fails func(Case) bool) (Case, bool) {
 		}
 		if l.Interval > 1 {
 			add(func(n *Case) { n.Schedule.Layers[i].Interval = 1 })
+		}
+		for w := range l.Windows {
+			add(func(n *Case) { n.Schedule.Layers[i].Windows = slices.Delete(slices.Clone(l.Windows), w, w+1) })
+			if len(l.Windows[w].ByDay) > 0 {
+				add(func(n *Case) {
+					n.Schedule.Layers[i].Windows = slices.Clone(l.Windows)
+					n.Schedule.Layers[i].Windows[w].ByDay = nil
+				})
+			}
 		}
 		if last := len(l.Participants) - 1; last > 0 {
 			add(func(n *Case) { n.Schedule.Layers[i].Participants = slices.Clone(l.Participants[:last]) })

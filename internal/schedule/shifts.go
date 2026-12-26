@@ -28,44 +28,112 @@ func Shifts(s Schedule, from, to time.Time) ([]Shift, error) {
 	if err != nil {
 		return nil, err
 	}
-	overrides := make([]Shift, 0, len(s.Overrides))
-	for i, o := range s.Overrides {
-		overrides = append(overrides, Shift{Participant: o.Participant, Start: o.Start.UTC(), End: o.End.UTC(), Layer: -1, Override: i})
-	}
-	slices.SortFunc(overrides, byStart)
-
+	from, to = from.UTC(), to.UTC()
 	var shifts []Shift
+	var taken []span // by overrides and the layers above, in order
 	add := func(shift Shift) {
-		shift.Start, shift.End = later(shift.Start, from.UTC()), earlier(shift.End, to.UTC())
+		shift.Start, shift.End = later(shift.Start, from), earlier(shift.End, to)
 		if shift.Start.Before(shift.End) {
 			shifts = append(shifts, shift)
 		}
 	}
-	for _, o := range overrides {
-		add(o)
+	for i, o := range s.Overrides {
+		add(Shift{Participant: o.Participant, Start: o.Start.UTC(), End: o.End.UTC(), Layer: -1, Override: i})
+		taken = append(taken, span{o.Start.UTC(), o.End.UTC()})
 	}
-	// A layer is in force from its first handover until that of a layer
-	// above it.
-	end := to
-	for i := len(s.Layers) - 1; i >= 0; i-- {
+	taken = merge(taken)
+	for i := len(s.Layers) - 1; i >= 0 && from.Before(to); i-- {
 		r := newRotation(s.Layers[i], zone)
-		for k := r.at(from); r.handover(k).Before(end); k++ {
-			shift := Shift{Participant: r.participant(k), Start: r.handover(k), Layer: i, Override: -1}
-			shiftEnd := earlier(r.handover(k+1), end)
-			for _, o := range overrides {
-				if o.End.After(shift.Start) && o.Start.Before(shiftEnd) {
-					shift.End = o.Start
-					add(shift)
-					shift.Start = o.End
-				}
+		inForce := cut(span{later(from, r.handover(0)), to}, s.Layers[i].windows(from, to, zone))
+		k := r.at(from)
+		for _, free := range without(inForce, taken) {
+			for !r.handover(k + 1).After(free.start) {
+				k++
 			}
-			shift.End = shiftEnd
-			add(shift)
+			for ; r.handover(k).Before(free.end); k++ {
+				add(Shift{
+					Participant: r.participant(k), Layer: i, Override: -1,
+					Start: later(r.handover(k), free.start), End: earlier(r.handover(k+1), free.end),
+				})
+			}
+			k-- // this shift can go on after the interruption
 		}
-		end = earlier(end, r.handover(0))
+		taken = merge(append(taken, inForce...))
 	}
-	slices.SortFunc(shifts, byStart)
+	slices.SortFunc(shifts, func(a, b Shift) int { return a.Start.Compare(b.Start) })
 	return shifts, nil
+}
+
+// span is the time from start up to, but not including, end.
+type span struct{ start, end time.Time }
+
+// windows returns when the windows of a layer are open, in order, for at
+// least the time between two instants.
+func (l Layer) windows(from, to time.Time, zone *time.Location) []span {
+	if len(l.Windows) == 0 {
+		return []span{{from, to}}
+	}
+	var open []span
+	// A window can begin on the day before, and local time differs from UTC
+	// by less than a day.
+	for date := from.Truncate(24*time.Hour).AddDate(0, 0, -2); date.Before(to.AddDate(0, 0, 1)); date = date.AddDate(0, 0, 1) {
+		for _, w := range l.Windows {
+			if len(w.ByDay) > 0 && !slices.Contains(w.ByDay, date.Weekday()) {
+				continue
+			}
+			end := date.Add(w.End.sinceMidnight())
+			if w.End.sinceMidnight() <= w.Start.sinceMidnight() {
+				end = end.AddDate(0, 0, 1)
+			}
+			open = append(open, span{instant(date.Add(w.Start.sinceMidnight()), zone), instant(end, zone)})
+		}
+	}
+	return merge(open)
+}
+
+// merge sorts spans and joins those that touch or overlap.
+func merge(spans []span) []span {
+	slices.SortFunc(spans, func(a, b span) int { return a.start.Compare(b.start) })
+	var merged []span
+	for _, s := range spans {
+		if last := len(merged) - 1; last >= 0 && !s.start.After(merged[last].end) {
+			merged[last].end = later(merged[last].end, s.end)
+		} else if s.start.Before(s.end) {
+			merged = append(merged, s)
+		}
+	}
+	return merged
+}
+
+// cut returns the parts of merged spans that are inside another one.
+func cut(inside span, spans []span) []span {
+	var parts []span
+	for _, s := range spans {
+		if s = (span{later(s.start, inside.start), earlier(s.end, inside.end)}); s.start.Before(s.end) {
+			parts = append(parts, s)
+		}
+	}
+	return parts
+}
+
+// without returns what is left of merged spans when others are taken away.
+func without(spans, taken []span) []span {
+	var left []span
+	for _, s := range spans {
+		for _, t := range taken {
+			if !t.end.After(s.start) || !t.start.Before(s.end) {
+				continue
+			}
+			if s.start.Before(t.start) {
+				left = append(left, span{s.start, t.start})
+			}
+			s.start = t.end
+		}
+		if s.start.Before(s.end) {
+			left = append(left, s)
+		}
+	}
+	return left
 }
 
 // rotation finds the handovers of a layer without walking through all of
@@ -114,7 +182,7 @@ func sinceMonday(day time.Weekday) int { return (int(day) + 6) % 7 }
 // handover returns the instant of handover number k, which is 0 or more.
 func (r rotation) handover(k int) time.Time {
 	date := r.first.AddDate(0, 0, k/len(r.days)*r.period+r.days[k%len(r.days)])
-	return instant(date.Add(time.Duration(r.layer.HandoverTime.Hour)*time.Hour+time.Duration(r.layer.HandoverTime.Minute)*time.Minute), r.zone)
+	return instant(date.Add(r.layer.HandoverTime.sinceMidnight()), r.zone)
 }
 
 func (r rotation) participant(k int) string {
@@ -162,7 +230,9 @@ func instant(local time.Time, zone *time.Location) time.Time {
 	return after
 }
 
-func byStart(a, b Shift) int { return a.Start.Compare(b.Start) }
+func (t TimeOfDay) sinceMidnight() time.Duration {
+	return time.Duration(t.Hour)*time.Hour + time.Duration(t.Minute)*time.Minute
+}
 
 func earlier(a, b time.Time) time.Time {
 	if a.Before(b) {
