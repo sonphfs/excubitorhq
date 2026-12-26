@@ -35,15 +35,27 @@ func newStore(t *testing.T) *store.Store {
 
 // record keeps the texts of all messages that any reader has handled.
 type record struct {
-	mu    sync.Mutex
-	texts []string
+	mu     sync.Mutex
+	texts  []string
+	stored int // how many of them are committed
 }
 
 func (r *record) handle(_ context.Context, _ *store.Store, u telegram.Update) (func(context.Context) error, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.texts = append(r.texts, u.Message.Text)
-	return nil, nil
+	return func(context.Context) error {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.stored++
+		return nil
+	}, nil
+}
+
+func (r *record) committed() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.stored
 }
 
 func (r *record) all() []string {
@@ -80,13 +92,15 @@ func TestTwoReadersHandleEachUpdateOnce(t *testing.T) {
 			stop()
 		}
 	}()
+	// A reader that is stopped before the commit leaves the update to the
+	// other one, which rightly handles it again. So wait for the commit.
 	wait := func(count int) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 		defer cancel()
-		for len(got.all()) < count {
+		for got.committed() < count {
 			if system.Sleep(ctx, 5*time.Millisecond) != nil {
-				t.Fatalf("%d messages arrived, want %d", len(got.all()), count)
+				t.Fatalf("%d messages are handled, want %d", got.committed(), count)
 			}
 		}
 	}
