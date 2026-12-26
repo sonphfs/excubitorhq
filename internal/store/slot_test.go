@@ -3,6 +3,7 @@
 package store_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -257,5 +258,61 @@ func TestTheSecondForASlot(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// EXC-358: a page does not wait for other messages, whether they go to the
+// same chat or to others.
+func TestPagesGoFirst(t *testing.T) {
+	t.Parallel()
+	o := newOffice(t, 0, "dan")
+	messages := []string{"dan notice"}
+	for i := range 12 {
+		messages = append(messages, fmt.Sprintf("chat%d notice", i))
+	}
+	exec(t, o.pool, "UPDATE integration SET escalation_policy_id = NULL")
+	queue(t, o.Store, messages...)
+	exec(t, o.pool, "UPDATE integration SET escalation_policy_id = $1", o.policy.ID)
+	o.receive(t, 0, "a firing")
+	first := claim(t, o.Store, start)
+	if len(first) != 10 {
+		t.Fatalf("claimed %d messages, want a full batch", len(first))
+	}
+	var page store.Notification
+	for _, n := range first {
+		if n.IsPage {
+			page = n
+		}
+	}
+	if page.Recipient != "dan" {
+		t.Fatalf("claimed %q, want the page among them", texts(first))
+	}
+	if _, err := o.MarkSent(t.Context(), org, page, start, "1"); err != nil {
+		t.Fatal(err)
+	}
+	release(t, o.Store, start, store.Release{}, first...)
+	if rest := texts(claim(t, o.Store, start)); !strings.Contains(rest, "dan notice") {
+		t.Errorf("claimed %q after the page, want the notice too", rest)
+	}
+}
+
+// EXC-358: a storm fills the outbox before PostgreSQL has counted its rows
+// again. The next message must still be found at once.
+func TestAClaimAtTheStartOfAStorm(t *testing.T) {
+	t.Parallel()
+	s, pool := setup(t)
+	exec(t, pool, "ALTER TABLE notification SET (autovacuum_enabled = false)")
+	queue(t, s, "a 1")
+	exec(t, pool, "ANALYZE notification")
+	exec(t, pool, `INSERT INTO notification (organization_id, id, alert_event_id, alert_event_received_at, channel, recipient, message, next_attempt_at, created_at)
+		SELECT o.id, gen_random_uuid(), -n, $1, 'telegram', 'a', 'Storm', $1, $1 FROM organization AS o, generate_series(1, 30000) AS n`, start)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	got, err := s.ClaimNotifications(ctx, org, "telegram", start, time.Minute, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if texts(got) != "a 1" {
+		t.Errorf("claimed %q, want the oldest message", texts(got))
 	}
 }

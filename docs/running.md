@@ -310,7 +310,7 @@ curl -i http://localhost:8080/v1/ingest/generic \
 - `/v1/ingest/alertmanager` and `/v1/ingest/grafana` take the webhooks of Alertmanager and Grafana. One webhook is one alert: a notification group of the tool, which fires as long as one of its members does. Set `EXCUBITOR_INGEST_SOURCE_TYPE` to `alertmanager` or `grafana`, on every replica the same: the token decides how a payload is read, not the path. To read another format as well, create an integration through the REST API. It gets a token of its own.
 - A source that cannot send a header can put the token at the end of the URL: `/v1/ingest/generic/<token>`. Prefer the header, because a proxy can write URLs to its log.
 - A failed send is repeated after 2 seconds, then after longer waits of up to 5 minutes, or as long as Telegram asks. A page waits 15 seconds at most, and it is given up when it has reached the person on another account. If Telegram answers 400 or 403 (no such chat, bot blocked), the server gives up on that message and logs an error.
-- A chat gets one message at a time. In a storm a private chat gets one a second after the first 10, and a group one in 4 seconds after the first 5. The others wait in the database.
+- A chat gets one message at a time. In a storm a private chat gets one a second after the first 10, and a group one in 4 seconds after the first 5. The others wait in the database, and pages of an escalation go first.
 - After a crash in the middle of a send, the same message can arrive twice ([ADR-0006](adr/0006-notification-delivery-semantics-and-idempotency-key.md)).
 
 ## Limits for alert sources

@@ -17,6 +17,7 @@ It lays `m.Content` out in the markup of the provider and sends it to `m.Recipie
 | Tries again | After 2 s, then twice as long each time, up to 5 minutes, or up to 15 s for a page. Never before the time that the provider asked for |
 | Gives up a page that is covered | It has reached the person on another paging channel or account, and here 3 tries have failed or one has ended without an answer ([ADR-0006](adr/0006-notification-delivery-semantics-and-idempotency-key.md)) |
 | Keeps channels apart | Each channel has a loop of its own, so one that hangs does not hold up the others |
+| Sends pages first | A page of an escalation goes before notices and messages about alerts without a policy, in the queue of a recipient and among recipients |
 | Sends at the same time | Up to 10 messages per replica, each to another recipient, so `Send` must be safe for concurrent use |
 | Sets a limit in time | `ctx` ends 15 seconds after the send began, also for the record of the result. Give a request its own limit of 5 seconds. Email has 10, because a mail server often looks into a mail before it accepts it |
 | Sends twice in rare cases | If a replica dies after the provider took the message ([ADR-0006](adr/0006-notification-delivery-semantics-and-idempotency-key.md)) |

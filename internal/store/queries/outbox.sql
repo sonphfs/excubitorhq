@@ -14,25 +14,35 @@ WITH added AS (
 SELECT pg_notify('excubitor_outbox', '')::text AS hint FROM added;
 
 -- Takes the first message that is due for each chat whose slot the caller has
--- taken in this transaction. $2 is the present time. This must be a query of
+-- taken in this transaction. A page of an escalation goes before all others:
+-- notices, copies, and messages about alerts without a policy. $2 is the
+-- present time. This must be a query of
 -- its own: it has to see what the process did that had the slot before.
+-- The CASE keeps PostgreSQL from reading all the messages that are due once
+-- for each of them. At the start of a storm its statistics are old, and it
+-- would believe that there are none.
 -- name: ClaimNotifications :many
 WITH slot AS (
     SELECT unnest($5::text[]) AS channel, unnest($6::text[]) AS recipient
-), due AS (
-    SELECT DISTINCT ON (p.channel, p.recipient) p.id, p.status
+), first AS (
+    SELECT (
+        SELECT p.id
+        FROM notification AS p
+        WHERE p.organization_id = $1 AND p.channel = slot.channel AND p.recipient = slot.recipient
+          AND (p.status = 'pending' AND p.next_attempt_at <= $2 OR p.status = 'sending' AND p.lease_expires_at <= $2)
+        ORDER BY (p.escalation_run_id IS NOT NULL AND p.alert_group_id IS NOT NULL) DESC, p.next_attempt_at, p.id
+        LIMIT 1
+    ) AS id
     FROM slot
-    JOIN notification AS p ON p.channel = slot.channel AND p.recipient = slot.recipient
-    WHERE p.organization_id = $1
-      AND (p.status = 'pending' AND p.next_attempt_at <= $2 OR p.status = 'sending' AND p.lease_expires_at <= $2)
-    ORDER BY p.channel, p.recipient, p.next_attempt_at, p.id
+), due AS (
+    SELECT o.id, o.status FROM first JOIN notification AS o ON o.organization_id = $1 AND o.id = first.id
 )
 UPDATE notification AS n
 SET status = 'sending', attempt_count = n.attempt_count + 1,
     lease_owner = $3, lease_expires_at = $4
 FROM due
 WHERE n.organization_id = $1 AND n.id = due.id
-  AND (n.status = 'pending' AND n.next_attempt_at <= $2 OR n.status = 'sending' AND n.lease_expires_at <= $2)
+  AND CASE n.status WHEN 'pending' THEN n.next_attempt_at <= $2 WHEN 'sending' THEN n.lease_expires_at <= $2 ELSE false END
 RETURNING n.id, n.channel, n.recipient, n.message, n.attempt_count, n.alert_event_received_at, (due.status = 'sending')::boolean AS taken_over,
     (n.escalation_run_id IS NOT NULL AND n.alert_group_id IS NOT NULL)::boolean AS is_page,
     coalesce(n.alert_group_id::text, (
