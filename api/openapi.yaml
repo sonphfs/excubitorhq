@@ -57,6 +57,8 @@ tags:
     description: Whom an alert pages, in which order, and how often.
   - name: integrations
     description: The tools that send alerts, and the tokens they use.
+  - name: configuration
+    description: Users, teams, schedules, policies and integrations together, from one file.
   - name: ingest
     description: Alert ingest. Called by monitoring tools with an integration token.
 
@@ -1947,6 +1949,51 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
+  /configuration_changes:
+    post:
+      tags: [configuration]
+      operationId: applyConfiguration
+      x-permission: admin
+      summary: Create and change many objects at once
+      description: |
+        Makes the server agree with a configuration, in one transaction:
+        either everything is applied or nothing. Objects are recognized by
+        their email address, name or chat, and refer to each other by the
+        same. An object that is not in the configuration stays as it is.
+        See docs/specs/yaml-config.md.
+
+        Takes no `Idempotency-Key`: a repetition finds nothing to change,
+        and the answer can hold tokens, which the server does not store.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfigurationChange'
+      responses:
+        '200':
+          description: What was changed, or would be.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigurationResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/ContentTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
   /ingest/generic:
     post:
       tags: [ingest]
@@ -3513,6 +3560,343 @@ components:
         next_cursor:
           type: string
           description: Pass it as `cursor` to get the next page. Absent on the last page.
+
+    ConfigurationChange:
+      type: object
+      required: [configuration]
+      properties:
+        configuration:
+          $ref: '#/components/schemas/Configuration'
+        preview:
+          type: boolean
+          description: Do everything, check everything, and then undo it. The answer says what would change.
+
+    Configuration:
+      type: object
+      description: A key that is left out stands for its default. A list or an object that is left out is not touched.
+      required: [version]
+      properties:
+        version:
+          type: integer
+          description: The version of this format. Always 1.
+          format: int32
+        users:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigurationUser'
+        chat_channels:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigurationChatChannel'
+        teams:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigurationTeam'
+        schedules:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigurationSchedule'
+        escalation_policies:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigurationPolicy'
+        services:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigurationService'
+        integrations:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigurationIntegration'
+
+    ConfigurationUser:
+      type: object
+      description: Recognized by the email address.
+      required: [email, name, role, time_zone]
+      properties:
+        email:
+          type: string
+          description: Sign-in name.
+          maxLength: 254
+        name:
+          type: string
+          description: The name that other people see.
+          minLength: 1
+          maxLength: 80
+        role:
+          type: string
+          enum: [admin, user]
+        time_zone:
+          type: string
+          description: IANA name, such as Europe/Berlin, or UTC.
+
+    ConfigurationChatChannel:
+      type: object
+      description: Recognized by the chat. Others refer to it by the title.
+      required: [provider, chat_id, title]
+      properties:
+        provider:
+          type: string
+          enum: [telegram]
+        chat_id:
+          type: string
+          description: For Telegram digits, with a leading minus for a group.
+          maxLength: 20
+        title:
+          type: string
+          minLength: 1
+          maxLength: 100
+
+    ConfigurationTeam:
+      type: object
+      description: Recognized by the name.
+      required: [name, members]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        shared_chat_channel:
+          type: string
+          description: Title of the chat channel that is told when a step pages nobody.
+        members:
+          type: array
+          description: All members. Anybody else is removed from the team.
+          items:
+            $ref: '#/components/schemas/ConfigurationMember'
+
+    ConfigurationMember:
+      type: object
+      required: [user, role]
+      properties:
+        user:
+          type: string
+          description: Email address of the user.
+        role:
+          type: string
+          enum: [manager, member]
+
+    ConfigurationSchedule:
+      type: object
+      description: Recognized by the team and the name together.
+      required: [name, team, time_zone, rotation]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        team:
+          type: string
+          description: Name of the team that owns the schedule.
+        time_zone:
+          type: string
+          description: IANA name, such as Europe/Berlin, or UTC. The rotation is local to it.
+        rotation:
+          $ref: '#/components/schemas/ConfigurationRotation'
+
+    ConfigurationRotation:
+      type: object
+      description: The same as a Rotation, with email addresses.
+      required: [type, handover_time, start_date, participants]
+      properties:
+        type:
+          type: string
+          description: Daily or weekly, in lower case.
+        handover_time:
+          type: string
+          description: Local time in the form 09:30.
+        handover_weekday:
+          type: string
+          description: A day from monday to sunday. Required for weekly, not allowed for daily.
+        start_date:
+          type: string
+          description: Local date of the first handover in the form 2027-03-14.
+        participants:
+          type: array
+          description: Email addresses of 1 to 100 users, in order.
+          items:
+            type: string
+
+    ConfigurationPolicy:
+      type: object
+      description: An escalation policy. Recognized by the name.
+      required: [name, team, steps]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        team:
+          type: string
+          description: Name of the team that owns the policy.
+        repeat_count:
+          type: integer
+          description: From 0 to 5. The default is 0.
+          format: int32
+        ack_timeout_minutes:
+          type: integer
+          description: From 5 to 1440. The default is 30.
+          format: int32
+        steps:
+          type: array
+          description: 1 to 20 steps, in order.
+          items:
+            $ref: '#/components/schemas/ConfigurationStep'
+
+    ConfigurationStep:
+      type: object
+      required: [wait_minutes, target]
+      properties:
+        wait_minutes:
+          type: integer
+          description: From 1 to 60.
+          format: int32
+        target:
+          $ref: '#/components/schemas/ConfigurationTarget'
+
+    ConfigurationTarget:
+      type: object
+      description: Whom a step pages. It has exactly one member.
+      properties:
+        schedule:
+          type: string
+          description: Name of a schedule. If several teams have one of this name, that of the team of the policy.
+        user:
+          type: string
+          description: Email address of a user.
+        team:
+          type: string
+          description: Name of a team.
+        chat_channel:
+          type: string
+          description: Title of a chat channel.
+
+    ConfigurationService:
+      type: object
+      description: Recognized by the name.
+      required: [name, team]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        team:
+          type: string
+          description: Name of the team that owns the service.
+        tier:
+          type: string
+          description: How important the service is, such as tier-1.
+          maxLength: 20
+        runbook_url:
+          type: string
+          description: An https URL without a user name or password.
+          maxLength: 2000
+
+    ConfigurationIntegration:
+      type: object
+      description: Recognized by the name. A new one gets a token.
+      required: [name, service, escalation_policy, source_type]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        service:
+          type: string
+          description: Name of the service that the alerts are about.
+        escalation_policy:
+          type: string
+          description: Name of the policy that every alert follows.
+        source_type:
+          type: string
+          description: The preset that reads the payloads. It cannot be changed later.
+        mapping_expression:
+          type: string
+          description: A CEL expression that takes the place of the preset.
+          maxLength: 10000
+
+    ConfigurationResult:
+      type: object
+      required: [objects, tokens, warnings]
+      properties:
+        objects:
+          type: array
+          description: Every object of the configuration, and then the others that the server has.
+          items:
+            $ref: '#/components/schemas/ConfigurationObject'
+        tokens:
+          type: array
+          description: One for each new integration. Empty for a preview.
+          items:
+            $ref: '#/components/schemas/ConfigurationToken'
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigurationWarning'
+
+    ConfigurationObject:
+      type: object
+      required: [type, name, action, changes]
+      properties:
+        type:
+          type: string
+          enum: [user, chat_channel, team, schedule, escalation_policy, service, integration]
+        name:
+          type: string
+          description: The name, the email address of a user, the title of a chat channel, or the name of a schedule with its team in brackets.
+        action:
+          type: string
+          description: What happened to it. The value kept means that it is not in the configuration.
+          enum: [created, updated, unchanged, kept]
+        changes:
+          type: array
+          description: The fields that differ. Empty unless the object was updated.
+          items:
+            $ref: '#/components/schemas/ConfigurationFieldChange'
+
+    ConfigurationFieldChange:
+      type: object
+      required: [field, before, after]
+      properties:
+        field:
+          type: string
+          description: For example rotation.participants.
+        before:
+          type: string
+          description: In words. Empty if there was no value.
+        after:
+          type: string
+          description: In words. Empty if there is no value.
+
+    ConfigurationToken:
+      type: object
+      required: [integration_id, integration, source_type, token]
+      properties:
+        integration_id:
+          type: string
+          format: uuid
+        integration:
+          type: string
+          description: Name of the integration.
+        source_type:
+          type: string
+        token:
+          type: string
+          description: The secret that the source sends. No other answer shows it again.
+
+    ConfigurationWarning:
+      type: object
+      required: [code, pointer, detail]
+      properties:
+        code:
+          type: string
+          description: Always no_paging_channel. The configuration puts on call a person who has no verified paging channel. Email does not count.
+        pointer:
+          type: string
+          description: JSON Pointer to the first place in the request body that puts the person on call.
+        detail:
+          type: string
+          description: The warning in words.
 
     IngestPayload:
       type: object

@@ -36,7 +36,7 @@ func (s *Store) CreateLinkCode(ctx context.Context, organizationID, userID, prov
 // ErrNotFound if the code does not exist, has expired or was used before.
 func (s *Store) LinkChatAccount(ctx context.Context, organizationID, code string, account ChatAccount, now time.Time) (User, error) {
 	var u User
-	err := s.within(ctx, func(tx *Store) error {
+	err := s.InTx(ctx, func(tx *Store) error {
 		userID, err := tx.queries.TakeLinkCode(ctx, gen.TakeLinkCodeParams{
 			OrganizationID: organizationID, Provider: account.Provider, CodeHash: token.Hash(code), Present: now,
 		})

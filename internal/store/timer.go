@@ -80,7 +80,7 @@ var errNoTimer = errors.New("the timer is not pending")
 // group is locked until its end. ExecuteTimer returns false without a call
 // of do if the timer is gone, executed, or in use by somebody else.
 func (s *Store) ExecuteTimer(ctx context.Context, organizationID string, t Timer, now time.Time, do func(tx *Store) error) (bool, error) {
-	err := s.within(ctx, func(tx *Store) error {
+	err := s.InTx(ctx, func(tx *Store) error {
 		_, err := tx.queries.LockTimer(ctx, gen.LockTimerParams{OrganizationID: organizationID, ID: t.ID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errNoTimer

@@ -46,7 +46,7 @@ type IdempotentRequest struct {
 func (s *Store) Once(ctx context.Context, r IdempotentRequest, now time.Time, do func(tx *Store) ([]byte, error)) ([]byte, error) {
 	var answer []byte
 	var failed error
-	err := s.within(ctx, func(tx *Store) error {
+	err := s.InTx(ctx, func(tx *Store) error {
 		free, err := tx.queries.TryLockIdempotencyKey(ctx, gen.TryLockIdempotencyKeyParams{
 			OrganizationID: r.OrganizationID, UserID: r.UserID, Key: r.Key,
 		})

@@ -47,7 +47,7 @@ func (s *Store) ClaimChatUpdates(ctx context.Context, r ChatReader, now, expires
 // expires.
 func (s *Store) AcceptChatUpdate(ctx context.Context, r ChatReader, updateID int64, now, expires time.Time, do func(tx *Store) error) (bool, error) {
 	accepted := false
-	err := s.within(ctx, func(tx *Store) error {
+	err := s.InTx(ctx, func(tx *Store) error {
 		rows, err := tx.queries.AcceptChatUpdate(ctx, gen.AcceptChatUpdateParams{
 			OrganizationID: r.OrganizationID, Provider: r.Provider, BotID: r.BotID, Holder: r.Holder,
 			NextUpdateID: updateID + 1, LastUpdateAt: now, LeaseExpiresAt: expires,

@@ -55,3 +55,14 @@ func (q *Queries) EnsureOrganization(ctx context.Context, arg EnsureOrganization
 	_, err := q.db.Exec(ctx, ensureOrganization, arg.OrganizationID, arg.Name, arg.CreatedAt)
 	return err
 }
+
+const lockConfiguration = `-- name: LockConfiguration :exec
+SELECT pg_advisory_xact_lock(hashtextextended(concat_ws('/', 'configuration', $1::text), 0))
+`
+
+// Held until the end of the transaction, so that two configurations of an
+// organization are applied one after the other.
+func (q *Queries) LockConfiguration(ctx context.Context, organizationID string) error {
+	_, err := q.db.Exec(ctx, lockConfiguration, organizationID)
+	return err
+}

@@ -19,6 +19,16 @@ const maxChatTitle = 100
 // telegramChat is what the Bot API calls a chat.
 var telegramChat = regexp.MustCompile(`^-?[1-9][0-9]{0,18}$`)
 
+// chat checks which chat a chat channel stands for.
+func (f *fields) chat(providerPointer, provider, chatPointer, chat string) {
+	if provider != string(gen.ChatChannelProviderTelegram) {
+		f.add(providerPointer, "must be telegram")
+	}
+	if !telegramChat.MatchString(chat) {
+		f.add(chatPointer, "must have at most 19 digits, with a leading minus for a group")
+	}
+}
+
 func toChatChannel(v store.ChatChannel) gen.ChatChannel {
 	return gen.ChatChannel{
 		Id: uuid.MustParse(v.ID), Provider: gen.ChatChannelProvider(v.Provider), ExternalChatId: v.ChatID, Title: v.Title,
@@ -50,12 +60,7 @@ func (a *api) ListChatChannels(ctx context.Context, r gen.ListChatChannelsReques
 
 func (a *api) CreateChatChannel(ctx context.Context, r gen.CreateChatChannelRequestObject) (gen.CreateChatChannelResponseObject, error) {
 	var f fields
-	if r.Body.Provider != gen.ChatChannelCreateProviderTelegram {
-		f.add("/provider", "must be telegram")
-	}
-	if !telegramChat.MatchString(r.Body.ExternalChatId) {
-		f.add("/external_chat_id", "must have at most 19 digits, with a leading minus for a group")
-	}
+	f.chat("/provider", string(r.Body.Provider), "/external_chat_id", r.Body.ExternalChatId)
 	f.text("/title", r.Body.Title, maxChatTitle)
 	if err := f.problem(ctx); err != nil {
 		return nil, err

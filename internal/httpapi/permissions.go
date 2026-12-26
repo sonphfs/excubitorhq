@@ -72,6 +72,7 @@ var permissions = map[string]auth.Permission{
 	"ListUnmappableEvents":   auth.AdminOnly,
 	"GetUnmappableEvent":     auth.AdminOnly,
 	"TestMapping":            auth.SignedIn,
+	"ApplyConfiguration":     auth.AdminOnly,
 }
 
 // authorize runs before every handler and asks the policy.

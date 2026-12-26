@@ -22,7 +22,7 @@ type Identity struct {
 // does not exist yet: the server may not have run before.
 func (s *Store) CreateAdmin(ctx context.Context, organizationID string, u User, passwordHash string, now time.Time) (User, error) {
 	u.Role = "admin"
-	err := s.within(ctx, func(tx *Store) (err error) {
+	err := s.InTx(ctx, func(tx *Store) (err error) {
 		if err := tx.queries.EnsureOrganization(ctx, gen.EnsureOrganizationParams{OrganizationID: organizationID, Name: "Default", CreatedAt: now}); err != nil {
 			return err
 		}
