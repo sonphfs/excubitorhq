@@ -93,10 +93,17 @@ type NewService struct {
 
 // NewIntegration is an integration of a configuration.
 type NewIntegration struct {
-	Name             string `json:"name"`
-	Service          string `json:"service"`
+	Name             string     `json:"name"`
+	Service          string     `json:"service"`
+	EscalationPolicy string     `json:"escalation_policy"`
+	SourceType       string     `json:"source_type"`
+	Routes           []NewRoute `json:"routes,omitempty"`
+}
+
+// NewRoute gives the alerts that meet a condition another policy.
+type NewRoute struct {
+	Condition        string `json:"condition"`
 	EscalationPolicy string `json:"escalation_policy"`
-	SourceType       string `json:"source_type"`
 }
 
 // NewOverride puts one person on call in a schedule of the configuration.

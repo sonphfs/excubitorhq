@@ -57,6 +57,26 @@ func (l Layer) inForce() []span {
 
 var everyDay = []time.Weekday{time.Monday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday, time.Saturday, time.Sunday}
 
+// opens tells whether a layer without an end would be in force at any time
+// from one instant to another.
+func (l Layer) opens(from, to time.Time) bool {
+	if !to.After(from) {
+		return false
+	}
+	if to.Sub(from) >= 7*24*time.Hour {
+		return true
+	}
+	minute := func(t time.Time) int {
+		t = t.In(l.Start.Location())
+		return sinceMonday(t.Weekday())*day + t.Hour()*60 + t.Minute()
+	}
+	a, b := minute(from), minute(to)
+	if a < b {
+		return meet(l.inForce(), []span{{a, b}})
+	}
+	return meet(l.inForce(), []span{{a, week}, {0, b}})
+}
+
 func meet(a, b []span) bool {
 	return slices.ContainsFunc(a, func(s span) bool {
 		return slices.ContainsFunc(b, func(t span) bool { return s.from < t.to && t.from < s.to })
@@ -102,12 +122,14 @@ func single(layers []Layer) (all []Layer) {
 
 // successors returns the layers that take over from one that ends: at that
 // instant on the same level, or before it on a higher one, for at least the
-// same times, and with a successor of their own if they end too.
+// same times, and with a successor of their own if they end too. One on the
+// same level can also begin later, if the layer would not be in force before.
 func successors(layers []Layer, i int) (found []int) {
 	ends := layers[i]
 	for j, l := range layers {
-		inTime := l.Level == ends.Level && l.Start.Equal(ends.End) || l.Level > ends.Level && !l.Start.After(ends.End) && (l.End.IsZero() || l.End.After(ends.End))
-		if i != j && inTime && covers(l.inForce(), ends.inForce()) && (l.End.IsZero() || len(successors(layers, j)) > 0) {
+		inTime := l.Level == ends.Level && !l.Start.Before(ends.End) && !ends.opens(ends.End, l.Start) || l.Level > ends.Level && !l.Start.After(ends.End)
+		longer := l.End.IsZero() || l.End.After(ends.End)
+		if i != j && inTime && longer && covers(l.inForce(), ends.inForce()) && (l.End.IsZero() || len(successors(layers, j)) > 0) {
 			found = append(found, j)
 		}
 	}

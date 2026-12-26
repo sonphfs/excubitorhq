@@ -1,0 +1,57 @@
+Import from Grafana OnCall, captured 2026-12-26T10:28:00Z
+
+Imported                    new  changed  unchanged
+  users                       4        0          1
+  teams                       3        0          0
+  schedules                   7        0          0
+  overrides                   1        0          0
+  escalation policies         2        0          0
+  services                    3        0          0
+  integrations                3        0          0
+
+Changed by the import: 10
+~ schedule "Primary" (S1U3WGVDKK1AT): its shifts change at times in UTC and not in Europe/Berlin, as in the source, so its time zone is UTC
+~ on_call_shift "rotation" (OYKXFHXNQ9WC6): another rotation replaces it, and here nobody of it is on call after that. In the source its last person stays on call as well from 2026-12-30T10:00:00Z to 2027-01-04T09:00:00Z
+~ escalation_policy "Core default" (FGUUJJ3KVCJR5): it has steps that notify as important. People have one way of being paged here
+~ escalation_policy "Data default" (FNTLAT4K4YA6R): the first step waited 1 minutes and now pages at once
+~ integration "Backups" (C4AJK7LHR2SIT): this project does not know the type webhook. It is now generic and needs a mapping for the format of its alerts
+~ integration "Backups" (C4AJK7LHR2SIT): its templates are not imported: grouping_key, slack.title
+~ schedule "Two at once" (SM7RYPTS7NNAI): 2 people can be on call at once, so it became "Two at once" and "Two at once (2)"
+~ escalation_policy "Core default" (FGUUJJ3KVCJR5): step 3 pages 2 targets at once, which are now steps with a minute between them
+~ escalation_policy "Data default" (FNTLAT4K4YA6R): step 2 waited 0 minutes and now waits 1
+~ user: new users have the role user, whatever they were in the source: 4
+
+Not imported: 20
+- personal_notification_rules "ann" (in UNGAWPTJPS1D2): people choose here themselves how they are paged
+- shift_swap (SSR1MWYDSDKGG3K in S31NL3SVLTF46): nobody has taken it
+- schedule "From a calendar" (S8CHCYS914UND): its shifts are in a calendar elsewhere
+- route (RCJPT7LDDH9MH in C9HQNIN2HB7DY): its alerts take the next route that fits, or the default route. The condition was regex "us-(east|west)", and the escalation chain "Core default"
+- integration "Nobody listens" (CS8BMXJ2GDN85): its default route has no escalation chain, and every alert needs an escalation policy
+- webhook: there are no outgoing webhooks here: "Open a ticket"
+- user "fay" (UGUZV5JVX2EFI): it has no valid email address
+- schedule_layer (in S1U3WGVDKK1AT): rotations that are over: 1
+- schedule_override (in S1U3WGVDKK1AT): overrides that are over: 2
+- schedule_layer (in SUL3P5UB8FUWE): rotations that are over: 2
+- schedule_override (in S31NL3SVLTF46): overrides that are over: 4
+- schedule_layer "rotation" (OLTPK3XDFMYSP in SIA1K46LRBKCW): a rotation by the month cannot be imported
+- schedule "Months" (SIA1K46LRBKCW): the rotation rotation cannot be imported, and without it the wrong people would be on call
+- schedule "Empty" (SQ3BP6DTMB44P): it has no rotation that can be imported
+- escalation_step "step 5" (in FGUUJJ3KVCJR5): there are no conditions between steps here (notify_if_time_from_to), so the steps after it always run
+- escalation_step "step 6" (in FGUUJJ3KVCJR5): the user UGUZV5JVX2EFI is not imported
+- escalation_step "step 3" (in FNTLAT4K4YA6R): a step here cannot do trigger_webhook
+- escalation_step "step 1" (in FQM46Y7KK7F3W): a step here cannot do trigger_webhook
+- escalation_policy "Only a webhook" (FQM46Y7KK7F3W): it has no step that can be imported
+- integration "Machines" (CCER2BLXXI6JL): its escalation policy is not imported, and an alert needs one
+
+Webhook URLs: 3
+  integration   old                                                                       new
+  Alertmanager  https://oncall.example.com/integrations/v1/alertmanager/made-up-token-1/  https://excubitor.example.com/v1/ingest/alertmanager/TOKEN
+  Dashboards    https://oncall.example.com/integrations/v1/grafana/made-up-token-2/       https://excubitor.example.com/v1/ingest/grafana/TOKEN
+  Backups       https://oncall.example.com/integrations/v1/webhook/made-up-token-3/       https://excubitor.example.com/v1/ingest/generic/TOKEN
+
+On call without a verified paging channel: 5
+! bob (bob@example.com) is on call, but has no verified paging channel. Email does not count.
+! ann (ann@example.com) is on call, but has no verified paging channel. Email does not count.
+! cid (cid@example.com) is on call, but has no verified paging channel. Email does not count.
+! dee (dee@example.com) is on call, but has no verified paging channel. Email does not count.
+! eve (eve@example.com) is on call, but has no verified paging channel. Email does not count.

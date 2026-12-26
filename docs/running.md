@@ -131,6 +131,16 @@ excubitor import opsgenie -in export.json -ingest-url https://oncall.example.com
 - Users who are here already stay as they are. New ones get the role `user`.
 - The new webhook URLs hold tokens that are shown once. Keep the report as you keep a password.
 
+For Grafana OnCall, save its configuration to a file first. That only reads, and works as long as the old system runs:
+
+```sh
+export GRAFANA_ONCALL_TOKEN=...
+excubitor grafana-oncall capture -url https://old-oncall.example.com -out oncall.json
+excubitor import grafana-oncall -in oncall.json -dry-run
+```
+
+The file holds personal data and the secret webhook URLs of the old system. Delete it after the import.
+
 [The rules](specs/import.md) say what becomes of each object.
 
 ## Link a Telegram account

@@ -25,6 +25,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/apiclient"
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/importer"
+	"github.com/sonphfs/excubitorhq/internal/importer/grafanaoncall"
 	"github.com/sonphfs/excubitorhq/internal/importer/opsgenie/load"
 )
 
@@ -35,7 +36,8 @@ var sources = map[string]struct {
 	file string // what the user has to give
 	read func(content []byte) (importer.Model, []importer.Mistake)
 }{
-	"opsgenie": {"the neutral JSON that \"excubitor opsgenie convert\" writes", load.Model},
+	"opsgenie":       {"the neutral JSON that \"excubitor opsgenie convert\" writes", load.Model},
+	"grafana-oncall": {"the file that \"excubitor grafana-oncall capture\" writes", grafanaoncall.Model},
 }
 
 // importRun is one run of the command.

@@ -104,6 +104,7 @@ func (f *format) check(t reflect.Type, value any, pointer, place string) {
 				f.unknown[place+"/"+key] = true
 			}
 		}
+	case reflect.Interface: // the reader of the file looks at it
 	case reflect.Slice:
 		list, ok := value.([]any)
 		if !ok {

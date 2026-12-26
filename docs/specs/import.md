@@ -2,7 +2,7 @@
 
 This page specifies what every importer has in common: the command, what one run does, the rules that turn a schedule of another system into one of this project, and the report. The fields of each source are on their own pages: [Opsgenie](import-opsgenie.md) (EXC-341) and [Grafana OnCall](import-grafana-oncall.md) (EXC-340). It is the basis of EXC-342, EXC-343 and EXC-344.
 
-> **Status: Proposed, 2026-12-26.** The command and the importer of the Opsgenie export are implemented; the one of Grafana OnCall is not. What the [backlog](../backlog.md) demands is marked "Decided"; the project owner has not approved the rest. No design partner team has provided a configuration, so nothing here was checked against a real one.
+> **Status: Proposed, 2026-12-26.** The command and both importers are implemented. What the [backlog](../backlog.md) demands is marked "Decided"; the project owner has not approved the rest. No design partner team has provided a configuration, so nothing here was checked against a real one.
 
 ## The command
 
@@ -50,6 +50,7 @@ An object is recognized by its name, as in the configuration file. An object of 
 | Team roles | An admin of a team becomes `manager`, everybody else `member` |
 | An object without a team | It belongs to the team of `-team`, which is only created if it is needed |
 | Integrations | Each gets a service with its own name, because an alert here is about a service |
+| Routes | Each keeps its place in the order. One that is not imported has a line with its condition; its alerts take the next route that fits, or the default route |
 | Phone numbers, mobile apps, chat accounts | Not imported. People link Telegram themselves, and a number would have to be verified. One line per user |
 
 ## Schedules
@@ -60,14 +61,14 @@ In this project one person is on call in a schedule at a time, and of the [layer
 2. **Windows.** A window that spans several days is cut at midnight.
 3. **Several people at once.** Let m be the largest number of people that can be on call at the same time. The schedule becomes m schedules, `Name`, `Name (2)` and so on. Each holds every layer, but in another order, so that each of the simultaneous layers is the highest in one of them. Together they give the same people at every instant. Reported as changed.
 4. **A layer that has ended** is left out and has a line.
-5. **A layer that will end** can only be imported if another one takes over at that instant for the same times, because a layer here has no end. Otherwise it cannot be imported.
+5. **A layer that will end** can only be imported if another one takes over at that instant for the same times, because a layer here has no end. The other one may also begin later, if the time windows of the first would keep it idle until then. Otherwise it cannot be imported.
 6. **A turn of nobody**, or of a team or a policy in place of a person, cannot be imported.
 7. **What is skipped.** Where layers have an order, a missing one would put the wrong person on call, so the whole schedule is skipped. Where every layer adds people, only the layer is skipped.
 8. **Overrides** that are over are left out and counted. The others are imported if they name one person and apply to the whole schedule. Two that overlap cannot both be imported; the first one in the source is.
 
 A schedule may have at most 10 layers here. One that needs more is skipped.
 
-For 30 days from the import, the people on call in the source and in the imported schedules are compared at every change (EXC-345). They must be the same for every schedule and layer that is not listed as skipped.
+For 30 days from the import, the people on call in the source and in the imported schedules are compared at every change (EXC-345). They must be the same for every schedule and layer that is not listed as skipped, except at the times that the report names as changed ([Grafana OnCall](import-grafana-oncall.md#the-model), points 6 and 7).
 
 ## Escalation
 

@@ -73,6 +73,7 @@ type Override struct {
 	ID, UserID string
 	Problem    string   // why it cannot be imported, if it cannot
 	LayerIDs   []string // the layers that it applies to; none for all
+	Instead    string   // the ID of the only person whom it replaces; empty for everybody
 	Start, End time.Time
 }
 
@@ -113,4 +114,9 @@ type Integration struct {
 	SourceType       string // one of this project
 	PolicyID         string
 	OldURL           string // or a remark in brackets
+	Routes           []Route
 }
+
+// Route gives the alerts that meet a condition of this project another
+// policy than the one of the integration.
+type Route struct{ ID, Condition, PolicyID string }

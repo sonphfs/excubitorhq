@@ -23,6 +23,7 @@ const (
 	maxInterval     = 100
 	maxParticipants = 100
 	maxWindows      = 50
+	maxRoutes       = 50
 )
 
 // Result is what an import sends, and what it says about it.
@@ -184,6 +185,10 @@ func (c *converter) layers(s Schedule) (usable []Layer, problem string) {
 			over++
 			continue
 		}
+		if !l.End.IsZero() && !l.End.After(l.Start) {
+			c.report().Skip("schedule_layer", l.Name, l.ID, s.ID, "it ends before it begins")
+			continue
+		}
 		if l.Problem == "" {
 			l.Problem = c.problem(l)
 		}
@@ -233,6 +238,13 @@ func (c *converter) problem(l Layer) string {
 func (c *converter) addSchedules() {
 	c.out().Schedules, c.result.Change.Overrides = []NewSchedule{}, []NewOverride{}
 	for _, s := range c.model.Schedules {
+		// Windows are local times, so the layers get the zone of the schedule.
+		if zone, err := time.LoadLocation(s.TimeZone); err == nil {
+			s.Layers = slices.Clone(s.Layers)
+			for i, l := range s.Layers {
+				s.Layers[i].Start = l.Start.In(zone)
+			}
+		}
 		layers, problem := c.layers(s)
 		var stacks [][]Layer
 		if problem == "" {
@@ -326,6 +338,8 @@ func (c *converter) addOverrides(s Schedule, layers []Layer, team string, names 
 			problem = "it ends before it begins"
 		case len(o.LayerIDs) > 0 && slices.ContainsFunc(layers, notHere):
 			problem = "it applies to some rotations only, and an override applies to the whole schedule here"
+		case o.Instead != "" && len(names) > 1:
+			problem = "it replaces one of several people on call at once, and an override replaces everybody"
 		case slices.ContainsFunc(kept, func(k Override) bool { return k.Start.Before(o.End) && o.Start.Before(k.End) }):
 			problem = "it overlaps another override"
 		}
@@ -433,7 +447,22 @@ func (c *converter) addIntegrations() {
 		}
 		team, name := c.team("integration", v.Name, v.ID, v.TeamID), c.name("integration", v.Name, v.ID, maxName)
 		c.out().Services = append(c.out().Services, NewService{Name: name, Team: team})
-		c.out().Integrations = append(c.out().Integrations, NewIntegration{Name: name, Service: name, EscalationPolicy: policy, SourceType: v.SourceType})
+		integration := NewIntegration{Name: name, Service: name, EscalationPolicy: policy, SourceType: v.SourceType}
+		for _, r := range v.Routes {
+			problem := ""
+			switch {
+			case c.policies[r.PolicyID] == "":
+				problem = "its escalation policy is not imported"
+			case len(integration.Routes) == maxRoutes:
+				problem = fmt.Sprintf("an integration can have %d routes", maxRoutes)
+			}
+			if problem != "" {
+				c.report().Skip("route", "", r.ID, v.ID, problem+", so its alerts take the next route that fits, or the default route. The condition was "+r.Condition)
+				continue
+			}
+			integration.Routes = append(integration.Routes, NewRoute{Condition: r.Condition, EscalationPolicy: c.policies[r.PolicyID]})
+		}
+		c.out().Integrations = append(c.out().Integrations, integration)
 		c.report().URLs = append(c.report().URLs, URL{Integration: name, SourceType: v.SourceType, Old: v.OldURL})
 	}
 }
