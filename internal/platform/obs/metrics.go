@@ -22,7 +22,16 @@ type Metrics struct {
 
 	partitionMissing, partitionsOverdue prometheus.Gauge
 	chatRefused                         *prometheus.CounterVec
+
+	ingestOnce sync.Once
+	ingest     *IngestMetrics
 }
+
+// The bucket sets of docs/observability.md that are in use.
+var (
+	fastBuckets  = []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.2, 0.5, 1, 2.5, 5}
+	batchBuckets = []float64{1, 2, 5, 10, 25, 50, 100, 250, 500}
+)
 
 // NewMetrics returns the metrics of a process that has just started.
 func NewMetrics() *Metrics {

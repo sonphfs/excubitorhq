@@ -70,7 +70,7 @@ func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metri
 			if err := s.SetDefaultToken(ctx, c.IngestToken, dbClock.Now()); err != nil {
 				return fmt.Errorf("store the hash of the ingest token: %w", err)
 			}
-			return serveIngest(ctx, c, s, dbClock, status, logger.With("component", "ingest"))
+			return serveIngest(ctx, c, s, dbClock, status, metrics.Ingest(), logger.With("component", "ingest"))
 		case app.API:
 			api := httpapi.Config{Store: s, Clock: dbClock, Logger: logger.With("component", "api"), Authenticate: httpapi.Authenticate(s, dbClock)}
 			if c.TelegramBotToken == "" {
@@ -123,14 +123,15 @@ func reportPartitions(state *db.Partitions, metrics *obs.Metrics, logger *slog.L
 	}
 }
 
-func serveIngest(ctx context.Context, c config.Config, s *store.Store, dbClock clock.Clock, status *app.Status, logger *slog.Logger) error {
+func serveIngest(ctx context.Context, c config.Config, s *store.Store, dbClock clock.Clock, status *app.Status, metrics *obs.IngestMetrics, logger *slog.Logger) error {
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", c.ListenAddress)
 	if err != nil {
 		return err
 	}
 	mux := http.NewServeMux()
 	events := ingest.NewBatcher(s)
-	mux.Handle(ingest.Path, &ingest.Handler{Tokens: s, Events: events, Clock: dbClock, Logger: logger, MaxBody: c.IngestMaxBody})
+	events.Metrics = metrics
+	mux.Handle(ingest.Path, &ingest.Handler{Tokens: s, Events: events, Clock: dbClock, Logger: logger, MaxBody: c.IngestMaxBody, Metrics: metrics})
 	logger.Info("listening", "address", listener.Addr().String())
 
 	ctx, cancel := context.WithCancel(ctx)

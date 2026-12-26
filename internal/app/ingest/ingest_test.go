@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/sonphfs/excubitorhq/internal/apiclient"
 	"github.com/sonphfs/excubitorhq/internal/clock"
+	"github.com/sonphfs/excubitorhq/internal/platform/obs"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
@@ -61,6 +64,7 @@ func TestAnswers(t *testing.T) {
 		lookupErr, storeErr            error
 		want, stored                   int
 		lookups                        int
+		reason                         string // why it was rejected
 	}{
 		{name: "accepted", path: "generic", auth: good, body: `{"title":"x"}`, want: 202, stored: 1, lookups: 1},
 		{name: "scheme in lower case", path: "generic", auth: "bearer " + token, body: `{}`, want: 202, stored: 1, lookups: 1},
@@ -72,20 +76,20 @@ func TestAnswers(t *testing.T) {
 		{name: "cut off JSON", path: "alertmanager", auth: good, body: `{"alerts":[{`, want: 202, stored: 1, lookups: 1},
 		{name: "empty", path: "generic", auth: good, want: 202, stored: 1, lookups: 1},
 		{name: "largest payload", path: "generic", auth: good, body: strings.Repeat("a", maxPayload), want: 202, stored: 1, lookups: 1},
-		{name: "too large", path: "generic", auth: good, body: strings.Repeat("a", maxPayload+1), want: 413, lookups: 1},
+		{name: "too large", path: "generic", auth: good, body: strings.Repeat("a", maxPayload+1), want: 413, lookups: 1, reason: "body_too_large"},
 		{name: "deepest JSON", path: "generic", auth: good, body: strings.Repeat("[", maxDepth) + strings.Repeat("]", maxDepth), want: 202, stored: 1, lookups: 1},
-		{name: "too deep", path: "generic", auth: good, body: " \n" + strings.Repeat(`{"a":`, maxDepth+1), want: 400, lookups: 1},
+		{name: "too deep", path: "generic", auth: good, body: " \n" + strings.Repeat(`{"a":`, maxDepth+1), want: 400, lookups: 1, reason: "nested_too_deep"},
 		{name: "wide is not deep", path: "generic", auth: good, body: "[" + strings.Repeat("[{}],", 1000) + "0]", want: 202, stored: 1, lookups: 1},
 		{name: "brackets in strings", path: "generic", auth: good, body: `{"a\\\"[":"` + strings.Repeat(`[\"{`, maxDepth) + `"}`, want: 202, stored: 1, lookups: 1},
 		{name: "brackets in other text", path: "generic", auth: good, body: "log: " + strings.Repeat("[", maxDepth+1), want: 202, stored: 1, lookups: 1},
-		{name: "no token", path: "generic", want: 401},
-		{name: "short token", path: "generic", auth: "Bearer wrong", want: 401},
-		{name: "wrong token", path: "generic", auth: good + "x", want: 401, lookups: 1},
-		{name: "wrong token in the URL", path: "generic/" + token + "x", auth: good, want: 401, lookups: 1},
-		{name: "another scheme", path: "generic", auth: "Basic " + token, want: 401},
-		{name: "wrong method", method: "GET", path: "generic", auth: good, want: 405},
-		{name: "unknown format", path: "nagios", auth: good, want: 404},
-		{name: "no format", path: "", auth: good, want: 404},
+		{name: "no token", path: "generic", want: 401, reason: "unauthenticated"},
+		{name: "short token", path: "generic", auth: "Bearer wrong", want: 401, reason: "unauthenticated"},
+		{name: "wrong token", path: "generic", auth: good + "x", want: 401, lookups: 1, reason: "unauthenticated"},
+		{name: "wrong token in the URL", path: "generic/" + token + "x", auth: good, want: 401, lookups: 1, reason: "unauthenticated"},
+		{name: "another scheme", path: "generic", auth: "Basic " + token, want: 401, reason: "unauthenticated"},
+		{name: "wrong method", method: "GET", path: "generic", auth: good, want: 405, reason: "wrong_method"},
+		{name: "unknown format", path: "nagios", auth: good, want: 404, reason: "unknown_path"},
+		{name: "no format", path: "", auth: good, want: 404, reason: "unknown_path"},
 		{name: "database down before the check", path: "generic", auth: good, body: `{}`, lookupErr: down, want: 503, lookups: 1},
 		{name: "database down after the check", path: "generic", auth: good, body: `{}`, storeErr: down, want: 503, lookups: 1},
 	} {
@@ -93,6 +97,8 @@ func TestAnswers(t *testing.T) {
 			s := &fakeStore{lookupErr: tt.lookupErr, storeErr: tt.storeErr}
 			var log bytes.Buffer
 			h := &Handler{Tokens: s, Events: s, Clock: clock.NewSystem(), Logger: slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug})), MaxBody: maxPayload}
+			metrics := obs.NewMetrics()
+			h.Metrics = metrics.Ingest()
 			method := tt.method
 			if method == "" {
 				method = "POST"
@@ -122,6 +128,21 @@ func TestAnswers(t *testing.T) {
 			}
 			if strings.Contains(log.String()+w.Body.String(), token) {
 				t.Errorf("the token is in the log or in the answer: %s", log.String())
+			}
+			source, _, _ := strings.Cut(tt.path, "/")
+			counted := scrape(metrics)
+			line := fmt.Sprintf(`excubitor_ingest_requests_total{code="%d",source="%s"} 1`+"\n", tt.want, source)
+			if tt.reason == "unknown_path" {
+				line = `excubitor_ingest_requests_total{code="202",source="generic"} 0` + "\n"
+				if strings.Contains(counted, `code="404"`) || strings.Contains(counted, "nagios") {
+					t.Error("a path from outside became a label")
+				}
+			}
+			if !strings.Contains(counted, line) {
+				t.Errorf("no line %s in\n%s", line, counted)
+			}
+			if tt.reason != "" && !strings.Contains(counted, `excubitor_ingest_rejected_total{reason="`+tt.reason+`"} 1`+"\n") {
+				t.Errorf("not counted as %s:\n%s", tt.reason, counted)
 			}
 		})
 	}
@@ -192,6 +213,36 @@ func TestTheGeneratedClientCanSendAnAlert(t *testing.T) {
 	if len(s.payloads) != 2 || s.payloads[0] != want || s.payloads[1] != want {
 		t.Errorf("stored %q, want %q twice", s.payloads, want)
 	}
+}
+
+func scrape(m *obs.Metrics) string {
+	w := httptest.NewRecorder()
+	m.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil))
+	return w.Body.String()
+}
+
+// The wait for the sender is not the time of the server.
+func TestTheDurationIsThatOfTheServer(t *testing.T) {
+	c := clock.NewFake(time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC))
+	s, metrics := &fakeStore{}, obs.NewMetrics()
+	body := readerFunc(func([]byte) (int, error) { c.Advance(20 * time.Second); return 0, io.EOF })
+	r := httptest.NewRequest("POST", Path+"generic/"+token, body)
+	events := insertFunc(func() { c.Advance(300 * time.Millisecond) })
+	(&Handler{Tokens: s, Events: events, Clock: c, Logger: slog.New(slog.DiscardHandler), MaxBody: maxPayload, Metrics: metrics.Ingest()}).ServeHTTP(httptest.NewRecorder(), r)
+	if got := scrape(metrics); !strings.Contains(got, `excubitor_ingest_request_duration_seconds_sum{source="generic"} 0.3`+"\n") {
+		t.Errorf("the duration is not 0.3 seconds:\n%s", got)
+	}
+}
+
+type readerFunc func([]byte) (int, error)
+
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
+
+type insertFunc func()
+
+func (f insertFunc) Insert(context.Context, string, store.NewEvent) (int64, error) {
+	f()
+	return 1, nil
 }
 
 type slowBody struct{}

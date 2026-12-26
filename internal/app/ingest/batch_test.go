@@ -13,6 +13,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/sonphfs/excubitorhq/internal/platform/obs"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
@@ -46,7 +47,8 @@ func batching(t *testing.T, do func(t *testing.T, s *batches, insert func(ctx co
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		s := &batches{commit: make(chan error), ids: map[string]int64{}}
-		b := NewBatcher(s)
+		b, metrics := NewBatcher(s), obs.NewMetrics()
+		b.Metrics = metrics.Ingest()
 		ctx, cancel := context.WithCancel(t.Context())
 		stopped := make(chan struct{})
 		go func() { defer close(stopped); b.Run(ctx) }()
@@ -66,6 +68,10 @@ func batching(t *testing.T, do func(t *testing.T, s *batches, insert func(ctx co
 		}, cancel)
 		cancel()
 		<-stopped
+		// Each commit is counted, and none that failed.
+		if want := fmt.Sprintf("excubitor_ingest_commit_batch_events_count %d\n", len(s.written)); !strings.Contains(scrape(metrics), want) {
+			t.Errorf("no line %s in\n%s", want, scrape(metrics))
+		}
 	})
 }
 

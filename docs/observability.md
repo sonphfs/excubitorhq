@@ -2,7 +2,7 @@
 
 This page fixes how Excubitor (working name) names its metrics, which labels a metric may carry, which histogram buckets it uses and which fields every log line has. It is the conventions document of backlog task EXC-102. The hot path metrics listed here are the ones task EXC-267 implements on `/metrics` in milestone M1a.
 
-> **Status: Proposed, 2026-12-24. Design phase.** The log format, the health endpoints and the first two metrics exist (EXC-119): `excubitor_build_info` and `excubitor_db_pool_connections`. The other metrics do not, and nothing is measured. Every metric name, label, bucket and threshold on this page is a proposal to be confirmed when the code exists. The latency and throughput figures quoted from other documents are design targets, not results.
+> **Status: Proposed, 2026-12-24. Design phase.** The log format, the health endpoints and the metrics of ingest, of the partitions, of the chat and of the connection pools exist. The other metrics arrive in the next pull requests of EXC-267; the list `planned` in `internal/platform/obs/conventions_test.go` names them. Nothing is measured. Every bucket and threshold on this page is a proposal, and so is every metric that does not exist yet. The latency and throughput figures quoted from other documents are design targets, not results.
 
 Related documents: the service level indicators come from [implementation-analysis.md](implementation-analysis.md) section 6.7 and the non-functional requirements of [system-analysis.md](../system-analysis.md#non-functional-requirements). The queues are described in [ADR-0003](adr/0003-hot-path-queue-on-domain-tables.md), [ADR-0005](adr/0005-leaderless-timers-and-periodic-work.md) and [ADR-0006](adr/0006-notification-delivery-semantics-and-idempotency-key.md); table, column and enumeration names follow [schema v0](design/schema-v0.md). Task codes such as EXC-102 refer to the [backlog](backlog.md).
 
@@ -85,7 +85,7 @@ A metric may carry only labels from this list, and only with the values the list
 | --- | --- | --- |
 | `source` | The kind of integration endpoint: `generic`, `alertmanager`, `grafana`, and one value per preset shipped in the repository | Ingest |
 | `code` | The HTTP status code the binary returned, as a number: for ingest `202`, `400`, `401`, `413`, `429`, `503` and any other code the handler can return | Ingest |
-| `reason` | A fixed enumeration per metric, declared in code: for example `body_too_large`, `rate_limited`, `unauthenticated`, `invalid_json` for rejected requests; `not_firing`, `suppressed` for skipped sends; `unknown_button`, `not_linked`, `no_permission` for refused presses | Ingest, notifier, chat |
+| `reason` | A fixed enumeration per metric, declared in code: for example `body_too_large`, `nested_too_deep`, `unauthenticated` for rejected requests; `not_firing`, `suppressed` for skipped sends; `unknown_button`, `not_linked`, `no_permission` for refused presses | Ingest, notifier, chat |
 | `result` | A fixed enumeration per metric, declared in code: for example `applied`, `unmappable`, `error` for inbox processing; `accepted`, `retryable_error`, `permanent_error`, `rate_limited`, `timeout` for channel sends | Inbox, channel |
 | `kind` | The timer kinds of ADR-0005: `escalation_step`, `snooze_expiry`, `acknowledgement_expiry`, `silence_expiry`, `hold_end`, as in schema v0 | Timer |
 | `state` | A queue or pool state: `pending`, `sending` for the outbox; `idle`, `in_use` for a pool | Outbox, db |
@@ -151,9 +151,9 @@ This is the first table of hot path metrics. Task EXC-267 implements every row a
 
 | Metric | Type | Labels | What it measures | Bucket set |
 | --- | --- | --- | --- | --- |
-| `excubitor_ingest_requests_total` | counter | `source`, `code` | Webhook requests answered, by status code. Carries SLI 1 | |
-| `excubitor_ingest_request_duration_seconds` | histogram | `source` | Time from the request being read to the response being written, which includes the commit of `alert_event` (202 only after commit, EXC-152) | `fast` |
-| `excubitor_ingest_rejected_total` | counter | `reason` | Requests refused before a row was written. The first reasons come with EXC-154; the rate-limit and quota reasons come with EXC-357 | |
+| `excubitor_ingest_requests_total` | counter | `source`, `code` | Webhook requests answered, by status code. A path that names no source is not here, only in `excubitor_ingest_rejected_total`. Carries SLI 1 | |
+| `excubitor_ingest_request_duration_seconds` | histogram | `source` | Time from the start of the request to its answer, which includes the check of the token and the commit of `alert_event` (202 only after commit, EXC-152). The wait for the body is not in it: that is the time of the sender | `fast` |
+| `excubitor_ingest_rejected_total` | counter | `reason` | Requests refused before a row was written, because of the request itself: `unknown_path`, `wrong_method`, `unauthenticated`, `body_too_large`, `body_timeout`, `body_unreadable`, `nested_too_deep`. A 503 is not here. Text that is not JSON is not refused (A2). The rate-limit and quota reasons come with EXC-357 | |
 | `excubitor_ingest_commit_batch_events` | histogram | none | `alert_event` rows written per commit by the micro-batch writer (EXC-152) | `batch` |
 
 ### Inbox
@@ -280,12 +280,12 @@ A test backs the token rule: EXC-153 requires that logs and the database hold no
 
 ## How the conventions are enforced
 
-EXC-102 requires that "a linter or a test rejects labels outside the list". Proposed design, to be built in EXC-102 and extended in EXC-267:
+EXC-102 requires that "a linter or a test rejects labels outside the list":
 
-1. **One registry package.** All metrics are declared in one internal package; [ADR-0015](adr/0015-package-structure-and-dependency-rules.md) proposes `platform/obs` for metrics and logs. Lint (forbidigo, already planned in EXC-064) blocks calls to the `client_golang` constructors anywhere else.
+1. **One registry package.** All metrics are declared in one internal package; [ADR-0015](adr/0015-package-structure-and-dependency-rules.md) proposes `platform/obs` for metrics and logs. Lint (depguard) blocks the import of `client_golang` anywhere else.
 2. **A test over the registry.** The test gathers every registered metric and fails when a name does not match the naming rules, when a label is not in the allowed list, when a histogram does not use a named bucket set, or when a help text is missing.
 3. **Typed label values.** Values of `reason`, `result`, `kind`, `state`, `channel`, `pool` and `source` are constants of a Go type, not free strings, so a value from a payload cannot reach a label.
-4. **A test against this page.** EXC-267 adds a test that compares the names and labels on `/metrics` with the tables above.
+4. **A test against this page.** `TestMetricsAreTheDocumentedOnes` reads the tables of buckets and of hot path metrics above, and compares names, types, labels and buckets with `/metrics`. A metric that is only here, or only there, fails it.
 5. **Logs.** A shared logger constructor adds the fields required on every line. The remaining rules get no linter for now: they are checked in review.
 
 ## Open points

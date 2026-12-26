@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/sonphfs/excubitorhq/internal/clock"
+	"github.com/sonphfs/excubitorhq/internal/platform/obs"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
@@ -59,17 +60,26 @@ type Handler struct {
 	Logger *slog.Logger
 	// MaxBody is the largest payload in bytes.
 	MaxBody int64
+	Metrics *obs.IngestMetrics // may be nil
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	began, reading := h.Clock.Now(), time.Duration(0)
 	format, token, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, Path), "/")
 	if !slices.Contains(formats, format) {
+		h.Metrics.Rejected(obs.RejectedUnknownPath) // and no more: the path is a text from outside
 		problem(w, http.StatusNotFound, "Send alerts to "+Path+"generic, "+Path+"alertmanager or "+Path+"grafana.")
 		return
 	}
+	answered := func(status int) { h.Metrics.Answered(obs.Source(format), status, h.Clock.Now().Sub(began)-reading) }
+	refuse := func(status int, reason obs.Rejection, detail string) {
+		problem(w, status, detail)
+		h.Metrics.Rejected(reason)
+		answered(status)
+	}
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
-		problem(w, http.StatusMethodNotAllowed, "")
+		refuse(http.StatusMethodNotAllowed, obs.RejectedWrongMethod, "")
 		return
 	}
 	logger := h.Logger.With("request_id", rand.Text())
@@ -79,29 +89,32 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	integration, err := h.integration(r.Context(), token)
 	if errors.Is(err, store.ErrNotFound) {
 		w.Header().Set("WWW-Authenticate", "Bearer")
-		problem(w, http.StatusUnauthorized, "Send a valid integration token as \"Authorization: Bearer <token>\", or as the last part of the URL.")
+		refuse(http.StatusUnauthorized, obs.RejectedUnauthenticated, "Send a valid integration token as \"Authorization: Bearer <token>\", or as the last part of the URL.")
 		return
 	}
 	if err != nil {
 		logger.Error("token not checked", "error", err.Error())
 		unavailable(w)
+		answered(http.StatusServiceUnavailable)
 		return
 	}
+	arriving := h.Clock.Now()
 	payload, err := io.ReadAll(http.MaxBytesReader(w, r.Body, h.MaxBody))
+	reading = h.Clock.Now().Sub(arriving)
 	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
-		problem(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("The payload is larger than %d bytes.", h.MaxBody))
+		refuse(http.StatusRequestEntityTooLarge, obs.RejectedTooLarge, fmt.Sprintf("The payload is larger than %d bytes.", h.MaxBody))
 		return
 	}
 	if timeout, ok := errors.AsType[net.Error](err); ok && timeout.Timeout() {
-		problem(w, http.StatusRequestTimeout, "The payload did not arrive in time.")
+		refuse(http.StatusRequestTimeout, obs.RejectedTooSlow, "The payload did not arrive in time.")
 		return
 	}
 	if err != nil {
-		problem(w, http.StatusBadRequest, "The body could not be read.")
+		refuse(http.StatusBadRequest, obs.RejectedUnreadable, "The body could not be read.")
 		return
 	}
 	if tooDeep(payload) {
-		problem(w, http.StatusBadRequest, fmt.Sprintf("The JSON is nested deeper than %d levels.", maxDepth))
+		refuse(http.StatusBadRequest, obs.RejectedTooDeep, fmt.Sprintf("The JSON is nested deeper than %d levels.", maxDepth))
 		return
 	}
 
@@ -112,12 +125,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		logger.Error("event not stored", "error", err.Error())
 		unavailable(w)
+		answered(http.StatusServiceUnavailable)
 		return
 	}
 	logger.Debug("event stored", "alert_event_id", id)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
 	_, _ = io.WriteString(w, `{"status":"accepted"}`+"\n") // the event is safe either way
+	answered(http.StatusAccepted)
 }
 
 // tooDeep reports whether JSON is nested too deep to be worth reading. Other
