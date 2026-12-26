@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -174,7 +175,8 @@ func TestRealPayloads(t *testing.T) {
 	}
 }
 
-// The handler is written by hand, so this test ties it to the spec.
+// The handler is written by hand, so this test ties it to the spec. AC-A1-10:
+// the client is generated, so it has only what the spec describes.
 func TestTheGeneratedClientCanSendAnAlert(t *testing.T) {
 	s := &fakeStore{}
 	server := httptest.NewServer(&Handler{Tokens: s, Events: s, Clock: clock.NewSystem(), Logger: slog.New(slog.DiscardHandler), MaxBody: maxPayload})
@@ -209,9 +211,16 @@ func TestTheGeneratedClientCanSendAnAlert(t *testing.T) {
 	if inURL.JSON202 == nil {
 		t.Errorf("token in the URL: %d %s", inURL.StatusCode(), inURL.Body)
 	}
+	grafana, err := client.IngestGrafanaByUrlWithResponse(t.Context(), token, alert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if grafana.JSON202 == nil {
+		t.Errorf("Grafana: %d %s", grafana.StatusCode(), grafana.Body)
+	}
 	want := `{"labels":{"disk":"a"},"title":"Disk is full"}`
-	if len(s.payloads) != 2 || s.payloads[0] != want || s.payloads[1] != want {
-		t.Errorf("stored %q, want %q twice", s.payloads, want)
+	if !slices.Equal(s.payloads, []string{want, want, want}) {
+		t.Errorf("stored %q, want %q three times", s.payloads, want)
 	}
 }
 

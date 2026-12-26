@@ -301,6 +301,7 @@ func TestAWebhookOfAlertmanagerReachesTelegram(t *testing.T) {
 	}
 }
 
+// AC-A1-02.
 func TestAnAcceptedAlertSurvivesAKill(t *testing.T) {
 	t.Parallel()
 	fake, telegramURL := startTelegram(t)

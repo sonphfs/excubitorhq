@@ -108,7 +108,7 @@ func TestTryAMapping(t *testing.T) {
 }
 
 // A token made by the API works at the ingest endpoint for as long as it
-// should (EXC-153).
+// should (EXC-153, AC-A1-08).
 func TestReplaceATokenWithoutLosingAlerts(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
