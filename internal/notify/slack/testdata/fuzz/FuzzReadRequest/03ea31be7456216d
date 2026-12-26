@@ -1,0 +1,4 @@
+go test fuzz v1
+string("0")
+string("v0=c4c6dbeb6259a8353831765\x01")
+[]byte("command=%2Fexcubitor&text=link+x&user_id=U1&user_name=ann")

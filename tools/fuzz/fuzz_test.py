@@ -31,7 +31,7 @@ class Fuzz(unittest.TestCase):
 
     def test_the_repository_has_targets(self):
         found = fuzz.targets()
-        for name in ("FuzzGeneric", "FuzzAlertmanager", "FuzzGrafana"):
+        for name in ("FuzzGeneric", "FuzzAlertmanager", "FuzzGrafana", "FuzzExpression", "FuzzWork", "FuzzCondition"):
             self.assertEqual(found.get(name), "./internal/expr")
 
     def test_report(self):

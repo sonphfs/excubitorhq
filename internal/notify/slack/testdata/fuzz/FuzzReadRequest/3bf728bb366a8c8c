@@ -1,0 +1,4 @@
+go test fuzz v1
+string("00A")
+string("0")
+[]byte("payload=%7B%22pe%22%3A%22block_actions%e2%2C%22u")

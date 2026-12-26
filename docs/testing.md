@@ -187,12 +187,15 @@ The check "No telemetry" runs step 2 for a minute on every pull request and for 
 
 ## Fuzzing
 
-A fuzz target gets inputs that a machine makes up, and checks what must be true for any input. Whoever has a token can send any payload, so each format has a target (EXC-392).
+A fuzz target gets inputs that a machine makes up, and checks what must be true for any input. Whoever has a token can send any payload, so each format has a target (EXC-392). Users write expressions, so these have targets too, and so do the checks of signatures (EXC-393).
 
 | Target | What must be true |
 | --- | --- |
 | `FuzzGeneric`, `FuzzAlertmanager`, `FuzzGrafana` in `internal/expr` | The preset makes an alert that the database and the channels accept, or gives a reason. Nothing panics, the same payload gives the same alert, and the memory stays below 8 MiB plus 1,000 bytes for each byte of the payload |
+| `FuzzExpression`, `FuzzCondition` in `internal/expr` | A text that somebody saves as a mapping or as a routing rule works, or gives a mistake with a place. It never runs longer than the time limit of [ADR-0016](adr/0016-expression-language-and-sandbox.md), plus half a second for its last step |
+| `FuzzWork` in `internal/expr` | The same for expressions that are correct and have much to do. A random text seldom is, so this target builds them out of parts and gives them large payloads |
 | `FuzzTooDeep` in `internal/app/ingest` | The check of the nesting depth agrees with a JSON parser |
+| `FuzzReadRequest` in `internal/notify/slack`, `FuzzSigned` in `internal/platform/secret` | Only the right signature is accepted: for the same content, and from Slack only in its first 5 minutes |
 | `FuzzRead` in `internal/configfile` | A configuration file gives a result, or mistakes that have a place |
 
 - **Every test run** tries the inputs that are saved in `testdata/fuzz`, next to the target. This is quality gate 2 on a pull request.
