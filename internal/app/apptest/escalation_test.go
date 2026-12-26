@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sonphfs/excubitorhq/internal/clock"
+	"github.com/sonphfs/excubitorhq/internal/platform/db/dbtest"
 )
 
 // The tests in this file run whole escalations with the injected clock on a
@@ -68,7 +69,7 @@ func TestAPolicyOfFifteenMinutes(t *testing.T) {
 		t.Errorf("messages %s\nwant %s", got, want)
 	}
 	t.Logf("16 minutes took %v", took)
-	if took > 10*time.Second {
+	if took > 10*time.Second && !dbtest.AllThroughPgBouncer() { // the limit is for a direct connection
 		t.Errorf("it took %v, want less than 10 seconds", took)
 	}
 }

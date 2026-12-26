@@ -13,9 +13,11 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/sonphfs/excubitorhq/internal/app/config"
 	"github.com/sonphfs/excubitorhq/internal/app/ingest"
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/escalation"
@@ -75,7 +77,8 @@ const people = 100
 // fleet is a database on which each person has an integration of their
 // own, whose alerts page them.
 type fleet struct {
-	databaseURL string
+	databaseURL string   // for the servers
+	settings    []string // of the servers
 	fake        *faketelegram.Server
 	telegramURL string
 	tokens      []string // of the integration of each person
@@ -84,6 +87,8 @@ type fleet struct {
 	// expected returns how many different notifications there are for each
 	// alert and recipient, by the seven parts of ADR-0006.
 	expected func(t *testing.T) map[string]int
+	// lock takes a lock on a table that blocks the servers.
+	lock func(t *testing.T, table, mode string) (unlock func())
 
 	mu       sync.Mutex
 	accepted map[string]bool // the alerts that got a 202, as in expected
@@ -98,13 +103,39 @@ func titleOf(alert int) string { return fmt.Sprintf("Alert %06d", alert) }
 
 func newFleet(t *testing.T) *fleet {
 	t.Helper()
-	f := &fleet{databaseURL: dbtest.New(t), accepted: map[string]bool{}}
+	databaseURL := dbtest.New(t)
+	f := &fleet{databaseURL: databaseURL, accepted: map[string]bool{}}
 	f.fake, f.telegramURL = startTelegram(t)
-	pool := dbtest.Open(t, f.databaseURL)
+	pool := dbtest.Open(t, databaseURL)
+	if dbtest.AllThroughPgBouncer() {
+		f.databaseURL = dbtest.ThroughPgBouncer(t, databaseURL)
+		f.settings = []string{config.DatabasePollOnly + "=true"}
+		// The limits that docs/running.md tells an operator to set.
+		for _, limit := range []string{"statement_timeout = '10s'", "idle_in_transaction_session_timeout = '5s'"} {
+			if _, err := pool.Exec(t.Context(), "ALTER DATABASE "+pool.Config().ConnConfig.Database+" SET "+limit); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	f.row = func(t *testing.T, sql string, into ...any) {
 		t.Helper()
 		if err := pool.QueryRow(t.Context(), sql).Scan(into...); err != nil {
 			t.Fatal(err)
+		}
+	}
+	f.lock = func(t *testing.T, table, mode string) func() {
+		t.Helper()
+		tx, err := pool.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(t.Context(), "LOCK TABLE "+table+" IN "+mode+" MODE"); err != nil {
+			t.Fatal(err)
+		}
+		return func() {
+			if err := tx.Rollback(t.Context()); err != nil {
+				t.Error(err)
+			}
 		}
 	}
 	f.expected = func(t *testing.T) map[string]int {
@@ -168,9 +199,9 @@ func newFleet(t *testing.T) *fleet {
 	return f
 }
 
-func (f *fleet) start(t *testing.T, roles string, settings ...string) *server {
+func (f *fleet) start(t *testing.T, roles string) *server {
 	t.Helper()
-	return startServer(t, f.databaseURL, f.telegramURL, roles, settings...)
+	return startServer(t, f.databaseURL, f.telegramURL, roles, f.settings...)
 }
 
 // send sends an alert to a server and remembers a 202. An error means that
@@ -340,6 +371,196 @@ func TestTwoProcessesSendEachPageOnce(t *testing.T) {
 			}
 		})
 	}
+}
+
+// takeover is how soon another process has to go on (EXC-389).
+const takeover = 10 * time.Second
+
+// The test of EXC-389: a process stops in the middle of its work, as in a long
+// pause of its machine, and goes on when another one has taken over. Nobody
+// gets a message twice.
+func TestAFrozenProcess(t *testing.T) {
+	t.Parallel()
+	count, _ := rounds(t)
+	for _, c := range []struct {
+		name string
+		// run returns how long nobody did the work.
+		run func(t *testing.T, f *fleet) time.Duration
+	}{
+		{"reads the chat", freezeReader},
+		{"escalates an alert", freezeEngine},
+		{"sends a message", freezeNotifier},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			var mu sync.Mutex
+			var took []time.Duration
+			t.Cleanup(func() {
+				inTime := 0
+				for _, d := range took {
+					if d < takeover {
+						inTime++
+					}
+				}
+				report(t, "A frozen process %s: another one took over within %v in %d of %d rounds, after %v at most",
+					c.name, takeover, inTime, count, slices.Max(append(took, 0)).Round(10*time.Millisecond))
+			})
+			together := make(chan struct{}, 5)
+			for round := range count {
+				t.Run(fmt.Sprint("round ", round+1), func(t *testing.T) {
+					t.Parallel()
+					together <- struct{}{}
+					defer func() { <-together }()
+					f := newFleet(t)
+					d := c.run(t, f)
+					mu.Lock()
+					took = append(took, d)
+					mu.Unlock()
+					if d >= takeover {
+						t.Errorf("another process took over after %v, want less than %v", d, takeover)
+					}
+					if h := f.history(t); len(h.lost)+len(h.duplicates) != 0 {
+						t.Errorf("lost %q, twice %q", h.lost, h.duplicates)
+					}
+				})
+			}
+		})
+	}
+}
+
+func (s *server) signal(t *testing.T, signal syscall.Signal) {
+	t.Helper()
+	if err := s.command.Process.Signal(signal); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// goOn lets a frozen process go on, and gives it the time to do what it was
+// about to do.
+func (f *fleet) goOn(t *testing.T, frozen *server, others ...*server) {
+	t.Helper()
+	frozen.signal(t, syscall.SIGCONT)
+	if err := clock.NewSystem().Sleep(t.Context(), 3*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	f.settle(t, time.Minute)
+	for _, s := range append(others, frozen) {
+		s.terminate(t)
+	}
+}
+
+func (f *fleet) mustSend(t *testing.T, s *server, alert int) {
+	t.Helper()
+	if status, err := f.send(t.Context(), s, alert); status != http.StatusAccepted {
+		t.Fatalf("%s: status %d, error %v", titleOf(alert), status, err)
+	}
+}
+
+func (f *fleet) waitForPage(t *testing.T, alert int) {
+	t.Helper()
+	waitUntil(t, titleOf(alert)+" arrives", func() bool {
+		return slices.ContainsFunc(requestsOf(f.fake, "sendMessage"), func(r faketelegram.Request) bool {
+			return r.Status == http.StatusOK && strings.Contains(string(r.Body), titleOf(alert))
+		})
+	})
+}
+
+// waitForBlocked waits until a server waits for a lock in a statement that
+// has the text.
+func (f *fleet) waitForBlocked(t *testing.T, text string) {
+	t.Helper()
+	waitUntil(t, "a server waits in "+text, func() bool {
+		var blocked int
+		f.row(t, `SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%`+text+`%'`, &blocked)
+		return blocked > 0
+	})
+}
+
+// The process with the lease for the updates of the bot freezes, and somebody
+// presses a button. Telegram hands the press to both processes.
+func freezeReader(t *testing.T, f *fleet) time.Duration {
+	t.Helper()
+	servers := []*server{f.start(t, allRoles), f.start(t, allRoles)}
+	f.mustSend(t, servers[0], 0)
+	f.waitForPage(t, 0)
+	var body struct {
+		Markup struct {
+			Rows [][]struct {
+				Data string `json:"callback_data"`
+			} `json:"inline_keyboard"`
+		} `json:"reply_markup"`
+	}
+	if err := json.Unmarshal(requestsOf(f.fake, "sendMessage")[0].Body, &body); err != nil || len(body.Markup.Rows) == 0 {
+		t.Fatalf("the page has no buttons: %v", err)
+	}
+	reader := -1
+	waitUntil(t, "a process reads the chat", func() bool {
+		reader = slices.IndexFunc(servers, func(s *server) bool {
+			_, metrics := get(t, "http://"+s.internal+"/metrics")
+			return strings.Contains(metrics, "excubitor_chat_lease_held 1")
+		})
+		return reader >= 0
+	})
+	servers[reader].signal(t, syscall.SIGSTOP)
+	frozen := clock.NewSystem().Now()
+	f.fake.Press(5000, 5000, 1, body.Markup.Rows[0][0].Data)
+	waitUntil(t, "the alert is acknowledged", func() bool {
+		var acknowledged int
+		f.row(t, "SELECT count(*) FROM alert_group WHERE status = 'acknowledged'", &acknowledged)
+		return acknowledged == 1
+	})
+	took := clock.NewSystem().Now().Sub(frozen)
+	f.goOn(t, servers[reader], servers[1-reader])
+	if answers := requestsOf(f.fake, "answerCallbackQuery"); len(answers) != 1 {
+		t.Errorf("the press got %d answers, want 1", len(answers))
+	}
+	return took
+}
+
+// The process freezes in the transaction that creates the page, with a lock on
+// the alert group.
+func freezeEngine(t *testing.T, f *fleet) time.Duration {
+	t.Helper()
+	first := f.start(t, allRoles)
+	unlock := f.lock(t, "notification", "SHARE")
+	f.mustSend(t, first, 0)
+	f.waitForBlocked(t, "INSERT INTO notification")
+	first.signal(t, syscall.SIGSTOP)
+	frozen := clock.NewSystem().Now()
+	unlock()
+	second := f.start(t, allRoles)
+	f.waitForPage(t, 0)
+	took := clock.NewSystem().Now().Sub(frozen)
+	f.goOn(t, first, second)
+	return took
+}
+
+// The process freezes between the claim of a message and the request to
+// Telegram. The others send new messages meanwhile. This one is theirs when
+// its lease ends: before that, nobody can know that it was not sent.
+func freezeNotifier(t *testing.T, f *fleet) time.Duration {
+	t.Helper()
+	second := f.start(t, "ingest,engine")
+	f.mustSend(t, second, 0)
+	waitUntil(t, "there is a page", func() bool {
+		var pages int
+		f.row(t, "SELECT count(*) FROM notification WHERE status = 'pending'", &pages)
+		return pages == 1
+	})
+	unlock := f.lock(t, "chat_identity", "ACCESS EXCLUSIVE")
+	first := f.start(t, "notifier")
+	f.waitForBlocked(t, "CancelUnwantedPage")
+	first.signal(t, syscall.SIGSTOP)
+	frozen := clock.NewSystem().Now()
+	unlock()
+	third := f.start(t, "notifier")
+	f.mustSend(t, second, 1)
+	f.waitForPage(t, 1)
+	took := clock.NewSystem().Now().Sub(frozen)
+	f.settle(t, 90*time.Second) // ADR-0006: the page arrives within 90 seconds
+	f.goOn(t, first, second, third)
+	return took
 }
 
 func recipientOf(t *testing.T, r faketelegram.Request) string {

@@ -110,6 +110,9 @@ const (
 // stop at the end of the test.
 func New(t testing.TB, count int) *Cluster {
 	t.Helper()
+	if dbtest.AllThroughPgBouncer() {
+		return NewConnected(t, count, ThroughPgBouncer)
+	}
 	return NewConnected(t, count, Polling)
 }
 

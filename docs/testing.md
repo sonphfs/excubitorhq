@@ -173,8 +173,15 @@ To look around in the installation, run `test/smoke/smoke.sh up`, then `test`, t
 | Test | What it proves | Every pull request | Every night |
 | --- | --- | --- | --- |
 | `TestTwoProcessesSendEachPageOnce` (EXC-388, gate 4) | Two processes with all roles each get every alert, and each alert is one message | 1 round with 100 alerts | 100 rounds with 1,000 alerts |
+| `TestAFrozenProcess` (EXC-389) | A process stops (`SIGSTOP`) while it reads the chat, creates a page or is about to send one. Another process goes on in less than 10 seconds, and nobody gets a message twice when the first one wakes up | 1 round | 20 rounds |
 
-[reliability.yml](../.github/workflows/reliability.yml) runs the rounds at night and on request. A pull request that changes the tests runs five rounds. The summary of the run has the figures. To run some rounds yourself, with a database that allows 400 connections:
+[reliability.yml](../.github/workflows/reliability.yml) runs the rounds at night and on request. A pull request that changes the tests runs five rounds. The summary of the run has the figures.
+
+One message is an exception to the 10 seconds: the one that the frozen process had claimed. It waits for the 20 seconds of its lease, because nobody can know whether it was sent. All other messages go on.
+
+At night both tests, and the two-replica suite `internal/app/apptest`, run a second time through PgBouncer in transaction mode, with the settings that [running](running.md) asks for.
+
+To run some rounds yourself, with a database that allows 400 connections:
 
 ```sh
 EXCUBITOR_TEST_ROUNDS=3 go test -count=1 -run TestTwoProcesses ./cmd/excubitor
@@ -356,7 +363,7 @@ Gates 8 to 10 are design targets until measured. If the job with 1 vCPU and 512 
 | 4 | [reliability.yml](../.github/workflows/reliability.yml), nightly | EXC-388 | Runs. Smaller tests run on every pull request |
 | 5 | Importer tests | EXC-345 | No importer yet |
 | 6 | Upgrade test, on every pull request with a migration | EXC-271, EXC-411 | Waits for the first release |
-| 7 | [postgres.yml](../.github/workflows/postgres.yml), nightly | EXC-065, EXC-389 | The versions run. Through PgBouncer runs one test, not the suite |
+| 7 | [postgres.yml](../.github/workflows/postgres.yml) and, for PgBouncer, [reliability.yml](../.github/workflows/reliability.yml), nightly | EXC-065, EXC-389 | Runs. Through PgBouncer run the suites with several replicas |
 | 8 | Benchmark on the reference machine | EXC-432, EXC-521, EXC-526 | No test yet |
 | 9 | Nightly job | EXC-390, EXC-524 | No test yet |
 | 10 | Soak test per release candidate | EXC-523 | No test yet |
