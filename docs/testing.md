@@ -192,10 +192,13 @@ To look around in the installation, run `test/smoke/smoke.sh up`, then `test`, t
 | --- | --- | --- | --- |
 | `TestTwoProcessesSendEachPageOnce` (EXC-388, gate 4) | Two processes with all roles each get every alert, and each alert is one message | 1 round with 100 alerts | 100 rounds with 1,000 alerts |
 | `TestAFrozenProcess` (EXC-389) | A process stops (`SIGSTOP`) while it reads the chat, creates a page or is about to send one. Another process goes on in less than 10 seconds, and nobody gets a message twice when the first one wakes up | 1 round | 20 rounds |
+| `TestKilledProcessesLoseNothing` (EXC-390, gate 9) | Two processes for each role take 50 alerts a second for 20 seconds, and one of each role gets `kill -9` at a random moment. No alert with a 202 is lost. A message arrives twice only if the killed process was sending it | Not at all: it takes a minute and eight processes | 20 rounds |
 
 [reliability.yml](../.github/workflows/reliability.yml) runs the rounds at night and on request. A pull request that changes the tests runs five rounds. The summary of the run has the figures.
 
 One message is an exception to the 10 seconds: the one that the frozen process had claimed. It waits for the 20 seconds of its lease, because nobody can know whether it was sent. All other messages go on.
+
+After a `kill -9` some messages do arrive twice, as ADR-0006 says: those that a process had sent, or was sending, without having written it down. The test follows each one, and the summary of the run gives the number next to the messages that were in flight.
 
 At night both tests, and the two-replica suite `internal/app/apptest`, run a second time through PgBouncer in transaction mode, with the settings that [running](running.md) asks for.
 
@@ -383,7 +386,7 @@ Gates 8 to 10 are design targets until measured. If the job with 1 vCPU and 512 
 | 6 | Upgrade test, on every pull request with a migration | EXC-271, EXC-411 | Waits for the first release |
 | 7 | [postgres.yml](../.github/workflows/postgres.yml) and, for PgBouncer, [reliability.yml](../.github/workflows/reliability.yml), nightly | EXC-065, EXC-389 | Runs. Through PgBouncer run the suites with several replicas |
 | 8 | Benchmark on the reference machine | EXC-432, EXC-521, EXC-526 | No test yet |
-| 9 | Nightly job | EXC-390, EXC-524 | No test yet |
+| 9 | [reliability.yml](../.github/workflows/reliability.yml), nightly | EXC-390, EXC-524 | `kill -9` runs. Nothing cuts the database yet |
 | 10 | Soak test per release candidate | EXC-523 | No test yet |
 | 11 | Parity suite in CI; weekly smoke test | EXC-321, EXC-397, EXC-488 | No test yet |
 | 12 | [security-scan.yml](../.github/workflows/security-scan.yml), on every pull request, on `main` and daily | EXC-067 | Runs |

@@ -38,6 +38,9 @@ jobs:
           - name: Frozen process
             test: TestAFrozenProcess
             rounds: 20
+          - name: kill -9 under load
+            test: TestKilledProcessesLoseNothing
+            rounds: 20
           - name: Two processes through PgBouncer
             test: TestTwoProcessesSendEachPageOnce
             rounds: 20
