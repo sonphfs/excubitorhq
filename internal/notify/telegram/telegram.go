@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package telegram sends messages through the Telegram Bot API.
+// Package telegram sends and receives messages through the Telegram Bot API.
 package telegram
 
 import (
@@ -32,73 +32,85 @@ const requestTimeout = 10 * time.Second
 // (EXC-212); until then the answer 429 says how long to wait.
 var Limit = notify.Limit{Every: 40 * time.Millisecond}
 
+// maxAnswer is above the size of the updates that one call can return.
+const maxAnswer = 8 << 20
+
 // maxText is the limit of docs/specs/messages.md, below the 4096 characters
 // that the platform allows. Telegram counts UTF-16 code units.
 const maxText = 3500
 
-// Channel sends as one bot.
+// Channel sends as one bot, and receives what people send to it.
 type Channel struct {
 	api    string
 	token  string
 	client *http.Client
+	poller *http.Client // for Updates, which wait
 }
 
 // New returns a channel for the bot with this token.
 func New(api, token string) *Channel {
-	return &Channel{
-		api:   strings.TrimRight(api, "/"),
-		token: token,
-		client: &http.Client{
-			Timeout: requestTimeout,
+	client := func(timeout time.Duration) *http.Client {
+		return &http.Client{
+			Timeout: timeout,
 			// The URL holds the token, so it is never sent anywhere else.
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		},
+		}
 	}
-}
-
-type answer struct {
-	OK     bool `json:"ok"`
-	Result struct {
-		MessageID int64 `json:"message_id"`
-	} `json:"result"`
-	Description string `json:"description"`
-	Parameters  struct {
-		RetryAfter int `json:"retry_after"`
-	} `json:"parameters"`
+	return &Channel{api: strings.TrimRight(api, "/"), token: token, client: client(requestTimeout), poller: client(MaxPoll)}
 }
 
 // Send implements notify.Channel. The text is sent as it is, without markup,
 // so nothing in an alert can change the look of a message.
 func (c *Channel) Send(ctx context.Context, m notify.Message) (string, error) {
-	body, err := json.Marshal(map[string]any{
+	var sent struct {
+		MessageID int64 `json:"message_id"`
+	}
+	err := c.call(ctx, c.client, "sendMessage", map[string]any{
 		"chat_id":              m.Recipient,
 		"text":                 shorten(m.Text),
 		"link_preview_options": map[string]bool{"is_disabled": true},
-	})
+	}, &sent)
 	if err != nil {
 		return "", err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.api+"/bot"+c.token+"/sendMessage", bytes.NewReader(body))
+	return strconv.FormatInt(sent.MessageID, 10), nil
+}
+
+// call runs a method of the Bot API and reads its result. Every error is a
+// SendError without the token.
+func (c *Channel) call(ctx context.Context, client *http.Client, method string, parameters, result any) error {
+	body, err := json.Marshal(parameters)
 	if err != nil {
-		return "", &notify.SendError{Reason: "telegram: the API address or the token is malformed"}
+		return &notify.SendError{Reason: "telegram: " + err.Error(), Permanent: true}
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.api+"/bot"+c.token+"/"+method, bytes.NewReader(body))
+	if err != nil {
+		return &notify.SendError{Reason: "telegram: the API address or the token is malformed"}
 	}
 	request.Header.Set("Content-Type", "application/json")
 
-	response, err := c.client.Do(request)
+	response, err := client.Do(request)
 	if err != nil {
-		return "", &notify.SendError{Reason: "telegram: " + withoutURL(err)}
+		return &notify.SendError{Reason: "telegram: " + withoutURL(err)}
 	}
 	defer response.Body.Close()
-	content, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+	content, err := io.ReadAll(io.LimitReader(response.Body, maxAnswer))
 	if err != nil {
-		return "", &notify.SendError{Reason: "telegram: read the answer: " + withoutURL(err)}
+		return &notify.SendError{Reason: "telegram: read the answer: " + withoutURL(err)}
 	}
-	var a answer
-	if json.Unmarshal(content, &a) != nil || a.OK && response.StatusCode != http.StatusOK {
-		return "", &notify.SendError{Reason: fmt.Sprintf("telegram: unexpected answer with status %d", response.StatusCode)}
+	var a struct {
+		OK          bool            `json:"ok"`
+		Result      json.RawMessage `json:"result"`
+		Description string          `json:"description"`
+		Parameters  struct {
+			RetryAfter int `json:"retry_after"`
+		} `json:"parameters"`
+	}
+	if json.Unmarshal(content, &a) != nil || a.OK && (response.StatusCode != http.StatusOK || json.Unmarshal(a.Result, result) != nil) {
+		return &notify.SendError{Reason: fmt.Sprintf("telegram: unexpected answer with status %d", response.StatusCode)}
 	}
 	if !a.OK {
-		return "", &notify.SendError{
+		return &notify.SendError{
 			Reason: fmt.Sprintf("telegram: status %d: %s", response.StatusCode, a.Description),
 			// 400: no such chat, or a text it refuses. 403: the bot was
 			// blocked or removed. 401 and 404 mean a wrong token, which an
@@ -107,7 +119,7 @@ func (c *Channel) Send(ctx context.Context, m notify.Message) (string, error) {
 			RetryAfter: time.Duration(a.Parameters.RetryAfter) * time.Second,
 		}
 	}
-	return strconv.FormatInt(a.Result.MessageID, 10), nil
+	return nil
 }
 
 // withoutURL drops the URL that net/http puts into its errors, because it

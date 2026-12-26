@@ -113,10 +113,11 @@ docker run --rm -p 8081:8081 excubitor-fake-telegram
 
 | Request | Effect |
 | --- | --- |
-| `POST /bot<token>/sendMessage`, `getMe` | The Bot API. Every other method answers 404 |
-| `GET /_control/requests` | Lists the calls received, with their time, body and answer |
+| `POST /bot<token>/sendMessage`, `getMe`, `getUpdates` | The Bot API. Every other method answers 404. Like Telegram, `getUpdates` answers 409 while another call waits |
+| `POST /_control/messages` | Sends a private message to the bot: `from` (the number of the person), `username`, `text` |
+| `GET /_control/requests` | Lists the calls received, with their time, body and answer. Of `getUpdates` only those that failed |
 | `DELETE /_control/requests` | Forgets the calls and the faults |
-| `POST /_control/faults` | Queues a fault for the next calls: `status` (400 to 599), `retry_after_seconds`, `delay_ms`, `no_answer`, `times` |
+| `POST /_control/faults` | Queues a fault for the next calls, except `getUpdates`: `status` (400 to 599), `retry_after_seconds`, `delay_ms`, `no_answer`, `times` |
 
 ### Fake notifier and two-replica helper (EXC-118)
 
