@@ -71,6 +71,7 @@ Names follow the Prometheus naming practices, with these rules.
 | `notification` | Times measured across the whole hot path, per notification | `notifier` |
 | `notifier` | Claiming rows, leases, skipped sends | `notifier` |
 | `channel` | Calls to channel providers | `notifier` |
+| `chat` | What people press and write in a chat | `api` |
 | `db` | Connection pools, one per role (EXC-196) | every role |
 | `build` | Version information | every role |
 
@@ -84,7 +85,7 @@ A metric may carry only labels from this list, and only with the values the list
 | --- | --- | --- |
 | `source` | The kind of integration endpoint: `generic`, `alertmanager`, `grafana`, and one value per preset shipped in the repository | Ingest |
 | `code` | The HTTP status code the binary returned, as a number: for ingest `202`, `400`, `401`, `413`, `429`, `503` and any other code the handler can return | Ingest |
-| `reason` | A fixed enumeration per metric, declared in code: for example `body_too_large`, `rate_limited`, `unauthenticated`, `invalid_json` for rejected requests; `not_firing`, `suppressed` for skipped sends | Ingest, notifier |
+| `reason` | A fixed enumeration per metric, declared in code: for example `body_too_large`, `rate_limited`, `unauthenticated`, `invalid_json` for rejected requests; `not_firing`, `suppressed` for skipped sends; `unknown_button`, `not_linked`, `no_permission` for refused presses | Ingest, notifier, chat |
 | `result` | A fixed enumeration per metric, declared in code: for example `applied`, `unmappable`, `error` for inbox processing; `accepted`, `retryable_error`, `permanent_error`, `rate_limited`, `timeout` for channel sends | Inbox, channel |
 | `kind` | The timer kinds of ADR-0005: `escalation_step`, `snooze_expiry`, `acknowledgement_expiry`, `silence_expiry`, `hold_end`, as in schema v0 | Timer |
 | `state` | A queue or pool state: `pending`, `sending` for the outbox; `idle`, `in_use` for a pool | Outbox, db |
@@ -195,6 +196,12 @@ This is the first table of hot path metrics. Task EXC-267 implements every row a
 | `excubitor_channel_send_attempts_total` | counter | `channel`, `result` | Calls to a channel provider, by outcome | |
 | `excubitor_channel_send_duration_seconds` | histogram | `channel` | Duration of one provider call | `provider` |
 | `excubitor_channel_fallback_total` | counter | `channel` | Times a notification moved to a fallback channel; the label is the channel that failed | |
+
+### Chat
+
+| Metric | Type | Labels | What it measures | Bucket set |
+| --- | --- | --- | --- | --- |
+| `excubitor_chat_refused_actions_total` | counter | `reason` | Presses of a button that changed nothing, because of who pressed it or because the button is unknown (EXC-215) | |
 
 ### Common to every role
 

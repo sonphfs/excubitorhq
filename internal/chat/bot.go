@@ -5,6 +5,7 @@ package chat
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"regexp"
 	"strconv"
 	"strings"
@@ -32,29 +33,52 @@ const (
 // out.
 var usernames = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}$`)
 
-// Bot answers what people write to the bot in private. It links Telegram
-// accounts to users (backlog task EXC-214).
+// Telegram is what the bot does in Telegram, as telegram.Channel does it.
+type Telegram interface {
+	notify.Channel
+	Answer(ctx context.Context, pressID, text string, alert bool) error
+	SetButtons(ctx context.Context, chatID, messageID int64, buttons [][]notify.Button) error
+}
+
+// Bot answers what people write to the bot in private, which links Telegram
+// accounts to users (backlog task EXC-214), and the buttons that they press
+// below alerts (EXC-215).
 type Bot struct {
 	OrganizationID string
 	Clock          clock.Clock
-	Channel        notify.Channel
+	Logger         *slog.Logger
+	Telegram       Telegram
+	Refused        func(reason string) // counts the presses that change nothing; may be nil
 
 	strangers time.Time // the last answer to one of them
 }
 
-// Handle is for Poller, which calls it for one message at a time.
-func (b *Bot) Handle(ctx context.Context, tx *store.Store, m telegram.Message) (func(context.Context) error, error) {
+// Handle is for Poller, which calls it for one update at a time.
+func (b *Bot) Handle(ctx context.Context, tx *store.Store, u telegram.Update) (func(context.Context) error, error) {
+	switch {
+	case u.Press != nil:
+		return b.press(ctx, tx, *u.Press)
+	case u.Message != nil:
+		return b.read(ctx, tx, *u.Message)
+	default:
+		return nil, nil
+	}
+}
+
+func accountID(from int64) string { return strconv.FormatInt(from, 10) }
+
+func (b *Bot) read(ctx context.Context, tx *store.Store, m telegram.Message) (func(context.Context) error, error) {
 	if !m.Private {
 		return nil, nil // everybody in the group would see the code
 	}
 	now := b.Clock.Now()
-	account := store.ChatAccount{Provider: "telegram", ID: strconv.FormatInt(m.From, 10)}
+	account := store.ChatAccount{Provider: "telegram", ID: accountID(m.From)}
 	if usernames.MatchString(m.Username) {
 		account.Username = m.Username
 	}
 	answer := func(text string) func(context.Context) error {
 		return func(ctx context.Context) error {
-			_, err := b.Channel.Send(ctx, notify.Message{Recipient: account.ID, Text: text})
+			_, err := b.Telegram.Send(ctx, notify.Message{Recipient: account.ID, Text: text})
 			return err
 		}
 	}

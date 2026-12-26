@@ -1,6 +1,6 @@
 # Run the server
 
-> **Early development version.** Without further setup, every new alert, and its end, becomes one Telegram message to one fixed chat. Teams, schedules and escalation policies can be created through the REST API. People who have linked their Telegram account can be paged, but nobody can acknowledge an alert yet (EXC-215). Do not rely on it to wake anyone.
+> **Early development version.** Without further setup, every new alert, and its end, becomes one Telegram message to one fixed chat. Teams, schedules and escalation policies can be created through the REST API. People who have linked their Telegram account can be paged, and can acknowledge, snooze and resolve an alert with the buttons below its message. This has been tested against a fake Telegram only. Do not rely on it to wake anyone.
 
 ## Settings
 
@@ -111,7 +111,7 @@ curl -i http://localhost:8080/v1/ingest/generic \
 - `413` means that the payload is larger than the limit, and `400` that its JSON is nested deeper than 100 levels. Nothing is stored then, and sending it again does not help. A request has 5 seconds for its headers and 30 seconds in all; after that the answer is `408`, or none.
 - The same alert again is counted, not sent. An alert is the same if it has the same `fingerprint`, or without one the same `labels`, or without those the same `title`.
 - Send `"status": "resolved"` with the same fingerprint, labels or title when the problem is over. That sends a message and closes the alert. If the alert comes back, it is sent again.
-- **An alert that is never resolved is sent once and never again.** Nothing but the source can close it until people can (EXC-215).
+- **Without an escalation policy, an alert that is never resolved is sent once and never again.** The source closes it, or a linked user with the button Resolve. The buttons work only while a process with the role `api` runs, because that role reads what people press.
 - A payload without a `title` is sent too, with a note that it could not be read. This is so each time.
 - `/v1/ingest/alertmanager` and `/v1/ingest/grafana` take the webhooks of Alertmanager and Grafana. One webhook is one alert: a notification group of the tool, which fires as long as one of its members does. Set `EXCUBITOR_INGEST_SOURCE_TYPE` to `alertmanager` or `grafana`, on every replica the same: the token decides how a payload is read, not the path. To read another format as well, create an integration through the REST API. It gets a token of its own.
 - A source that cannot send a header can put the token at the end of the URL: `/v1/ingest/generic/<token>`. Prefer the header, because a proxy can write URLs to its log.

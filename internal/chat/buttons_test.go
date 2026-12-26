@@ -1,0 +1,265 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package chat_test
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/sonphfs/excubitorhq/internal/app/apptest"
+	"github.com/sonphfs/excubitorhq/internal/chat"
+	"github.com/sonphfs/excubitorhq/internal/notify"
+	"github.com/sonphfs/excubitorhq/internal/notify/notifytest"
+	"github.com/sonphfs/excubitorhq/internal/notify/telegram"
+	"github.com/sonphfs/excubitorhq/internal/store"
+)
+
+var org = store.Default.OrganizationID
+
+// phone records what a press leads to.
+type phone struct {
+	*notifytest.Channel
+	mu      sync.Mutex
+	answer  string
+	alert   bool
+	buttons [][]notify.Button
+	edited  string // chat and message
+}
+
+func (p *phone) Answer(_ context.Context, _, text string, alert bool) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.answer, p.alert = text, alert
+	return nil
+}
+
+func (p *phone) SetButtons(_ context.Context, chatID, messageID int64, buttons [][]notify.Button) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.buttons, p.edited = buttons, fmt.Sprint(chatID, " ", messageID)
+	return nil
+}
+
+func labels(buttons [][]notify.Button) string {
+	var rows []string
+	for _, row := range buttons {
+		var names []string
+		for _, b := range row {
+			names = append(names, b.Label)
+		}
+		rows = append(rows, strings.Join(names, ", "))
+	}
+	return strings.Join(rows, " / ")
+}
+
+// scene is one replica with a policy that pages the Telegram accounts 5 and
+// then 6, and an alert that has just paged 5.
+type scene struct {
+	*apptest.Cluster
+	phone   *phone
+	bot     *chat.Bot
+	refused []string
+	buttons map[string]string // data by label
+	users   []string
+}
+
+func newScene(t *testing.T) *scene {
+	t.Helper()
+	s := &scene{Cluster: apptest.New(t, 1), buttons: map[string]string{}}
+	s.phone = &phone{Channel: notifytest.New(s.Clock)}
+	s.bot = &chat.Bot{
+		OrganizationID: org, Clock: s.Clock, Logger: slog.New(slog.NewTextHandler(t.Output(), nil)), Telegram: s.phone,
+		Refused: func(reason string) { s.refused = append(s.refused, reason) },
+	}
+	s.users = s.Escalate(t, 0, "5", "6")
+	s.Alert(t, "Disk is full")
+	for range 3 {
+		s.Tick(t, time.Second)
+	}
+	sent := s.Replicas[0].Channel.Sent()
+	if len(sent) != 1 || labels(sent[0].Buttons) != "Ack, Snooze, Resolve" {
+		t.Fatalf("sent %+v", sent)
+	}
+	s.learn(sent[0].Buttons)
+	return s
+}
+
+func (s *scene) learn(buttons [][]notify.Button) {
+	for _, row := range buttons {
+		for _, b := range row {
+			s.buttons[b.Label] = b.Data
+		}
+	}
+}
+
+// press returns the answer, and the buttons of the message after it. These
+// are "same" if the press did not touch the message.
+func (s *scene) press(t *testing.T, from int64, label string) (answer, buttons string) {
+	t.Helper()
+	data, ok := s.buttons[label]
+	if !ok {
+		data = label
+	}
+	s.phone.answer, s.phone.edited = "", ""
+	after, err := s.bot.Handle(t.Context(), s.Store, telegram.Update{Press: &telegram.Press{ID: "1", From: from, Data: data, ChatID: 77, MessageID: 8}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := after(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if s.phone.edited == "" {
+		return s.phone.answer, "same"
+	}
+	if s.phone.edited != "77 8" {
+		t.Errorf("edited %s", s.phone.edited)
+	}
+	s.learn(s.phone.buttons)
+	return s.phone.answer, labels(s.phone.buttons)
+}
+
+func (s *scene) want(t *testing.T, from int64, label, answer, buttons string) {
+	t.Helper()
+	if gotAnswer, got := s.press(t, from, label); gotAnswer != answer || got != buttons {
+		t.Errorf("%d presses %s: %q and buttons %q, want %q and %q", from, label, gotAnswer, got, answer, buttons)
+	}
+}
+
+func (s *scene) state(t *testing.T) store.GroupState {
+	t.Helper()
+	token, err := base64.RawURLEncoding.DecodeString(s.buttons["Ack"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	button, err := s.Store.Button(t.Context(), org, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := s.Store.GroupState(t.Context(), org, button.AlertGroupID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return state
+}
+
+// link adds a user with a Telegram account.
+func (s *scene) link(t *testing.T, name, role string, account int64) string {
+	t.Helper()
+	u, err := s.Store.CreateUser(t.Context(), org, store.User{Email: name, Name: name, Role: role, TimeZone: "Asia/Ho_Chi_Minh"}, apptest.Start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := s.Store.CreateLinkCode(t.Context(), org, u.ID, "telegram", apptest.Start, s.Clock.Now().Add(time.Hour))
+	if err == nil {
+		_, err = s.Store.LinkChatAccount(t.Context(), org, code, store.ChatAccount{Provider: "telegram", ID: fmt.Sprint(account)}, s.Clock.Now())
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u.ID
+}
+
+const (
+	notLinked = "Your Telegram account is not linked to an Excubitor user. Open a private chat with this bot, press Start and send your one-time code."
+	noRight   = "You do not have permission to act on alerts of team Core."
+	stale     = "This button is no longer valid."
+)
+
+// AC-N9-04, AC-N9-07 and E23: these presses change nothing.
+func TestPressesThatAreRefused(t *testing.T) {
+	t.Parallel()
+	s := newScene(t)
+	s.link(t, "eve", "user", 7)
+	for _, label := range []string{"Ack", "Snooze", "Resolve"} {
+		s.want(t, 8, label, notLinked, "same")
+		s.want(t, 7, label, noRight, "same")
+		s.want(t, 6, label, noRight, "same") // is paged later
+	}
+	unknown := base64.RawURLEncoding.EncodeToString(make([]byte, 16))
+	for _, data := range []string{unknown, unknown + "AAAA", s.buttons["Ack"] + "=", "", "ack", strings.Repeat("A", 4096)} {
+		s.want(t, 5, data, stale, "same")
+	}
+	if !s.phone.alert {
+		t.Error("a refusal disappears by itself")
+	}
+	if len(s.refused) != 15 {
+		t.Errorf("%d refusals counted, want 15: %q", len(s.refused), s.refused)
+	}
+	if got := s.state(t).Status; got != "firing" {
+		t.Errorf("the group is %s", got)
+	}
+
+	// The next step comes as if nobody had pressed, and gives its person the
+	// right to act.
+	s.Tick(t, time.Minute)
+	s.Tick(t, time.Second)
+	if n := len(s.Replicas[0].Channel.Sent()); n != 2 {
+		t.Fatalf("%d pages, want 2", n)
+	}
+	s.want(t, 6, "Ack", "Acknowledged.", "Resolve")
+	if got := s.state(t); got.AcknowledgedBy != s.users[1] {
+		t.Errorf("the group is %+v", got)
+	}
+}
+
+// AC-N9-05 and AC-N9-06, E14, E16, E20 to E22.
+func TestAnAlertFromAckToResolve(t *testing.T) {
+	t.Parallel()
+	s := newScene(t)
+	s.want(t, 5, "Ack", "Acknowledged.", "Resolve")
+	if s.phone.alert {
+		t.Error("the answer has to be closed")
+	}
+	if got := s.state(t); got.Status != "acknowledged" || got.AcknowledgedBy != s.users[0] {
+		t.Errorf("the group is %+v", got)
+	}
+	s.Tick(t, 5*time.Minute)
+	s.Tick(t, time.Second)
+	if n := len(s.Replicas[0].Channel.Sent()); n != 1 {
+		t.Errorf("%d pages, want 1: somebody has acknowledged", n)
+	}
+
+	member := s.link(t, "dan", "user", 9)
+	s.want(t, 9, "Ack", noRight, "same")
+	teams, err := s.Store.Teams(t.Context(), org, "", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Store.PutTeamMember(t.Context(), org, teams[0].ID, member, "member", s.Clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	s.want(t, 9, "Ack", "Already acknowledged by 5 at 2027-01-04 16:00 UTC+07:00.", "Resolve")
+	s.want(t, 9, "Snooze", "Snooze is only possible while the alert is firing.", "Resolve")
+
+	if err := s.Store.UnlinkChatAccount(t.Context(), org, "telegram", "5", s.Clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	s.want(t, 5, "Resolve", notLinked, "same")
+	s.link(t, "root", "admin", 10)
+	s.want(t, 10, "Resolve", "Resolved.", "")
+	s.want(t, 9, "Resolve", "Already resolved at 2027-01-04 16:05 UTC+07:00.", "")
+	s.want(t, 9, "Ack", "Already resolved at 2027-01-04 16:05 UTC+07:00.", "")
+}
+
+// E17 and E19.
+func TestASnooze(t *testing.T) {
+	t.Parallel()
+	s := newScene(t)
+	s.want(t, 5, "Snooze", "", "30 min, 1 hour, 4 hours, Back")
+	s.want(t, 5, "Back", "", "Ack, Snooze, Resolve")
+	if got := s.state(t).Status; got != "firing" {
+		t.Errorf("looking at the durations made the group %s", got)
+	}
+	s.want(t, 5, "1 hour", "Snoozed until 2027-01-04 10:00 UTC+00:00.", "Resolve")
+	s.want(t, 5, "Ack", "Snoozed by 5 until 2027-01-04 10:00 UTC+00:00.", "Resolve")
+	s.want(t, 5, "Back", "", "Resolve")
+	if got := s.state(t); got.Status != "snoozed" || !got.SnoozedUntil.Equal(s.Clock.Now().Add(time.Hour)) {
+		t.Errorf("the group is %+v", got)
+	}
+}

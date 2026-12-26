@@ -58,6 +58,17 @@ func (o *fakeOutbox) CancelUnwanted(ctx context.Context, _ string, n store.Notif
 	return n.ID == o.unwanted, ctx.Err()
 }
 
+func (o *fakeOutbox) DescribeGroup(_ context.Context, _, id string) (store.GroupDescription, error) {
+	if id == "broken" {
+		return store.GroupDescription{}, errors.New("no database")
+	}
+	return store.GroupDescription{Status: "firing"}, nil
+}
+
+func (o *fakeOutbox) Buttons(context.Context, string, string) ([]store.Button, error) {
+	return []store.Button{{Token: make([]byte, 16), Action: store.DoAcknowledge}}, nil
+}
+
 func (o *fakeOutbox) MarkSent(ctx context.Context, _ string, n store.Notification, now time.Time, id string) error {
 	return o.record(ctx, n.ID, result{"sent", now, id})
 }
@@ -151,5 +162,22 @@ func TestAnUnwantedPageIsNotSent(t *testing.T) {
 	}
 	if len(outbox.results) != 1 || outbox.results["b"].status != "sent" {
 		t.Errorf("results %+v", outbox.results)
+	}
+}
+
+// Buttons help, but a page must not wait for them.
+func TestButtonsFitTheAlertGroup(t *testing.T) {
+	buttons := map[string]int{}
+	n := newNotifier(&fakeOutbox{}, clock.NewFake(start), func(_ context.Context, m notify.Message) (string, error) {
+		buttons[m.Recipient] = len(m.Buttons)
+		return "id", nil
+	})
+	for _, group := range []string{"", "broken", "firing"} {
+		if err := n.send(t.Context(), store.Notification{ID: "a", Channel: "telegram", Recipient: group, GroupID: group}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(buttons) != 3 || buttons[""] != 0 || buttons["broken"] != 0 || buttons["firing"] != 1 {
+		t.Errorf("rows of buttons: %v", buttons)
 	}
 }

@@ -69,11 +69,15 @@ func (c *Channel) Send(ctx context.Context, m notify.Message) (string, error) {
 	var sent struct {
 		MessageID int64 `json:"message_id"`
 	}
-	err := c.call(ctx, c.client, "sendMessage", map[string]any{
+	parameters := map[string]any{
 		"chat_id":              m.Recipient,
 		"text":                 shorten(m.Text),
 		"link_preview_options": map[string]bool{"is_disabled": true},
-	}, &sent)
+	}
+	if len(m.Buttons) > 0 {
+		parameters["reply_markup"] = keyboard(m.Buttons)
+	}
+	err := c.call(ctx, c.client, "sendMessage", parameters, &sent)
 	if err != nil {
 		return "", err
 	}

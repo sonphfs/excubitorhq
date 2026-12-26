@@ -40,3 +40,10 @@ func Allowed(p Permission, role, userID, ownerID string) bool {
 		return false
 	}
 }
+
+// MayRespond says whether a user may acknowledge, snooze or resolve an alert
+// group. Involved is true for the team that the group belongs to, and for
+// people whom it has paged.
+func MayRespond(role string, involved bool) bool {
+	return role == Admin || role == User && involved
+}

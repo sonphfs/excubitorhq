@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sonphfs/excubitorhq/internal/app"
+	"github.com/sonphfs/excubitorhq/internal/chat"
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/notify"
 	"github.com/sonphfs/excubitorhq/internal/store"
@@ -33,6 +34,8 @@ const (
 type Outbox interface {
 	ClaimNotifications(ctx context.Context, organizationID string, now time.Time, lease time.Duration, limit int32) ([]store.Notification, error)
 	CancelUnwanted(ctx context.Context, organizationID string, n store.Notification) (bool, error)
+	Buttons(ctx context.Context, organizationID, groupID string) ([]store.Button, error)
+	DescribeGroup(ctx context.Context, organizationID, groupID string) (store.GroupDescription, error)
 	MarkSent(ctx context.Context, organizationID string, n store.Notification, now time.Time, providerMessageID string) error
 	MarkRetry(ctx context.Context, organizationID string, n store.Notification, nextAttempt time.Time, reason string) error
 	MarkFailed(ctx context.Context, organizationID string, n store.Notification, now time.Time, reason string) error
@@ -95,7 +98,7 @@ func (n *Notifier) send(ctx context.Context, item store.Notification) error {
 	var id string
 	var err error
 	if channel, ok := n.Channels[item.Channel]; ok {
-		id, err = channel.Send(ctx, notify.Message{Recipient: item.Recipient, Text: item.Message})
+		id, err = channel.Send(ctx, notify.Message{Recipient: item.Recipient, Text: item.Message, Buttons: n.buttons(ctx, item, logger)})
 	} else {
 		err = errors.New("the channel is not configured in this process")
 	}
@@ -113,6 +116,23 @@ func (n *Notifier) send(ctx context.Context, item store.Notification) error {
 	wait := max(retryWait(item.Attempt), advice.RetryAfter)
 	logger.Warn("notification not sent, trying again", "error", advice.Reason, "retry_in_seconds", wait.Seconds())
 	return n.recorded(logger, n.Outbox.MarkRetry(ctx, n.OrganizationID, item, now.Add(wait), advice.Reason))
+}
+
+// buttons returns those that fit the state of the alert group. A message
+// without them is better than none.
+func (n *Notifier) buttons(ctx context.Context, item store.Notification, logger *slog.Logger) [][]notify.Button {
+	if item.GroupID == "" {
+		return nil
+	}
+	group, err := n.Outbox.DescribeGroup(ctx, n.OrganizationID, item.GroupID)
+	if err == nil {
+		var all []store.Button
+		if all, err = n.Outbox.Buttons(ctx, n.OrganizationID, item.GroupID); err == nil {
+			return chat.Keyboard(group.Status, all)
+		}
+	}
+	logger.Error("the notification has no buttons", "error", err.Error())
+	return nil
 }
 
 func (n *Notifier) recorded(logger *slog.Logger, err error) error {

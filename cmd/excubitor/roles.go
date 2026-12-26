@@ -79,7 +79,7 @@ func role(name app.Role, c config.Config, status *app.Status, metrics *obs.Metri
 			}
 			channel := telegram.New(c.TelegramAPI, c.TelegramBotToken)
 			api.Telegram = channel
-			bot := &chat.Bot{OrganizationID: store.Default.OrganizationID, Clock: dbClock, Channel: channel}
+			bot := &chat.Bot{OrganizationID: store.Default.OrganizationID, Clock: dbClock, Logger: logger.With("component", "chat"), Telegram: channel, Refused: metrics.ChatActionRefused}
 			poller := &chat.Poller{
 				Source: channel, Store: s, Clock: dbClock, Logger: logger.With("component", "chat"),
 				OrganizationID: store.Default.OrganizationID, BotID: telegram.BotID(c.TelegramBotToken), Handle: bot.Handle,

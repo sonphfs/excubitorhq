@@ -3,7 +3,10 @@
 package telegram
 
 import (
+	"strings"
 	"testing"
+
+	"github.com/sonphfs/excubitorhq/internal/notify"
 )
 
 func TestUpdates(t *testing.T) {
@@ -50,5 +53,46 @@ func TestBotID(t *testing.T) {
 		if got := BotID(token); got != want {
 			t.Errorf("BotID(%q) = %q, want %q", token, got, want)
 		}
+	}
+}
+
+func TestButtons(t *testing.T) {
+	fake, channel := setup(t)
+	buttons := [][]notify.Button{{{Label: "Ack", Data: "a"}, {Label: "Resolve", Data: "r"}}, {{Label: "More", Data: "m"}}}
+	if _, err := channel.Send(t.Context(), notify.Message{Recipient: "42", Text: "x", Buttons: buttons}); err != nil {
+		t.Fatal(err)
+	}
+	const markup = `"reply_markup":{"inline_keyboard":[[{"callback_data":"a","text":"Ack"},{"callback_data":"r","text":"Resolve"}],[{"callback_data":"m","text":"More"}]]}`
+	if got := string(fake.Requests()[0].Body); !strings.Contains(got, markup) {
+		t.Errorf("sent %s", got)
+	}
+
+	fake.Press(5, 42, 1, "a")
+	got, err := channel.Updates(t.Context(), 0)
+	if err != nil || len(got) != 1 || got[0].Press == nil {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	p := *got[0].Press
+	if p.ID == "" || p.From != 5 || p.ChatID != 42 || p.MessageID != 1 || p.Data != "a" {
+		t.Errorf("press %+v", p)
+	}
+	if err := channel.Answer(t.Context(), p.ID, "Done.", true); err != nil {
+		t.Error(err)
+	}
+	if err := channel.Answer(t.Context(), p.ID, strings.Repeat("ß", 300), true); err != nil {
+		t.Errorf("a long answer: %v", err)
+	}
+	if err := channel.SetButtons(t.Context(), p.ChatID, p.MessageID, nil); err != nil {
+		t.Error(err)
+	}
+	if got := string(fake.Requests()[3].Body); !strings.Contains(got, `"inline_keyboard":[]`) {
+		t.Errorf("no buttons are %s", got)
+	}
+	if err := channel.SetButtons(t.Context(), p.ChatID, 99, nil); err == nil {
+		t.Error("a message that does not exist was changed")
+	}
+	same := &notify.SendError{Reason: "telegram: status 400: Bad Request: message is not modified: specified new message content"}
+	if err := unchanged(same); err != nil {
+		t.Errorf("a message that is right already: %v", err)
 	}
 }

@@ -25,3 +25,16 @@ func TestAllowed(t *testing.T) {
 		t.Error("something without an owner belongs to nobody")
 	}
 }
+
+func TestMayRespond(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		role     string
+		involved bool
+		want     bool
+	}{{Admin, false, true}, {Admin, true, true}, {User, true, true}, {User, false, false}, {"", true, false}, {"owner", true, false}} {
+		if got := MayRespond(tt.role, tt.involved); got != tt.want {
+			t.Errorf("%q, involved %t: %t", tt.role, tt.involved, got)
+		}
+	}
+}

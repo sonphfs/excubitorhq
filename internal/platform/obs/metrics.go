@@ -21,6 +21,7 @@ type Metrics struct {
 	pools    *poolCollector
 
 	partitionMissing, partitionsOverdue prometheus.Gauge
+	chatRefused                         *prometheus.CounterVec
 }
 
 // NewMetrics returns the metrics of a process that has just started.
@@ -39,10 +40,14 @@ func NewMetrics() *Metrics {
 		Name: "excubitor_inbox_overdue_partitions",
 		Help: "Partitions of alert_event past the retention time that could not be dropped.",
 	})
+	m.chatRefused = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "excubitor_chat_refused_actions_total",
+		Help: "Presses of a button in a chat that changed nothing, because of who pressed it or because the button is unknown.",
+	}, []string{"reason"})
 	m.registry.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
-		build, m.pools)
+		build, m.pools, m.chatRefused)
 	return m
 }
 
@@ -58,6 +63,10 @@ func (m *Metrics) SetPartitions(tomorrowMissing bool, overdue int) {
 	m.partitionMissing.Set(missing)
 	m.partitionsOverdue.Set(float64(overdue))
 }
+
+// ChatActionRefused counts a press of a button that changed nothing because
+// of who pressed it, or because the button is unknown.
+func (m *Metrics) ChatActionRefused(reason string) { m.chatRefused.WithLabelValues(reason).Inc() }
 
 // Handler answers GET /metrics. It belongs on the internal listener only.
 func (m *Metrics) Handler() http.Handler {

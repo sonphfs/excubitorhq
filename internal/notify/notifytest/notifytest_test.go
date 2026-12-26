@@ -5,6 +5,7 @@ package notifytest
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -25,7 +26,7 @@ func TestChannel(t *testing.T) {
 	if id, err := c.Send(t.Context(), message); err != nil || id != "2" {
 		t.Errorf("second call: %q, %v", id, err)
 	}
-	if got := c.Sent(); len(got) != 2 || got[1] != (Sent{message, start}) {
+	if got := c.Sent(); len(got) != 2 || !reflect.DeepEqual(got[1], Sent{message, start}) {
 		t.Errorf("sent = %+v", got)
 	}
 }
