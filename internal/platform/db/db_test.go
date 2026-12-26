@@ -4,6 +4,7 @@ package db_test
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"slices"
 	"strings"
@@ -296,5 +297,25 @@ func TestPostgreSQLNoticesThatAReplicaIsGone(t *testing.T) {
 		if err := pool.QueryRow(t.Context(), "SELECT current_setting($1)", name).Scan(&got); err != nil || got != want {
 			t.Errorf("%s is %q, want %q (%v)", name, got, want, err)
 		}
+	}
+}
+
+// A proxy that stays while PostgreSQL behind it is gone confirms all data, so
+// neither side of the connection notices anything.
+func TestAStatementWithoutAnAnswerEnds(t *testing.T) {
+	t.Parallel()
+	link, url := dbtest.NewLink(t, dbtest.Empty(t))
+	pool, err := db.Open(t.Context(), url, db.Options{Name: "test", MaxConns: 1, StatementTimeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	link.Cut()
+	if _, err := pool.Exec(t.Context(), "SELECT 1"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("error = %v, want the end of the time", err)
+	}
+	link.Restore()
+	if _, err := pool.Exec(t.Context(), "SELECT 1"); err != nil {
+		t.Errorf("afterwards: %v", err)
 	}
 }

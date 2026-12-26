@@ -35,6 +35,9 @@ const (
 	maxDepth = 100
 	// minToken is shorter than every token. It saves a query.
 	minToken = 32
+	// patience is how long a source waits for the database, twice at most.
+	// Without a limit all requests of an outage would pile up.
+	patience = 10 * time.Second
 )
 
 // formats are the known sources. The integration decides how the engine reads
@@ -46,6 +49,16 @@ type Tokens interface {
 	// IntegrationOfToken returns store.ErrNotFound for a token that does not
 	// work.
 	IntegrationOfToken(ctx context.Context, token string, now time.Time) (store.Integration, error)
+}
+
+// NoDatabase is the Tokens of a handler that stands in while there is no
+// store yet: it answers 503, and counts it.
+var NoDatabase Tokens = noDatabase{}
+
+type noDatabase struct{}
+
+func (noDatabase) IntegrationOfToken(context.Context, string, time.Time) (store.Integration, error) {
+	return store.Integration{}, errors.New("the database cannot be used yet")
 }
 
 // Events keeps received payloads. Batcher does.
@@ -140,7 +153,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	logger = logger.With("organization_id", integration.OrganizationID, "integration_id", integration.ID)
-	id, err := h.Events.Insert(r.Context(), integration.OrganizationID, store.NewEvent{
+	storing, cancel := context.WithTimeout(r.Context(), patience)
+	defer cancel()
+	id, err := h.Events.Insert(storing, integration.OrganizationID, store.NewEvent{
 		IntegrationID: integration.ID, ReceivedAt: h.Clock.Now(), ContentType: r.Header.Get("Content-Type"), Payload: payload,
 	})
 	if err != nil {
@@ -194,6 +209,8 @@ func (h *Handler) integration(ctx context.Context, token string) (store.Integrat
 	if len(token) < minToken {
 		return store.Integration{}, store.ErrNotFound
 	}
+	ctx, cancel := context.WithTimeout(ctx, patience)
+	defer cancel()
 	return h.Tokens.IntegrationOfToken(ctx, token, h.Clock.Now())
 }
 

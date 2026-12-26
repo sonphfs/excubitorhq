@@ -14,6 +14,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -27,6 +28,9 @@ import (
 const (
 	baseURL = "/v1"
 	maxBody = 1 << 20
+	// patience is how long a request may take, which is mostly the wait for
+	// the database. A statement may take 10 seconds (cmd/excubitor/pools.go).
+	patience = 15 * time.Second
 )
 
 // Caller is who sends a request.
@@ -116,7 +120,9 @@ func callerOf(ctx context.Context) Caller {
 // admit lets only authenticated requests through.
 func (a *api) admit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := context.WithValue(r.Context(), requestIDKey, rand.Text())
+		ctx, cancel := context.WithTimeout(r.Context(), patience)
+		defer cancel()
+		ctx = context.WithValue(ctx, requestIDKey, rand.Text())
 		ctx = context.WithValue(ctx, addressKey, clientip.Key(a.Proxies.Of(r)))
 		r = r.WithContext(ctx)
 		// A browser says when another website has caused a request. This also
@@ -179,9 +185,19 @@ func (a *api) fail(w http.ResponseWriter, r *http.Request, err error) {
 	caller, _ := ctx.Value(callerKey).(Caller) // none in a sign-in
 	a.Logger.ErrorContext(ctx, "request failed", "request_id", requestID(ctx),
 		"organization_id", caller.OrganizationID, "error", err.Error())
+	unavailable(ctx, w)
+}
+
+func unavailable(ctx context.Context, w http.ResponseWriter) {
 	w.Header().Set("Retry-After", "5")
 	write(w, newProblem(ctx, http.StatusServiceUnavailable, "unavailable", "The request could not be carried out. Send it again later."))
 }
+
+// Unavailable answers every request as New does without a database. It stands
+// in while there is no store yet.
+var Unavailable http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	unavailable(context.WithValue(r.Context(), requestIDKey, rand.Text()), w)
+})
 
 // once runs a change. With an Idempotency-Key, a repeat of the request gets
 // the first result and changes nothing. The request is identified by the

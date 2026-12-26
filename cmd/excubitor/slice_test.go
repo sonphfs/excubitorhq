@@ -67,8 +67,22 @@ type server struct {
 // requestID looks like a secret and is none.
 var requestID = regexp.MustCompile(`"request_id":"[A-Z2-7]{26}"`)
 
-// startServer runs "excubitor serve" and waits until it is listening.
+// startServer runs "excubitor serve" and waits until it receives alerts and
+// answers the API, if it has these roles.
 func startServer(t *testing.T, databaseURL, telegramURL, roles string, settings ...string) *server {
+	t.Helper()
+	s := launchServer(t, databaseURL, telegramURL, roles, settings...)
+	if s.address != "" || s.api != "" {
+		waitUntil(t, "the server is ready", func() bool {
+			_, body := get(t, "http://"+s.internal+"/readyz")
+			return !strings.Contains(body, "ingest") && !strings.Contains(body, "api")
+		})
+	}
+	return s
+}
+
+// launchServer runs "excubitor serve" and waits until it is listening.
+func launchServer(t *testing.T, databaseURL, telegramURL, roles string, settings ...string) *server {
 	t.Helper()
 	command := exec.CommandContext(t.Context(), os.Args[0], "serve", "--roles", roles) //nolint:gosec // this test binary itself
 	command.Env = append(os.Environ(), asProgram+"=1",

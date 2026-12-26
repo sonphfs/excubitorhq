@@ -70,9 +70,12 @@ func Open(ctx context.Context, url string, o Options) (*pgxpool.Pool, error) {
 		params["tcp_user_timeout"] = milliseconds(userTimeout)
 	}
 
-	if o.Acquired != nil {
-		config.ConnConfig.Tracer = acquireTracer{clock.NewSystem(), o.Acquired}
+	tracer := tracer{clock: clock.NewSystem(), acquired: o.Acquired}
+	if o.StatementTimeout > 0 {
+		tracer.answer = o.StatementTimeout + answerPause
 	}
+	config.ConnConfig.Tracer = tracer
+	config.PingTimeout = connectTimeout
 	pool, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {
 		return nil, fmt.Errorf("open the database: %w", err)
@@ -95,6 +98,7 @@ var (
 const (
 	userTimeout       = 10 * time.Second // for data that nobody confirms; keepalive does not cover it
 	connectTimeout    = 5 * time.Second  // for each host, unless the URL has connect_timeout
+	answerPause       = 5 * time.Second  // after the statement timeout, for the answer
 	pgxConnectTimeout = 2 * time.Minute  // what pgx takes if the URL has none
 )
 
@@ -102,30 +106,44 @@ func seconds(d time.Duration) string { return strconv.Itoa(int(d.Seconds())) }
 
 func milliseconds(d time.Duration) string { return strconv.FormatInt(d.Milliseconds(), 10) }
 
-// acquireTracer measures the wait for a connection. pgx accepts only a tracer
-// of queries, so it is one that does nothing for them.
-type acquireTracer struct {
+// tracer measures the wait for a connection, and bounds the wait for the
+// answer of a statement. PostgreSQL ends a slow statement itself. But if it is
+// away and a pooler or a proxy keeps the connection open, nobody else does.
+type tracer struct {
 	clock    clock.Clock
-	acquired func(waited time.Duration)
+	acquired func(waited time.Duration) // may be nil
+	answer   time.Duration              // 0 is no limit
 }
 
 type acquireBegan struct{}
 
-func (t acquireTracer) TraceAcquireStart(ctx context.Context, _ *pgxpool.Pool, _ pgxpool.TraceAcquireStartData) context.Context {
+func (t tracer) TraceAcquireStart(ctx context.Context, _ *pgxpool.Pool, _ pgxpool.TraceAcquireStartData) context.Context {
 	return context.WithValue(ctx, acquireBegan{}, t.clock.Now())
 }
 
-func (t acquireTracer) TraceAcquireEnd(ctx context.Context, _ *pgxpool.Pool, _ pgxpool.TraceAcquireEndData) {
-	if began, ok := ctx.Value(acquireBegan{}).(time.Time); ok {
+func (t tracer) TraceAcquireEnd(ctx context.Context, _ *pgxpool.Pool, _ pgxpool.TraceAcquireEndData) {
+	if began, ok := ctx.Value(acquireBegan{}).(time.Time); ok && t.acquired != nil {
 		t.acquired(t.clock.Now().Sub(began))
 	}
 }
 
-func (acquireTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
-	return ctx
+type answerWait struct{}
+
+// TraceQueryStart returns the context with which pgx runs the statement and
+// reads its rows.
+func (t tracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	if t.answer == 0 {
+		return ctx
+	}
+	ctx, cancel := context.WithTimeout(ctx, t.answer)
+	return context.WithValue(ctx, answerWait{}, cancel)
 }
 
-func (acquireTracer) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+func (t tracer) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryEndData) {
+	if cancel, ok := ctx.Value(answerWait{}).(context.CancelFunc); ok {
+		cancel()
+	}
+}
 
 // TimeSource reads the time of PostgreSQL, the only authority for business
 // time (ADR-0012).
