@@ -16,6 +16,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$(dirname "$here")")
 suite=${SUITE:-smoke}
 directory=$root/bin/$suite
+services=server
+[ "$suite" = smoke ] || services="server proxy"
 image=${IMAGE:-excubitor:local}
 
 export FAKE_TELEGRAM_IMAGE="${FAKE_TELEGRAM_IMAGE:-excubitor-fake-telegram:local}"
@@ -27,7 +29,7 @@ up() {
 	mkdir -p "$directory"
 	docker run --rm --user "$(id -u):$(id -g)" --volume "$directory:/work" \
 		--env EXCUBITOR_TELEGRAM_BOT_TOKEN=1:made-up --env EXCUBITOR_TELEGRAM_CHAT_ID=42 "$image" init -image "$image"
-	docker compose up --detach --wait --wait-timeout 120 server
+	docker compose up --detach --wait --wait-timeout 120 $services
 }
 
 run_test() {
