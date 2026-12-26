@@ -49,4 +49,4 @@ Dependabot proposes updates. An update passes the same checks, and its changelog
 
 ## Licenses in a release
 
-`make third-party-licenses` writes `THIRD_PARTY_LICENSES`: the license and notice texts of every module inside the binaries and of the Go standard library, and where to get the source of the modules under MPL-2.0. The release build runs it and puts the file into every archive. It is not in git. A container image has to carry it too, once there is one (EXC-250).
+`make third-party-licenses` writes `THIRD_PARTY_LICENSES`: the license and notice texts of every module inside the binaries and of the Go standard library, and where to get the source of the modules under MPL-2.0. The release build runs it and puts the file into every archive. It is not in git. The container image has it in `/usr/share/doc/excubitor/`.

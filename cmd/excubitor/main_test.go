@@ -46,6 +46,8 @@ func TestRun(t *testing.T) {
 		{name: "migrate help", args: []string{"migrate", "-h"}, wantCode: 0, wantStderr: "EXCUBITOR_DATABASE_URL"},
 		{name: "migrate without a database", args: []string{"migrate"}, wantCode: 2, wantStderr: "EXCUBITOR_DATABASE_URL"},
 		{name: "migrate with a stray argument", args: []string{"migrate", "down"}, wantCode: 2, wantStderr: "unexpected argument"},
+		{name: "healthcheck help", args: []string{"healthcheck", "-h"}, wantCode: 0, wantStderr: "EXCUBITOR_INTERNAL_ADDRESS"},
+		{name: "healthcheck with a stray argument", args: []string{"healthcheck", "ready"}, wantCode: 2, wantStderr: "unexpected argument"},
 		{name: "unknown command", args: []string{"nope"}, wantCode: 2, wantStderr: `unknown command "nope"`},
 	}
 

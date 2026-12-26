@@ -18,12 +18,13 @@ import (
 const usage = `Usage: excubitor <command>
 
 Commands:
-  serve     Run the server
-  migrate   Create or upgrade the database schema
-  admin     Create an admin, or give a user a new password
-  opsgenie  Save and convert the configuration of an Opsgenie account
-  version   Print the version of this binary
-  help      Print this help
+  serve        Run the server
+  migrate      Create or upgrade the database schema
+  admin        Create an admin, or give a user a new password
+  healthcheck  Ask the server on this machine whether it works
+  opsgenie     Save and convert the configuration of an Opsgenie account
+  version      Print the version of this binary
+  help         Print this help
 `
 
 // The exit codes of every command.
@@ -55,6 +56,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		return runMigrate(ctx, args[1:], getenv, stdout, stderr)
 	case "admin":
 		return runAdmin(ctx, args[1:], getenv, stdout, stderr)
+	case "healthcheck":
+		return runHealthcheck(ctx, args[1:], getenv, stdout, stderr)
 	case "opsgenie":
 		return runOpsgenie(ctx, args[1:], getenv, stdout, stderr)
 	case "version", "--version", "-v":

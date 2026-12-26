@@ -39,6 +39,7 @@ Only your own machine can reach these ports.
 | `make dev-test` | Runs all tests, with the database of the environment. Needs Go |
 | `make dev-down` | Stops everything and keeps the data |
 | `make dev-reset` | Stops everything, and deletes the data and `dev/.env` |
+| `make image` | Builds the image for users as `excubitor:local`, from the `Dockerfile` in the root. Needs Go. `make image-check` then tests it. The environment above uses `dev/Dockerfile` instead |
 
 To work on the code, install the Go version of the `toolchain` line in `go.mod`, or any newer Go from 1.26 on, which fetches that version by itself. Then run once:
 
