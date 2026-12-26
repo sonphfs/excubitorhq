@@ -57,7 +57,7 @@ func send(t *testing.T, s *store.Store, at time.Time) {
 	t.Helper()
 	for all := claim(t, s, at); len(all) > 0; all = claim(t, s, at) {
 		for _, n := range all {
-			if err := s.MarkSent(t.Context(), org, n, at, "1"); err != nil {
+			if _, err := s.MarkSent(t.Context(), org, n, at, "1"); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -128,14 +128,14 @@ func TestOnlyTheFirstPageIsLogged(t *testing.T) {
 		t.Fatalf("%d pages, want 2", len(pages))
 	}
 	for i, page := range pages {
-		if err := s.MarkSent(t.Context(), org, page, start.Add(time.Duration(i+1)*time.Second), "1"); err != nil {
+		if _, err := s.MarkSent(t.Context(), org, page, start.Add(time.Duration(i+1)*time.Second), "1"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if got, want := groupLog(t, pool), "0 created source, 1 notified system"; got != want {
 		t.Errorf("log %q, want %q", got, want)
 	}
-	if err := s.MarkSent(t.Context(), org, pages[0], start, "1"); err == nil || !strings.Contains(err.Error(), "lease") {
+	if _, err := s.MarkSent(t.Context(), org, pages[0], start, "1"); err == nil || !strings.Contains(err.Error(), "lease") {
 		t.Errorf("sent twice: %v", err)
 	}
 }

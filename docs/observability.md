@@ -2,7 +2,7 @@
 
 This page fixes how Excubitor (working name) names its metrics, which labels a metric may carry, which histogram buckets it uses and which fields every log line has. It is the conventions document of backlog task EXC-102. The hot path metrics listed here are the ones task EXC-267 implements on `/metrics` in milestone M1a.
 
-> **Status: Proposed, 2026-12-24. Design phase.** The log format, the health endpoints and the metrics of ingest, of the engine with its inbox and its timers, of the chat and of the connection pools exist. The other metrics arrive in the next pull requests of EXC-267; the list `planned` in `internal/platform/obs/conventions_test.go` names them. Nothing is measured. Every bucket and threshold on this page is a proposal, and so is every metric that does not exist yet. The latency and throughput figures quoted from other documents are design targets, not results.
+> **Status: Proposed, 2026-12-24. Design phase.** The log format, the health endpoints and the metrics of ingest, of the engine with its inbox and its timers, of the outbox and the notifier, of the chat and of the connection pools exist. The other metrics arrive in the next pull requests of EXC-267; the list `planned` in `internal/platform/obs/conventions_test.go` names them. Nothing is measured. Every bucket and threshold on this page is a proposal, and so is every metric that does not exist yet. The latency and throughput figures quoted from other documents are design targets, not results.
 
 Related documents: the service level indicators come from [implementation-analysis.md](implementation-analysis.md) section 6.7 and the non-functional requirements of [system-analysis.md](../system-analysis.md#non-functional-requirements). The queues are described in [ADR-0003](adr/0003-hot-path-queue-on-domain-tables.md), [ADR-0005](adr/0005-leaderless-timers-and-periodic-work.md) and [ADR-0006](adr/0006-notification-delivery-semantics-and-idempotency-key.md); table, column and enumeration names follow [schema v0](design/schema-v0.md). Task codes such as EXC-102 refer to the [backlog](backlog.md).
 
@@ -90,7 +90,7 @@ A metric may carry only labels from this list, and only with the values the list
 | --- | --- | --- |
 | `source` | The kind of integration endpoint: `generic`, `alertmanager`, `grafana`, and one value per preset shipped in the repository | Ingest |
 | `code` | The HTTP status code the binary returned, as a number: for ingest `202`, `400`, `401`, `413`, `429`, `503` and any other code the handler can return | Ingest |
-| `reason` | A fixed enumeration per metric, declared in code: for example `body_too_large`, `nested_too_deep`, `unauthenticated` for rejected requests; `not_firing`, `suppressed` for skipped sends; `unknown_button`, `not_linked`, `no_permission` for refused presses | Ingest, notifier, chat |
+| `reason` | A fixed enumeration per metric, declared in code: for example `body_too_large`, `nested_too_deep`, `unauthenticated` for rejected requests; `not_firing`, `superseded` for skipped sends; `unknown_button`, `not_linked`, `no_permission` for refused presses | Ingest, notifier, chat |
 | `result` | A fixed enumeration per metric, declared in code: for example `applied`, `unmappable` for inbox processing; `accepted`, `retryable_error`, `permanent_error`, `rate_limited`, `timeout` for channel sends | Inbox, channel |
 | `kind` | The timer kinds of ADR-0005: `escalation_step`, `snooze_expiry`, `acknowledgement_expiry`, `silence_expiry`, `hold_end`, as in schema v0 | Timer |
 | `state` | A queue or pool state: `pending`, `sending` for the outbox; `idle`, `in_use` for a pool | Outbox, db |
@@ -144,7 +144,9 @@ The five SLIs are decided in [implementation-analysis.md](implementation-analysi
 Notes on the definitions:
 
 - SLI 1 has no formula in the sources yet. Proposed: the share of requests answered `202` among requests that passed authentication and the size limit. A `503` while PostgreSQL is down counts against it; a `429` and a `413` do not, because they are the limits working as designed (D19). EXC-430 decides.
-- SLI 2 is observed once per page: for the first notification attempt of an alert group, from the `received_at` of the event that opened the group to the moment the request is handed to the provider. It excludes the provider's own response time. Later escalation steps are covered by SLI 3, not SLI 2.
+- SLI 2 is observed once for each message that an alert causes: the pages of the first step, or the message of an alert without a policy. It runs from the `received_at` of the event that opened the group, or opened it again, to the moment the notifier hands the first request to the channel. It excludes the provider's own response time and the short pause, at most one second, that keeps this process below the rate limit of the provider. If the message has to go back to the outbox because of that limit, that was no attempt. A timer causes the later steps and the pages after a snooze or an acknowledgement, so SLI 3 covers them, not SLI 2.
+- SLI 4 is observed once for each person or chat that the first step pages, when the first of their accounts has accepted the page. A page that no provider ever accepts has no observation. Compare the count with that of SLI 2 to see such pages.
+- A message that says that an alert is resolved, or that could not be read, belongs to neither.
 - `received_at` is set on the ingest path, which does not run on engine ticks. [ADR-0012](adr/0012-time-source-and-simulated-time.md) (Proposed, EXC-097) gives its time source: the `Clock` reading at the moment the request body has been read, which is PostgreSQL time carried forward. The metrics here use whatever that ADR decides once it is accepted.
 - Operators are paged on direct symptoms: the canary failed twice in a row, or the oldest notification is too old (implementation-analysis.md, section 6.7). Burn-rate alerts are not the paging signal. The gauges for "oldest row age" exist for that reason.
 
@@ -186,13 +188,13 @@ This is the first table of hot path metrics. Task EXC-267 implements every row a
 
 | Metric | Type | Labels | What it measures | Bucket set |
 | --- | --- | --- | --- | --- |
-| `excubitor_outbox_notifications_created_total` | counter | `channel` | `notification` rows created by the engine | |
+| `excubitor_outbox_notifications_created_total` | counter | `channel` | `notification` rows created by the engine: pages, notices and messages without a policy | |
 | `excubitor_outbox_rows` | gauge | `state` | `notification` rows in `pending` and in `sending` | |
-| `excubitor_outbox_oldest_pending_age_seconds` | gauge | none | Age of the oldest `pending` notification; 0 when none. One of the two symptoms operators are paged on. EXC-358 adds priority handling on top of it in M1b | |
+| `excubitor_outbox_oldest_pending_age_seconds` | gauge | none | Age of the oldest `pending` notification since it was created, also while it waits for its next try; 0 when none. One of the two symptoms operators are paged on. EXC-358 adds priority handling on top of it in M1b | |
 | `excubitor_notification_first_attempt_delay_seconds` | histogram | `channel` | SLI 2, as defined above | `hot_path` |
-| `excubitor_notification_accepted_delay_seconds` | histogram | none | SLI 4: time from `received_at` to the first acceptance by any channel, once per page | `hot_path` |
+| `excubitor_notification_accepted_delay_seconds` | histogram | none | SLI 4, as defined above: time from `received_at` to the first acceptance by any channel | `hot_path` |
 | `excubitor_notifier_lease_expired_total` | counter | none | `sending` rows claimed again because their lease expired (D34, ADR-0006). Each one is a possible duplicate send | |
-| `excubitor_notifier_skipped_total` | counter | `reason` | Notifications not sent after the check just before sending: the group is no longer firing, or it is suppressed | |
+| `excubitor_notifier_skipped_total` | counter | `reason` | Pages not sent after the check just before sending: `not_firing` (somebody has acknowledged, snoozed or resolved the group), `suppressed`, `superseded` (the group fires again, and a new run pages for it), `unlinked` (the person has unlinked the account) | |
 
 ### Channels
 

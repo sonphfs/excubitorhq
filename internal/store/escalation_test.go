@@ -247,7 +247,7 @@ func TestAChangeDuringAnEdit(t *testing.T) {
 	if done, err := o.Acknowledge(t.Context(), org, groupID, o.ids["dan"], minute(1)); err != nil || !done { // while it is being sent
 		t.Fatal(done, err)
 	}
-	if err := o.MarkSent(t.Context(), org, claimed[0], minute(1), "77"); err != nil {
+	if _, err := o.MarkSent(t.Context(), org, claimed[0], minute(1), "77"); err != nil {
 		t.Fatal(err)
 	}
 	claim := func(at float64) []store.Edit {

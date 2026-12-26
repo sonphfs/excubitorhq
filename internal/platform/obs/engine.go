@@ -35,6 +35,7 @@ type EngineMetrics struct {
 	scan     prometheus.Histogram
 	fired    *prometheus.CounterVec
 	lateness *prometheus.HistogramVec
+	created  *prometheus.CounterVec
 }
 
 // Engine returns the metrics of the role engine. They exist from the first
@@ -66,6 +67,13 @@ func (m *Metrics) Engine() *EngineMetrics {
 				Buckets: latenessBuckets,
 			}, []string{"kind"}),
 		}
+		m.engine.created = prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "excubitor_outbox_notifications_created_total",
+			Help: "Notifications that the engine has created, by channel.",
+		}, []string{"channel"})
+		for _, channel := range channels {
+			m.engine.created.WithLabelValues(string(channel))
+		}
 		for _, result := range []EventResult{EventApplied, EventUnmappable} {
 			m.engine.events.WithLabelValues(string(result))
 		}
@@ -73,7 +81,7 @@ func (m *Metrics) Engine() *EngineMetrics {
 			m.engine.fired.WithLabelValues(string(kind))
 			m.engine.lateness.WithLabelValues(string(kind))
 		}
-		m.registry.MustRegister(m.engine.events, m.engine.delay, m.engine.scan, m.engine.fired, m.engine.lateness)
+		m.registry.MustRegister(m.engine.events, m.engine.delay, m.engine.scan, m.engine.fired, m.engine.lateness, m.engine.created)
 	})
 	return m.engine
 }
@@ -101,6 +109,13 @@ func (m *EngineMetrics) TimerExecuted(kind TimerKind, late time.Duration) {
 	}
 	m.fired.WithLabelValues(string(kind)).Inc()
 	m.lateness.WithLabelValues(string(kind)).Observe(seconds(late))
+}
+
+// NotificationsCreated records what a transaction has added to the outbox.
+func (m *EngineMetrics) NotificationsCreated(channel Channel, count int) {
+	if m != nil {
+		m.created.WithLabelValues(string(channel)).Add(float64(count))
+	}
 }
 
 // seconds is never negative: a clock that was set back must not make a sum

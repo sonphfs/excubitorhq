@@ -17,11 +17,13 @@ type Queue int
 const (
 	Inbox  Queue = iota // events that no engine has processed
 	Timers              // timers that are due and not executed
+	Outbox              // notifications that are not sent
 )
 
 // Backlog is what waits in a queue, for all processes together.
 type Backlog struct {
-	Rows   int64
+	Rows   int64         // that wait
+	Taken  int64         // that a process is working on; only the outbox knows them
 	Oldest time.Duration // how long the first of them has waited; 0 if there is none
 }
 
@@ -32,7 +34,13 @@ type ReadBacklog func(ctx context.Context) (Backlog, error)
 // operator the other metrics.
 const backlogTimeout = 2 * time.Second
 
+var outboxRows = prometheus.NewDesc("excubitor_outbox_rows", "Notifications that wait to be sent, and those that a process is sending.", []string{"state"}, nil)
+
 var backlogs = map[Queue]struct{ rows, oldest *prometheus.Desc }{
+	Outbox: {
+		outboxRows,
+		prometheus.NewDesc("excubitor_outbox_oldest_pending_age_seconds", "Time since the oldest notification that waits was created; 0 if there is none.", nil, nil),
+	},
 	Inbox: {
 		prometheus.NewDesc("excubitor_inbox_pending_events", "Rows of alert_event that the engine has not processed yet.", nil, nil),
 		prometheus.NewDesc("excubitor_inbox_oldest_pending_age_seconds", "Time since the receipt of the oldest event that is not processed; 0 if there is none.", nil, nil),
@@ -83,7 +91,12 @@ func (c *queueCollector) Collect(out chan<- prometheus.Metric) {
 		if err != nil {
 			continue
 		}
-		out <- prometheus.MustNewConstMetric(d.rows, prometheus.GaugeValue, float64(backlog.Rows))
+		if q == Outbox {
+			out <- prometheus.MustNewConstMetric(d.rows, prometheus.GaugeValue, float64(backlog.Rows), "pending")
+			out <- prometheus.MustNewConstMetric(d.rows, prometheus.GaugeValue, float64(backlog.Taken), "sending")
+		} else {
+			out <- prometheus.MustNewConstMetric(d.rows, prometheus.GaugeValue, float64(backlog.Rows))
+		}
 		out <- prometheus.MustNewConstMetric(d.oldest, prometheus.GaugeValue, seconds(backlog.Oldest))
 	}
 }

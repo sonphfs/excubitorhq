@@ -15,6 +15,7 @@ import (
 	"github.com/sonphfs/excubitorhq/internal/chat"
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/notify"
+	"github.com/sonphfs/excubitorhq/internal/platform/obs"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
@@ -33,13 +34,13 @@ const (
 // Outbox is the part of the store that the notifier uses.
 type Outbox interface {
 	ClaimNotifications(ctx context.Context, organizationID string, now time.Time, lease time.Duration, limit int32) ([]store.Notification, error)
-	CancelUnwanted(ctx context.Context, organizationID string, n store.Notification) (bool, error)
+	CancelUnwanted(ctx context.Context, organizationID string, n store.Notification) (store.Unwanted, error)
 	Buttons(ctx context.Context, organizationID, groupID string) ([]store.Button, error)
 	DescribeGroup(ctx context.Context, organizationID, groupID string) (store.GroupDescription, error)
 	ReleaseSlot(ctx context.Context, organizationID string, slot store.Slot, now time.Time, r store.Release) error
 	ClaimEdit(ctx context.Context, organizationID string, now time.Time, lease time.Duration) (store.Edit, error)
 	FinishEdit(ctx context.Context, organizationID string, e store.Edit, closed bool) error
-	MarkSent(ctx context.Context, organizationID string, n store.Notification, now time.Time, providerMessageID string) error
+	MarkSent(ctx context.Context, organizationID string, n store.Notification, now time.Time, providerMessageID string) (first bool, err error)
 	MarkRetry(ctx context.Context, organizationID string, n store.Notification, nextAttempt time.Time, reason string) error
 	MarkFailed(ctx context.Context, organizationID string, n store.Notification, now time.Time, reason string) error
 }
@@ -50,7 +51,8 @@ type Notifier struct {
 	Clock          clock.Clock
 	Logger         *slog.Logger
 	Status         *app.Status
-	Hints          <-chan struct{} // announces new notifications; nil to poll only
+	Metrics        *obs.NotifierMetrics // may be nil
+	Hints          <-chan struct{}      // announces new notifications; nil to poll only
 	OrganizationID string
 	Channels       map[string]notify.Channel // by the name in notification.channel
 	// Paces has the limit for one recipient of a channel; nil for no limit.
@@ -98,17 +100,24 @@ func (n *Notifier) send(ctx context.Context, item store.Notification) error {
 	logger := n.Logger.With("organization_id", n.OrganizationID, "notification_id", item.ID,
 		"channel", item.Channel, "attempt", item.Attempt)
 
-	if cancelled, err := n.Outbox.CancelUnwanted(ctx, n.OrganizationID, item); err != nil || cancelled {
-		if cancelled {
-			logger.Info("notification cancelled: nobody needs it any more")
-			return n.release(ctx, item.Slot, false, nil)
-		}
+	if item.TakenOver {
+		logger.Warn("another process never finished this notification; it may be sent twice")
+		n.Metrics.LeaseExpired()
+	}
+	unwanted, err := n.Outbox.CancelUnwanted(ctx, n.OrganizationID, item)
+	if err != nil {
 		return err // the lease ends, and then the notification is due again
+	}
+	if unwanted != store.Wanted {
+		logger.Info("notification cancelled: nobody needs it any more", "reason", string(unwanted))
+		n.Metrics.Skipped(obs.SkipReason(unwanted))
+		return n.release(ctx, item.Slot, false, nil)
 	}
 
 	var id string
-	var err error
-	if channel, ok := n.Channels[item.Channel]; ok {
+	began := n.Clock.Now()
+	channel, ok := n.Channels[item.Channel]
+	if ok {
 		id, err = channel.Send(ctx, notify.Message{Recipient: item.Recipient, Content: notify.Decode(item.Message), Buttons: n.buttons(ctx, &item, logger)})
 	} else {
 		err = errors.New("the channel is not configured in this process")
@@ -119,12 +128,23 @@ func (n *Notifier) send(ctx context.Context, item store.Notification) error {
 		// more.
 		logger.Error("the queue of the chat was not released", "error", failure.Error())
 	}
+	held := err != nil && notify.Advice(err).Held
+	if ok && !held && item.Attempt == 1 && !item.CausedAt.IsZero() {
+		n.Metrics.FirstAttempt(obs.Channel(item.Channel), began.Sub(item.CausedAt))
+	}
 	now := n.Clock.Now()
 	if err == nil {
 		logger.Info("notification sent")
-		return n.recorded(logger, n.Outbox.MarkSent(ctx, n.OrganizationID, item, now, id))
+		first, err := n.Outbox.MarkSent(ctx, n.OrganizationID, item, now, id)
+		if first && !item.CausedAt.IsZero() {
+			n.Metrics.Accepted(now.Sub(item.CausedAt))
+		}
+		return n.recorded(logger, err)
 	}
 	advice := notify.Advice(err)
+	if held {
+		item.Attempt-- // for the provider the next one is still the same
+	}
 	if advice.Permanent {
 		logger.Error("notification failed for good", "error", advice.Reason)
 		return n.recorded(logger, n.Outbox.MarkFailed(ctx, n.OrganizationID, item, now, advice.Reason))

@@ -8,12 +8,15 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/sonphfs/excubitorhq/internal/clock"
 	"github.com/sonphfs/excubitorhq/internal/notify"
+	"github.com/sonphfs/excubitorhq/internal/platform/obs"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
@@ -36,6 +39,10 @@ type fakeOutbox struct {
 	closed []string
 	// releases is the last one of each recipient.
 	releases map[string]store.Release
+	// seen says that the person got the page on another account.
+	seen bool
+	// attempts is what the last retry has stored.
+	attempts int
 }
 
 func (o *fakeOutbox) ClaimNotifications(_ context.Context, _ string, _ time.Time, _ time.Duration, limit int32) ([]store.Notification, error) {
@@ -60,8 +67,11 @@ func (o *fakeOutbox) record(ctx context.Context, id string, r result) error {
 	return nil
 }
 
-func (o *fakeOutbox) CancelUnwanted(ctx context.Context, _ string, n store.Notification) (bool, error) {
-	return n.ID == o.unwanted, ctx.Err()
+func (o *fakeOutbox) CancelUnwanted(ctx context.Context, _ string, n store.Notification) (store.Unwanted, error) {
+	if n.ID == o.unwanted {
+		return store.NotFiring, ctx.Err()
+	}
+	return store.Wanted, ctx.Err()
 }
 
 func (o *fakeOutbox) DescribeGroup(_ context.Context, _, id string) (store.GroupDescription, error) {
@@ -93,14 +103,15 @@ func (o *fakeOutbox) FinishEdit(ctx context.Context, _ string, e store.Edit, clo
 	return o.record(ctx, e.ID, result{detail: fmt.Sprint("closed ", closed)})
 }
 
-func (o *fakeOutbox) MarkSent(ctx context.Context, _ string, n store.Notification, now time.Time, id string) error {
+func (o *fakeOutbox) MarkSent(ctx context.Context, _ string, n store.Notification, now time.Time, id string) (bool, error) {
 	if n.Closed {
 		o.closed = append(o.closed, n.Recipient)
 	}
-	return o.record(ctx, n.ID, result{"sent", now, id})
+	return !o.seen, o.record(ctx, n.ID, result{"sent", now, id})
 }
 
 func (o *fakeOutbox) MarkRetry(ctx context.Context, _ string, n store.Notification, next time.Time, reason string) error {
+	o.attempts = n.Attempt
 	return o.record(ctx, n.ID, result{"retry", next, reason})
 }
 
@@ -155,6 +166,69 @@ func TestResultsAreRecorded(t *testing.T) {
 	}
 }
 
+// The times of docs/observability.md: only a page that an alert caused has
+// them, once for the first attempt and once for the first acceptance.
+func TestMeasuredTimes(t *testing.T) {
+	const attempt, accepted = "excubitor_notification_first_attempt_delay_seconds", "excubitor_notification_accepted_delay_seconds"
+	held := &notify.SendError{Reason: "held back", RetryAfter: 5 * time.Second, Held: true}
+	for _, tt := range []struct {
+		name               string
+		item               store.Notification
+		seen               bool
+		answer             error
+		attempts, accepted string // the sums, or empty for no observation
+	}{
+		{name: "first", item: store.Notification{Attempt: 1, CausedAt: start.Add(-3 * time.Second)}, attempts: "3", accepted: "5"},
+		{name: "second account", item: store.Notification{Attempt: 1, CausedAt: start.Add(-3 * time.Second)}, seen: true, attempts: "3"},
+		{name: "refused", item: store.Notification{Attempt: 1, CausedAt: start.Add(-3 * time.Second)}, answer: errors.New("down"), attempts: "3"},
+		{name: "second try", item: store.Notification{Attempt: 2, CausedAt: start.Add(-3 * time.Second)}, accepted: "5"},
+		{name: "of a later step", item: store.Notification{Attempt: 1}},
+		{name: "held back", item: store.Notification{Attempt: 1, CausedAt: start.Add(-3 * time.Second)}, answer: held},
+		{name: "taken over", item: store.Notification{Attempt: 2, TakenOver: true}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c, metrics := clock.NewFake(start), obs.NewMetrics()
+			o := &fakeOutbox{seen: tt.seen}
+			n := newNotifier(o, c, func(context.Context, notify.Message) (string, error) {
+				c.Advance(2 * time.Second)
+				return "1", tt.answer
+			})
+			n.Metrics = metrics.Notifier()
+			tt.item.ID, tt.item.Slot = "a", store.Slot{Channel: "telegram"}
+			if err := n.send(t.Context(), tt.item); err != nil {
+				t.Fatal(err)
+			}
+			got := scrape(metrics)
+			want := []string{attempt + `_count{channel="telegram"} 0`, accepted + "_count 0", "excubitor_notifier_lease_expired_total 0"}
+			if tt.attempts != "" {
+				want[0] = attempt + `_sum{channel="telegram"} ` + tt.attempts
+			}
+			if tt.accepted != "" {
+				want[1] = accepted + "_sum " + tt.accepted
+			}
+			if tt.item.TakenOver {
+				want[2] = "excubitor_notifier_lease_expired_total 1"
+			}
+			for _, line := range want {
+				if !strings.Contains(got, line+"\n") {
+					t.Errorf("no line %s in\n%s", line, got)
+				}
+			}
+			// Held back by the limit of this process: the provider has seen
+			// no attempt, so the next one is the first again.
+			if errors.Is(tt.answer, held) && o.attempts != 0 {
+				t.Errorf("%d attempts are stored, want 0", o.attempts)
+			}
+		})
+	}
+}
+
+func scrape(m *obs.Metrics) string {
+	w := httptest.NewRecorder()
+	m.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil))
+	return w.Body.String()
+}
+
 // A stop signal must not cut a send in half: the message would go out twice.
 func TestStopWaitsForTheSendThatHasBegun(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
@@ -182,6 +256,8 @@ func TestRetryWaitGrowsToALimit(t *testing.T) {
 func TestAnUnwantedPageIsNotSent(t *testing.T) {
 	outbox := &fakeOutbox{waiting: []store.Notification{{Slot: store.Slot{Channel: "telegram"}, ID: "a"}, {Slot: store.Slot{Channel: "telegram"}, ID: "b"}}, results: map[string]result{}, unwanted: "a"}
 	n := newNotifier(outbox, clock.NewFake(start), func(context.Context, notify.Message) (string, error) { return "1", nil })
+	metrics := obs.NewMetrics()
+	n.Metrics = metrics.Notifier()
 	for _, item := range outbox.waiting {
 		if err := n.send(t.Context(), item); err != nil {
 			t.Fatal(err)
@@ -189,6 +265,9 @@ func TestAnUnwantedPageIsNotSent(t *testing.T) {
 	}
 	if len(outbox.results) != 1 || outbox.results["b"].status != "sent" {
 		t.Errorf("results %+v", outbox.results)
+	}
+	if got := scrape(metrics); !strings.Contains(got, `excubitor_notifier_skipped_total{reason="not_firing"} 1`+"\n") {
+		t.Errorf("not counted:\n%s", got)
 	}
 }
 

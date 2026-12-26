@@ -281,14 +281,14 @@ func TestAnExpiredLeaseIsTakenOver(t *testing.T) {
 		t.Fatal("claimed again before the lease ended")
 	}
 	second := claim(t, s, start.Add(time.Minute))
-	if len(second) != 1 || second[0].Attempt != 2 {
+	if len(second) != 1 || second[0].Attempt != 2 || !second[0].TakenOver || first[0].TakenOver {
 		t.Fatalf("claimed %+v, want the second attempt", second)
 	}
 	// The first process wakes up and must not overwrite the second.
 	if err := s.MarkFailed(t.Context(), org, first[0], start, "late"); !errors.Is(err, store.ErrLeaseLost) {
 		t.Errorf("error = %v, want ErrLeaseLost", err)
 	}
-	if err := s.MarkSent(t.Context(), org, second[0], start, "7"); err != nil {
+	if _, err := s.MarkSent(t.Context(), org, second[0], start, "7"); err != nil {
 		t.Error(err)
 	}
 	if left := claim(t, s, start.Add(time.Hour)); len(left) != 0 {
@@ -310,7 +310,7 @@ func TestRetryAndFailure(t *testing.T) {
 		t.Fatal("tried again too early")
 	}
 	due := claim(t, s, start.Add(30*time.Second))
-	if len(due) != 1 {
+	if len(due) != 1 || due[0].Attempt != 2 || due[0].TakenOver {
 		t.Fatal("not tried again")
 	}
 	if err := s.MarkFailed(t.Context(), org, due[0], start.Add(31*time.Second), "blocked"); err != nil {

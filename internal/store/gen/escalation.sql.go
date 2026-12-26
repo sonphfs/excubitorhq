@@ -322,14 +322,15 @@ func (q *Queries) HasPagedInLoop(ctx context.Context, arg HasPagedInLoopParams) 
 	return exists, err
 }
 
-const insertPage = `-- name: InsertPage :exec
+const insertPage = `-- name: InsertPage :execrows
 WITH added AS (
     INSERT INTO notification
         (organization_id, id, alert_group_id, escalation_run_id, loop_number, step_position, user_id, chat_channel_id, rule_position,
-         channel, recipient, message, next_attempt_at, created_at)
+         alert_event_received_at, channel, recipient, message, next_attempt_at, created_at)
     VALUES
         ($1, $2, $3, $4, $5, $6,
-         $7, $8, $9, $10, $11, $12, $13, $13)
+         $7, $8, $9,
+         $10, $11, $12, $13, $14, $14)
     ON CONFLICT DO NOTHING
     RETURNING id
 )
@@ -337,23 +338,24 @@ SELECT pg_notify('excubitor_outbox', '')::text AS hint FROM added
 `
 
 type InsertPageParams struct {
-	OrganizationID  string
-	ID              string
-	AlertGroupID    *string
-	EscalationRunID *string
-	LoopNumber      *int32
-	StepPosition    *int32
-	UserID          *string
-	ChatChannelID   *string
-	RulePosition    int32
-	Channel         string
-	Recipient       string
-	Message         string
-	CreatedAt       time.Time
+	OrganizationID       string
+	ID                   string
+	AlertGroupID         *string
+	EscalationRunID      *string
+	LoopNumber           *int32
+	StepPosition         *int32
+	UserID               *string
+	ChatChannelID        *string
+	RulePosition         int32
+	AlertEventReceivedAt *time.Time
+	Channel              string
+	Recipient            string
+	Message              string
+	CreatedAt            time.Time
 }
 
-func (q *Queries) InsertPage(ctx context.Context, arg InsertPageParams) error {
-	_, err := q.db.Exec(ctx, insertPage,
+func (q *Queries) InsertPage(ctx context.Context, arg InsertPageParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertPage,
 		arg.OrganizationID,
 		arg.ID,
 		arg.AlertGroupID,
@@ -363,12 +365,16 @@ func (q *Queries) InsertPage(ctx context.Context, arg InsertPageParams) error {
 		arg.UserID,
 		arg.ChatChannelID,
 		arg.RulePosition,
+		arg.AlertEventReceivedAt,
 		arg.Channel,
 		arg.Recipient,
 		arg.Message,
 		arg.CreatedAt,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const insertPolicy = `-- name: InsertPolicy :one

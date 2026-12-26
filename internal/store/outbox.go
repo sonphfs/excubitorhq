@@ -24,6 +24,11 @@ type Notification struct {
 	IsPage  bool   // of an escalation: ask CancelUnwanted before the send
 	GroupID string // the alert group that it is about; may be empty
 	Closed  bool   // for MarkSent: the message was sent without buttons, because the group is resolved
+
+	// CausedAt is set for a page that an alert has caused, and not a timer:
+	// when that alert was received.
+	CausedAt  time.Time
+	TakenOver bool // the process that had claimed it before never recorded a result
 }
 
 // ClaimNotifications takes up to limit notifications that are due, and those
@@ -50,10 +55,14 @@ func (s *Store) ClaimNotifications(ctx context.Context, organizationID string, n
 		for _, row := range rows {
 			slot := Slot{row.Channel, row.Recipient, held}
 			delete(unused, slot)
-			claimed = append(claimed, Notification{
+			n := Notification{
 				Slot: slot, ID: row.ID, Message: row.Message,
-				Attempt: int(row.AttemptCount), Lease: owner, IsPage: row.IsPage, GroupID: row.GroupID,
-			})
+				Attempt: int(row.AttemptCount), Lease: owner, IsPage: row.IsPage, GroupID: row.GroupID, TakenOver: row.TakenOver,
+			}
+			if row.AlertEventReceivedAt != nil && row.GroupID != "" { // one without a group tells that an alert is over, or could not be read
+				n.CausedAt = row.AlertEventReceivedAt.UTC()
+			}
+			claimed = append(claimed, n)
 		}
 		for slot := range unused {
 			if err := q.FreeSlot(ctx, gen.FreeSlotParams{OrganizationID: organizationID, Channel: slot.Channel, Recipient: slot.Recipient, FreeAt: now}); err != nil {
@@ -71,43 +80,60 @@ func (s *Store) ClaimNotifications(ctx context.Context, organizationID string, n
 // ErrLeaseLost means that another process has taken over the notification.
 var ErrLeaseLost = errors.New("the lease on the notification was lost")
 
-// CancelUnwanted drops a page and returns true if nobody needs it any more:
-// somebody has acknowledged, snoozed or resolved the alert group since the
-// step came due, or the person has unlinked the account. Call it right
-// before the send.
-func (s *Store) CancelUnwanted(ctx context.Context, organizationID string, n Notification) (bool, error) {
+// Unwanted is why nobody needs a page any more.
+type Unwanted string
+
+// The reasons of CancelUnwanted. Wanted means that the page is still needed.
+const (
+	Wanted     Unwanted = ""
+	NotFiring  Unwanted = "not_firing" // somebody has acknowledged, snoozed or resolved the group
+	Suppressed Unwanted = "suppressed"
+	Superseded Unwanted = "superseded" // the group fires again, and a new run pages for it
+	Unlinked   Unwanted = "unlinked"   // the person has unlinked the account
+)
+
+// CancelUnwanted drops a page that nobody needs any more since the step came
+// due, and says why. Call it right before the send.
+func (s *Store) CancelUnwanted(ctx context.Context, organizationID string, n Notification) (Unwanted, error) {
 	if !n.IsPage {
-		return false, nil
+		return Wanted, nil
 	}
-	rows, err := s.queries.CancelUnwantedPage(ctx, gen.CancelUnwantedPageParams{OrganizationID: organizationID, ID: n.ID, LeaseOwner: &n.Lease})
+	reason, err := s.queries.CancelUnwantedPage(ctx, gen.CancelUnwantedPageParams{OrganizationID: organizationID, ID: n.ID, LeaseOwner: &n.Lease})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Wanted, nil
+	}
 	if err != nil {
-		return false, fmt.Errorf("check whether a page is still needed: %w", err)
+		return Wanted, fmt.Errorf("check whether a page is still needed: %w", err)
 	}
-	return rows > 0, nil
+	return Unwanted(reason), nil
 }
 
 // MarkSent records that the provider accepted the message. The first page of
-// an alert group goes to its log.
-func (s *Store) MarkSent(ctx context.Context, organizationID string, n Notification, now time.Time, providerMessageID string) error {
-	err := s.inTx(ctx, func(q *gen.Queries) error {
-		groupID, err := q.MarkNotificationSent(ctx, gen.MarkNotificationSentParams{
+// an alert group goes to its log. It returns true if the person that the step
+// pages has not got this page before, on another account.
+func (s *Store) MarkSent(ctx context.Context, organizationID string, n Notification, now time.Time, providerMessageID string) (first bool, err error) {
+	err = s.inTx(ctx, func(q *gen.Queries) error {
+		row, err := q.MarkNotificationSent(ctx, gen.MarkNotificationSentParams{
 			OrganizationID: organizationID, ID: n.ID, LeaseOwner: &n.Lease, SentAt: &now, ProviderMessageID: &providerMessageID, Closed: n.Closed,
 		})
-		if err != nil || groupID == nil {
+		first = row.FirstAccepted
+		if err != nil || row.AlertGroupID == nil {
 			return err
 		}
-		return q.LogAlertGroupNotified(ctx, gen.LogAlertGroupNotifiedParams{OrganizationID: organizationID, AlertGroupID: *groupID, OccurredAt: now})
+		return q.LogAlertGroupNotified(ctx, gen.LogAlertGroupNotifiedParams{OrganizationID: organizationID, AlertGroupID: *row.AlertGroupID, OccurredAt: now})
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return finished(0, nil)
+		return false, finished(0, nil)
 	}
-	return finished(1, err)
+	return first && err == nil, finished(1, err)
 }
 
-// MarkRetry puts the notification back in line for a later try.
+// MarkRetry puts the notification back in line for a later try. It stores
+// n.Attempt as the number of tries so far.
 func (s *Store) MarkRetry(ctx context.Context, organizationID string, n Notification, nextAttempt time.Time, reason string) error {
 	return finished(s.queries.MarkNotificationPending(ctx, gen.MarkNotificationPendingParams{
 		OrganizationID: organizationID, ID: n.ID, LeaseOwner: &n.Lease, NextAttemptAt: nextAttempt, LastError: &reason,
+		AttemptCount: int32(n.Attempt), //nolint:gosec // it came from this column
 	}))
 }
 

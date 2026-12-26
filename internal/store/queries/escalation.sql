@@ -106,14 +106,15 @@ ORDER BY u.name, u.id, m.created_at, m.id;
 -- name: ListMemberIDs :many
 SELECT user_id FROM team_member WHERE organization_id = @organization_id AND team_id = @team_id ORDER BY user_id;
 
--- name: InsertPage :exec
+-- name: InsertPage :execrows
 WITH added AS (
     INSERT INTO notification
         (organization_id, id, alert_group_id, escalation_run_id, loop_number, step_position, user_id, chat_channel_id, rule_position,
-         channel, recipient, message, next_attempt_at, created_at)
+         alert_event_received_at, channel, recipient, message, next_attempt_at, created_at)
     VALUES
         (@organization_id, @id, sqlc.narg(alert_group_id), @escalation_run_id, @loop_number, @step_position,
-         sqlc.narg(user_id), sqlc.narg(chat_channel_id), @rule_position, @channel, @recipient, @message, @created_at, @created_at)
+         sqlc.narg(user_id), sqlc.narg(chat_channel_id), @rule_position,
+         sqlc.narg(alert_event_received_at), @channel, @recipient, @message, @created_at, @created_at)
     ON CONFLICT DO NOTHING
     RETURNING id
 )

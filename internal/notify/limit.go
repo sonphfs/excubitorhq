@@ -83,7 +83,7 @@ func (l *limited) wait(ctx context.Context, recipient string) error {
 		}
 		l.mu.Unlock()
 		if turn.After(deadline) {
-			return &SendError{Reason: "held back to keep to the rate limit", RetryAfter: turn.Sub(now)}
+			return &SendError{Reason: "held back to keep to the rate limit", RetryAfter: turn.Sub(now), Held: true}
 		}
 		if turn.After(now) {
 			if err := l.clock.Sleep(ctx, turn.Sub(now)); err != nil {

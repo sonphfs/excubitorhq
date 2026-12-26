@@ -145,7 +145,7 @@ func (s *Store) returnToFiring(ctx context.Context, organizationID, groupID, fro
 	if err := markForEdit(ctx, s.queries, organizationID, groupID, now); err != nil {
 		return err
 	}
-	return s.startRun(ctx, organizationID, groupID, policyID, now, v, &Return{From: from, Person: before.Person, At: now})
+	return s.startRun(ctx, organizationID, groupID, policyID, now, v, nil, &Return{From: from, Person: before.Person, At: now})
 }
 
 // markForEdit has the messages of a group changed to its new state.

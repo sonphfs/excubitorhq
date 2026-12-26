@@ -233,7 +233,9 @@ type Voice struct {
 
 // startRun begins an escalation. The first step runs at once. Without a
 // policy the run is over at once, and the chat of the server hears it.
-func (s *Store) startRun(ctx context.Context, organizationID, groupID string, policyID *string, now time.Time, v Voice, returned *Return) error {
+// receivedAt belongs to the alert that caused the run, and is nil if a timer
+// did.
+func (s *Store) startRun(ctx context.Context, organizationID, groupID string, policyID *string, now time.Time, v Voice, receivedAt *time.Time, returned *Return) error {
 	id := newID()
 	err := s.queries.InsertRun(ctx, gen.InsertRunParams{
 		OrganizationID: organizationID, ID: id, AlertGroupID: groupID, EscalationPolicyID: policyID, StartedAt: now,
@@ -241,7 +243,7 @@ func (s *Store) startRun(ctx context.Context, organizationID, groupID string, po
 	if err != nil {
 		return err
 	}
-	return s.advance(ctx, organizationID, groupID, id, policyID, escalation.First, now, now, v, returned)
+	return s.advance(ctx, organizationID, groupID, id, policyID, escalation.First, now, now, v, receivedAt, returned)
 }
 
 // Fire does the work of a timer: it runs the next step, or it ends a snooze
@@ -268,7 +270,7 @@ func (s *Store) runStep(ctx context.Context, organizationID string, t Timer, now
 	if err != nil {
 		return err
 	}
-	return s.advance(ctx, organizationID, run.AlertGroupID, run.ID, run.EscalationPolicyID, t.At, run.StartedAt, now, v, nil)
+	return s.advance(ctx, organizationID, run.AlertGroupID, run.ID, run.EscalationPolicyID, t.At, run.StartedAt, now, v, nil, nil)
 }
 
 // endRun stops the escalation of a group, if there is one. The caller has
@@ -283,7 +285,7 @@ func (s *Store) endRun(ctx context.Context, organizationID, groupID, reason stri
 
 // advance runs the steps that fall due now and schedules the next one. The
 // run began at the time began.
-func (s *Store) advance(ctx context.Context, organizationID, groupID, runID string, policyID *string, at escalation.Position, began, now time.Time, v Voice, returned *Return) error {
+func (s *Store) advance(ctx context.Context, organizationID, groupID, runID string, policyID *string, at escalation.Position, began, now time.Time, v Voice, receivedAt *time.Time, returned *Return) error {
 	group, err := s.queries.GetGroupToTell(ctx, gen.GetGroupToTellParams{OrganizationID: organizationID, ID: groupID})
 	if err != nil {
 		return err
@@ -326,7 +328,7 @@ func (s *Store) advance(ctx context.Context, organizationID, groupID, runID stri
 	if err := json.Unmarshal(group.Labels, &details.Labels); err != nil {
 		return fmt.Errorf("read the labels of a group: %w", err)
 	}
-	page := gen.InsertPageParams{OrganizationID: organizationID, EscalationRunID: &runID, CreatedAt: now}
+	page := gen.InsertPageParams{OrganizationID: organizationID, EscalationRunID: &runID, AlertEventReceivedAt: receivedAt, CreatedAt: now}
 	if plan.At != (escalation.Position{}) {
 		details.At = plan.At
 		page.AlertGroupID, page.LoopNumber, page.StepPosition = &groupID, number(plan.At.Loop), number(plan.At.Step)
@@ -456,7 +458,7 @@ func (s *Store) insertPages(ctx context.Context, page gen.InsertPageParams, plan
 		}
 		page.ID, page.ChatChannelID, page.Channel, page.Recipient = newID(), &chat.ID, chat.Provider, chat.ExternalChatID
 		page.Message = texts.Page(g)
-		return s.queries.InsertPage(ctx, page)
+		return s.insertPage(ctx, page)
 	}
 	for _, userID := range plan.UserIDs {
 		g.TimeZone = d.people[userID].timeZone
@@ -464,7 +466,7 @@ func (s *Store) insertPages(ctx context.Context, page gen.InsertPageParams, plan
 		for i, account := range d.people[userID].accounts {
 			page.ID, page.UserID, page.Channel, page.Recipient = newID(), &userID, "telegram", account
 			page.RulePosition = int32(i)
-			if err := s.queries.InsertPage(ctx, page); err != nil {
+			if err := s.insertPage(ctx, page); err != nil {
 				return err
 			}
 		}
@@ -491,7 +493,13 @@ func (s *Store) insertNotice(ctx context.Context, organizationID, integrationID 
 	}
 	notice.ID, notice.AlertGroupID, notice.LoopNumber, notice.StepPosition = newID(), nil, number(at.Loop), number(at.Step)
 	notice.ChatChannelID, notice.Channel, notice.Recipient = channelID, channel, recipient
-	return s.queries.InsertPage(ctx, notice)
+	notice.AlertEventReceivedAt = nil // it pages nobody
+	return s.insertPage(ctx, notice)
+}
+
+func (s *Store) insertPage(ctx context.Context, page gen.InsertPageParams) error {
+	rows, err := s.queries.InsertPage(ctx, page)
+	return s.countCreated(page.Channel, rows, err)
 }
 
 // sharedChannel returns the chat of the team that owns the service of an

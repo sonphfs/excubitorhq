@@ -340,6 +340,8 @@ func TestAPageThatNobodyNeedsIsNotSent(t *testing.T) {
 		"unlink":   "ann cancelled",
 		"relink":   "ann cancelled", // the account belongs to somebody else now
 	} {
+		// All others are not_firing.
+		reasons := map[string]store.Unwanted{"silence": store.Suppressed, "reopen": store.Superseded, "unlink": store.Unlinked, "relink": store.Unlinked}
 		t.Run(change, func(t *testing.T) {
 			t.Parallel()
 			o := newOffice(t, 0, "ann")
@@ -374,8 +376,16 @@ func TestAPageThatNobodyNeedsIsNotSent(t *testing.T) {
 			}
 			for all := claim(t, o.Store, minute(1)); len(all) > 0; all = claim(t, o.Store, minute(1)) {
 				for _, n := range all {
-					if _, err := o.CancelUnwanted(t.Context(), org, n); err != nil {
+					reason, err := o.CancelUnwanted(t.Context(), org, n)
+					if err != nil {
 						t.Fatal(err)
+					}
+					wanted, known := reasons[change]
+					if !known {
+						wanted = store.NotFiring
+					}
+					if reason != store.Wanted && reason != wanted {
+						t.Errorf("cancelled as %s, want %s", reason, wanted)
 					}
 				}
 				release(t, o.Store, minute(1), store.Release{}, all...)
