@@ -29,7 +29,7 @@ type botFixture struct {
 	store   *store.Store
 	clock   *clock.Fake
 	channel *notifytest.Channel
-	bot     *Bot
+	handle  func(context.Context, *store.Store, telegram.Update) (func(context.Context) error, error)
 	ann     store.User
 }
 
@@ -37,7 +37,7 @@ func newBot(t *testing.T) *botFixture {
 	t.Helper()
 	f := &botFixture{store: newStore(t), clock: clock.NewFake(start)}
 	f.channel = notifytest.New(f.clock)
-	f.bot = &Bot{OrganizationID: store.Default.OrganizationID, Clock: f.clock, Telegram: silent{f.channel}}
+	f.handle = ForTelegram(Bot{OrganizationID: store.Default.OrganizationID, Clock: f.clock}, silent{f.channel})
 	f.ann = f.user(t, "Ann")
 	return f
 }
@@ -70,7 +70,7 @@ func (f *botFixture) send(t *testing.T, m telegram.Message) (recipient, text str
 func (f *botFixture) sendAtOnce(t *testing.T, m telegram.Message) (recipient, text string) {
 	t.Helper()
 	before := len(f.channel.Sent())
-	after, err := f.bot.Handle(t.Context(), f.store, telegram.Update{Message: &m})
+	after, err := f.handle(t.Context(), f.store, telegram.Update{Message: &m})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestACodeLinksOneAccount(t *testing.T) {
 	f := newBot(t)
 	const linked = "Linked to Ann. Pages for you will arrive in this chat."
 	code := f.code(t, f.ann)
-	f.wantAnswer(t, private(5, "/start"), askForCode)
+	f.wantAnswer(t, private(5, "/start"), onTelegram.askForCode)
 	if to, text := f.send(t, private(5, "/start "+code)); to != "5" || text != linked { // AC-N9-01
 		t.Fatalf("answer to %s: %q", to, text)
 	}
@@ -145,9 +145,9 @@ func TestCodesThatDoNotWork(t *testing.T) {
 	f.wantAnswer(t, private(5, second), codeInvalid) // AC-N9-03
 	f.wantAnswer(t, private(5, strings.Repeat("x", 4096)), codeInvalid)
 	f.wantAnswer(t, private(5, "\x00'; DROP TABLE users"), codeInvalid)
-	f.wantAnswer(t, private(5, "/unlink"), askForCode)
-	f.wantAnswer(t, private(5, "/help me"), askForCode)
-	f.wantAnswer(t, private(5, ""), askForCode) // a picture, for example
+	f.wantAnswer(t, private(5, "/unlink"), onTelegram.askForCode)
+	f.wantAnswer(t, private(5, "/help me"), onTelegram.askForCode)
+	f.wantAnswer(t, private(5, ""), onTelegram.askForCode) // a picture, for example
 
 	inGroup := private(5, f.code(t, f.ann))
 	inGroup.Private = false
@@ -178,7 +178,7 @@ func TestUnlinking(t *testing.T) {
 	}
 
 	link()
-	f.wantAnswer(t, private(5, "/unlink"), unlinked)
+	f.wantAnswer(t, private(5, "/unlink"), onTelegram.unlinked)
 	stranger("in the chat")
 
 	link() // the same account again

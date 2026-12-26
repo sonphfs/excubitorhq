@@ -13,16 +13,12 @@ import (
 
 	"github.com/sonphfs/excubitorhq/internal/auth"
 	"github.com/sonphfs/excubitorhq/internal/notify"
-	"github.com/sonphfs/excubitorhq/internal/notify/telegram"
 	"github.com/sonphfs/excubitorhq/internal/schedule"
 	"github.com/sonphfs/excubitorhq/internal/store"
 )
 
 // The answers are those of docs/specs/messages.md.
-const (
-	notLinked   = "Your Telegram account is not linked to an Excubitor user. Open a private chat with this bot, press Start and send your one-time code."
-	buttonStale = "This button is no longer valid."
-)
+const buttonStale = "This button is no longer valid."
 
 const tokenSize = 16
 
@@ -119,16 +115,16 @@ func label(b store.Button) string {
 
 // press acts on a button. Everybody in a chat can press it, so it first
 // checks who that was.
-func (b *Bot) press(ctx context.Context, tx *store.Store, p telegram.Press) (func(context.Context) error, error) {
-	refuse := func(reason, groupID, text string) (func(context.Context) error, error) {
-		b.Logger.Warn("a button press was refused", "reason", reason, "telegram_user_id", p.From, "alert_group_id", groupID)
+func (b *Bot) press(ctx context.Context, tx *store.Store, p press) (after, error) {
+	refuse := func(reason, groupID, text string) (after, error) {
+		b.Logger.Warn("a button press was refused", "reason", reason, "provider", b.platform.provider, "chat_account_id", p.account, "alert_group_id", groupID)
 		if b.Refused != nil {
 			b.Refused(reason)
 		}
-		return func(ctx context.Context) error { return b.Telegram.Answer(ctx, p.ID, text, true) }, nil
+		return func(ctx context.Context) error { return p.answer(ctx, text, true) }, nil
 	}
 
-	token, err := base64.RawURLEncoding.Strict().DecodeString(p.Data)
+	token, err := base64.RawURLEncoding.Strict().DecodeString(p.data)
 	if err != nil || len(token) != tokenSize {
 		return refuse("unknown_button", "", buttonStale)
 	}
@@ -139,9 +135,9 @@ func (b *Bot) press(ctx context.Context, tx *store.Store, p telegram.Press) (fun
 	if err != nil {
 		return nil, err
 	}
-	user, err := tx.UserOfChatAccount(ctx, b.OrganizationID, "telegram", accountID(p.From))
+	user, err := tx.UserOfChatAccount(ctx, b.OrganizationID, b.platform.provider, p.account)
 	if errors.Is(err, store.ErrNotFound) {
-		return refuse("not_linked", button.AlertGroupID, notLinked)
+		return refuse("not_linked", button.AlertGroupID, b.platform.notLinked)
 	}
 	if err != nil {
 		return nil, err
@@ -160,7 +156,7 @@ func (b *Bot) press(ctx context.Context, tx *store.Store, p telegram.Press) (fun
 	return b.act(ctx, tx, p, button, user)
 }
 
-func (b *Bot) act(ctx context.Context, tx *store.Store, p telegram.Press, button store.Button, user store.User) (func(context.Context) error, error) {
+func (b *Bot) act(ctx context.Context, tx *store.Store, p press, button store.Button, user store.User) (after, error) {
 	now, groupID := b.Clock.Now(), button.AlertGroupID
 	done, choosing, text := false, false, ""
 	var err error
@@ -202,11 +198,11 @@ func (b *Bot) act(ctx context.Context, tx *store.Store, p telegram.Press, button
 		keyboard = [][]notify.Button{row(buttons, store.DoSnooze, store.DoGoBack)}
 	}
 	return func(ctx context.Context) error {
-		err := b.Telegram.Answer(ctx, p.ID, text, false)
-		if p.MessageID == 0 || changed {
-			return err // too old to be changed, or the notifier changes it
+		err := p.answer(ctx, text, false)
+		if p.setButtons == nil || changed { // the notifier changes it
+			return err
 		}
-		return errors.Join(err, b.Telegram.SetButtons(ctx, p.ChatID, p.MessageID, keyboard))
+		return errors.Join(err, p.setButtons(ctx, keyboard))
 	}, nil
 }
 
