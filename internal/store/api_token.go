@@ -57,5 +57,5 @@ func (s *Store) UserOfAPIToken(ctx context.Context, raw string) (Identity, error
 	if err != nil {
 		return Identity{}, translate(err)
 	}
-	return Identity{OrganizationID: row.OrganizationID, UserID: row.ID, Role: row.Role}, nil
+	return Identity{OrganizationID: row.OrganizationID, UserID: row.ID, Role: row.Role, APITokenID: row.TokenID}, nil
 }

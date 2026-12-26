@@ -34,7 +34,11 @@ func (a *api) CreateTelegramLinkCode(ctx context.Context, _ gen.CreateTelegramLi
 	}
 	now := a.Clock.Now()
 	expires := now.Add(linkCodeLifetime)
-	code, err := a.Store.CreateLinkCode(ctx, caller.OrganizationID, caller.UserID, "telegram", now, expires)
+	var code string
+	err := a.change(ctx, func(ctx context.Context) (err error) {
+		code, err = a.Store.CreateLinkCode(ctx, caller.OrganizationID, caller.UserID, "telegram", now, expires)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}

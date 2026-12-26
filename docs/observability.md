@@ -235,7 +235,7 @@ These metrics are required by other backlog tasks. Their names are reserved here
 
 Logging uses the standard library package `log/slog` (EXC-119). The rules:
 
-- One JSON object per line, written to standard error. A text format for local development is allowed behind a configuration option.
+- One JSON object per line, written to standard error. Audit records go to standard output instead, always as JSON and whatever the log level is, with the message `audit` ([ADR-0030](adr/0030-authentication-in-first-releases.md)). A text format for local development is allowed behind a configuration option.
 - The message (`msg`) is a constant English string in lowercase, without interpolated values. Values go into attributes, so that lines can be grouped by message.
 - Attribute keys are lowercase `snake_case`.
 - Identifiers are allowed in logs. This is where per-row detail goes, since it is forbidden as a metric label.

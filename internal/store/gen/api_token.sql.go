@@ -29,7 +29,7 @@ func (q *Queries) DeleteAPIToken(ctx context.Context, arg DeleteAPITokenParams) 
 }
 
 const getUserOfAPIToken = `-- name: GetUserOfAPIToken :one
-SELECT u.organization_id, u.id, u.role
+SELECT u.organization_id, u.id, u.role, t.id AS token_id
 FROM api_token AS t
 JOIN users AS u ON u.organization_id = t.organization_id AND u.id = t.user_id
 WHERE t.token_hash = $1
@@ -39,13 +39,19 @@ type GetUserOfAPITokenRow struct {
 	OrganizationID string
 	ID             string
 	Role           string
+	TokenID        string
 }
 
 // Runs before the organization is known: the token tells it.
 func (q *Queries) GetUserOfAPIToken(ctx context.Context, tokenHash []byte) (GetUserOfAPITokenRow, error) {
 	row := q.db.QueryRow(ctx, getUserOfAPIToken, tokenHash)
 	var i GetUserOfAPITokenRow
-	err := row.Scan(&i.OrganizationID, &i.ID, &i.Role)
+	err := row.Scan(
+		&i.OrganizationID,
+		&i.ID,
+		&i.Role,
+		&i.TokenID,
+	)
 	return i, err
 }
 

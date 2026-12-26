@@ -27,6 +27,7 @@ Parameters are numbered in the order that sqlc finds them, and it reads `SET` an
 
 ## Transactions
 
+- A request of the API that changes something runs in one transaction with its audit record ([ADR-0030](adr/0030-authentication-in-first-releases.md)). The middleware in `internal/httpapi/audit.go` starts it, and every method of the store that gets the context of the request takes part. An operation that waits for something else than the database, such as another server, goes into `ownTransaction` there and calls `change` around its writes.
 - A method that writes more than one row in more than one statement uses `inTx`. It commits when the function returns nil, and rolls back on an error or a panic.
 - Inside the function, use only the `*gen.Queries` it receives. `s.queries` runs outside of the transaction.
 - No network call inside a transaction. The row stays locked for as long as the other side takes.

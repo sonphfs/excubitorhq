@@ -33,7 +33,8 @@ type Store struct {
 
 // New returns a store on pool.
 func New(pool *pgxpool.Pool) *Store {
-	return &Store{db: pool, queries: gen.New(pool), bodies: &bodies{}}
+	db := onPool{pool}
+	return &Store{db: db, queries: gen.New(db), bodies: &bodies{}}
 }
 
 // ReportCreated has report called after each transaction that has created

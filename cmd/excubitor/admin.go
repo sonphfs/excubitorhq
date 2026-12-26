@@ -128,5 +128,5 @@ func setPassword(ctx context.Context, url string, create bool, u store.User) (st
 	if id == "" {
 		return "", store.ErrNotFound
 	}
-	return password, s.SetPassword(ctx, organization, id, hash, now)
+	return password, s.ResetPassword(ctx, organization, id, hash, now)
 }

@@ -84,6 +84,16 @@ curl -s http://127.0.0.1:8082/v1/integrations -H "Authorization: Bearer $EXCUBIT
 
 Before another machine reaches the API, put a proxy with TLS in front of it. The proxy sends the paths under `/v1/ingest/` to `EXCUBITOR_LISTEN_ADDRESS` and all others to `EXCUBITOR_API_ADDRESS`. A browser sends the session cookie over HTTPS only. There is no web UI yet.
 
+## The audit log
+
+Every change through the API leaves one record of who made it: in the table `audit_log`, and as a line of JSON on the standard output of the role `api`. The server log goes to the standard error, so the two can be collected apart. A wrong password leaves a record too. So do `admin create`, `admin reset-password` and `keys rotate`, but only in the table. There is no page or operation that shows the records yet. Read them with SQL:
+
+```sql
+SELECT occurred_at, actor, user_id, address, action, resource, outcome, detail FROM audit_log ORDER BY occurred_at DESC LIMIT 20;
+```
+
+A record names the fields of a request but not their values, apart from the role of a user. The database refuses to change or delete records, also for the user that owns the table. They are kept forever.
+
 ## Apply a configuration file
 
 One YAML file can hold the users, teams, schedules, escalation policies, services and integrations ([format](specs/yaml-config.md), [example for a team of five](../examples/small-team.yaml)). `excubitor apply` sends it to the REST API, with a token of an admin:

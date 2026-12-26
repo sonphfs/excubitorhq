@@ -76,8 +76,9 @@ func (s *Store) CheckKeys(ctx context.Context, keys secret.Keys, organizationID 
 // RotateSecrets encrypts the data key of every secret of the organization
 // under the current master key, all or none, and returns how many were under
 // another one.
-func (s *Store) RotateSecrets(ctx context.Context, keys secret.Keys, organizationID string) (count int, err error) {
-	err = s.inTx(ctx, func(q *gen.Queries) error {
+func (s *Store) RotateSecrets(ctx context.Context, keys secret.Keys, organizationID string, now time.Time) (count int, err error) {
+	err = s.InTx(ctx, func(tx *Store) error {
+		q := tx.queries
 		rows, err := q.LockSecretsOfOtherKeys(ctx, gen.LockSecretsOfOtherKeysParams{OrganizationID: organizationID, KeyID: keys.ID()})
 		if err != nil {
 			return err
@@ -94,8 +95,10 @@ func (s *Store) RotateSecrets(ctx context.Context, keys secret.Keys, organizatio
 				return err
 			}
 		}
-		count = len(rows)
-		return nil
+		if count = len(rows); count == 0 {
+			return nil
+		}
+		return tx.auditCommand(ctx, organizationID, "keys rotate", "secrets", now)
 	})
 	if err != nil {
 		return 0, fmt.Errorf("rotate the secrets: %w", err)
